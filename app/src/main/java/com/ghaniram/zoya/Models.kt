@@ -8,7 +8,13 @@ enum class ZoyaLanguage(val code: String, val label: String) {
 
 data class WebsiteCall(val id: String, val url: String, val name: String, val timestampMillis: Long)
 
-data class ChatMessage(val id: String, val role: ChatRole, val text: String, val timestampMillis: Long)
+data class ChatMessage(val id: String, val role: ChatRole, var text: String, val timestampMillis: Long) {
+    init {
+        // Remove only accidental HTML <span> wrappers from Gemini replies.
+        // Do not alter any other markup/content.
+        text = text.replace(Regex("</?span(?:\\s[^>]*)?>", RegexOption.IGNORE_CASE), "")
+    }
+}
 
 enum class ChatRole { USER, ANU, SYSTEM }
 
