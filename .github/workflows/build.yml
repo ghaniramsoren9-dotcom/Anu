@@ -90,4 +90,4 @@ jobs:
             --target "${{ github.sha }}" \
             --title "$TITLE" \
             --notes "Automated Anu debug APK build from commit ${{ github.sha }}." \
-            --prerelease
+            --latest
