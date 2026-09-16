@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.ghaniram.zoya.ui.theme.AnuCustomColors
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,6 +62,7 @@ fun AnuMainScreen(
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var extraRoute by rememberSaveable { mutableStateOf<AnuDrawerRoute?>(null) }
     val context = LocalContext.current
+    val colors = LocalAnuColors.current
 
     var micPermissionGranted by remember {
         mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -70,7 +74,7 @@ fun AnuMainScreen(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
 
-    Box(Modifier.fillMaxSize().background(LocalAnuColors.current.background)) {
+    Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
                 AnimatedContent(targetState = currentTab, label = "AnuMainNavigation") { tab ->
@@ -123,26 +127,26 @@ fun AnuMainScreen(
                 Surface(
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = LocalAnuColors.current.cardBackground.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, LocalAnuColors.current.cardBorder),
+                    color = colors.cardBackground.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     shadowElevation = 4.dp,
                     onClick = { drawerOpen = true }
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open Anu menu", tint = LocalAnuColors.current.textPrimary)
+                        Icon(Icons.Default.Menu, contentDescription = "Open Anu menu", tint = colors.textPrimary)
                     }
                 }
                 if (currentTab == AnuNavTab.CHAT && !drawerOpen) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp).size(50.dp),
                         shape = RoundedCornerShape(17.dp),
-                        color = LocalAnuColors.current.cardBackground,
-                        border = BorderStroke(1.dp, LocalAnuColors.current.cardBorder),
+                        color = colors.cardBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
                         shadowElevation = 5.dp,
                         onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.AttachFile, contentDescription = "Upload document", tint = LocalAnuColors.current.accentPrimary)
+                            Icon(Icons.Default.AttachFile, contentDescription = "Upload document", tint = colors.accentPrimary)
                         }
                     }
                 }
@@ -171,32 +175,32 @@ fun AnuMainScreen(
 
         when (extraRoute) {
             AnuDrawerRoute.MEMORIES -> AnuFeatureDialog("Memories", onClose = { extraRoute = null }) {
-                Text("Anu keeps relevant conversation context on this device. You can manage or clear it from Settings.", color = LocalAnuColors.current.textSecondary)
+                Text("Anu keeps relevant conversation context on this device. You can manage or clear it from Settings.", color = colors.textSecondary)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { viewModel.clearMemories(); extraRoute = null }) { Text("Clear memories") }
             }
             AnuDrawerRoute.DOCUMENTS -> AnuDocumentsDialog(viewModel, onClose = { extraRoute = null })
             AnuDrawerRoute.STUDY -> AnuStudyWhiteboardDialog(viewModel, onClose = { extraRoute = null })
             AnuDrawerRoute.MARKETS -> AnuFeatureDialog("Markets", onClose = { extraRoute = null }) {
-                Text("Markets is ready as an Anu workspace. Ask Anu in Chat for market research, comparisons, watchlists or explanations using your configured data sources.", color = LocalAnuColors.current.textSecondary)
+                Text("Markets is ready as an Anu workspace. Ask Anu in Chat for market research, comparisons, watchlists or explanations using your configured data sources.", color = colors.textSecondary)
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { extraRoute = null; currentTab = AnuNavTab.CHAT; viewModel.sendText("Open my markets workspace and help me with market research.") }) { Text("Ask Anu") }
             }
             AnuDrawerRoute.RULES -> AnuFeatureDialog("Anu Rules", onClose = { extraRoute = null }) {
-                Text("Anu follows your configured language, safety and assistant behavior settings. Device actions remain subject to Android permissions.", color = LocalAnuColors.current.textSecondary)
+                Text("Anu follows your configured language, safety and assistant behavior settings. Device actions remain subject to Android permissions.", color = colors.textSecondary)
             }
             AnuDrawerRoute.PRIVACY -> AnuFeatureDialog("Privacy Policy", onClose = { extraRoute = null }) {
-                Text("Documents selected for analysis are read locally by Anu and only the extracted content needed for the requested analysis is sent to Gemini using your configured API key.", color = LocalAnuColors.current.textSecondary)
+                Text("Documents selected for analysis are read locally by Anu and only the extracted content needed for the requested analysis is sent to Gemini using your configured API key.", color = colors.textSecondary)
             }
             AnuDrawerRoute.ABOUT -> AnuFeatureDialog("About Anu", onClose = { extraRoute = null }) {
-                Text("Anu — your personal AI assistant.", color = LocalAnuColors.current.textPrimary)
-                Text("This build uses Anu's existing theme, voice, vision and device-control systems.", color = LocalAnuColors.current.textSecondary)
+                Text("Anu — your personal AI assistant.", color = colors.textPrimary)
+                Text("This build uses Anu's existing theme, voice, vision and device-control systems.", color = colors.textSecondary)
             }
             AnuDrawerRoute.UPGRADE -> AnuFeatureDialog("Upgrade", onClose = { extraRoute = null }) {
-                Text("Upgrade options are shown here without changing the existing assistant configuration.", color = LocalAnuColors.current.textSecondary)
+                Text("Upgrade options are shown here without changing the existing assistant configuration.", color = colors.textSecondary)
             }
             AnuDrawerRoute.NOTIFICATIONS -> AnuFeatureDialog("Notifications", onClose = { extraRoute = null }) {
-                Text("Anu notification access is managed by Android Settings. Use Android notification-access settings when required.", color = LocalAnuColors.current.textSecondary)
+                Text("Anu notification access is managed by Android Settings. Use Android notification-access settings when required.", color = colors.textSecondary)
             }
             else -> Unit
         }
@@ -220,46 +224,48 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, onDismiss: () -> Unit, onRoute
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                drawerHeader("HOME")
-                drawerItem("Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME) { onRoute(AnuDrawerRoute.HOME) }
-                drawerItem("Anu Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME) { onRoute(AnuDrawerRoute.HOME) }
-                drawerItem("Memories", Icons.Default.Psychology, false) { onRoute(AnuDrawerRoute.MEMORIES) }
-                drawerItem("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT) { onRoute(AnuDrawerRoute.CHAT) }
-                drawerHeader("PRODUCTIVITY")
-                drawerItem("Markets", Icons.Default.ShowChart, false) { onRoute(AnuDrawerRoute.MARKETS) }
-                drawerItem("Documents", Icons.Default.Description, false) { onRoute(AnuDrawerRoute.DOCUMENTS) }
-                drawerItem("Study / Whiteboard", Icons.Default.Brush, false) { onRoute(AnuDrawerRoute.STUDY) }
-                drawerHeader("SYSTEM")
-                drawerItem("Settings", Icons.Default.Settings, selectedTab == AnuNavTab.SETTINGS) { onRoute(AnuDrawerRoute.SETTINGS) }
-                drawerItem("Anu Rules", Icons.Default.VerifiedUser, false) { onRoute(AnuDrawerRoute.RULES) }
-                drawerItem("PC ↔ Phone", Icons.Default.SwapHoriz, false) { onRoute(AnuDrawerRoute.CONTROL) }
-                drawerHeader("OTHER")
-                drawerItem("Privacy Policy", Icons.Default.Lock, false) { onRoute(AnuDrawerRoute.PRIVACY) }
-                drawerItem("About", Icons.Default.Info, false) { onRoute(AnuDrawerRoute.ABOUT) }
-                drawerItem("Upgrade", Icons.Default.Star, false) { onRoute(AnuDrawerRoute.UPGRADE) }
-                drawerItem("Notifications", Icons.Default.NotificationsNone, false) { onRoute(AnuDrawerRoute.NOTIFICATIONS) }
+                drawerHeader(colors, "HOME")
+                drawerItem(colors, "Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME) { onRoute(AnuDrawerRoute.HOME) }
+                drawerItem(colors, "Anu Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME) { onRoute(AnuDrawerRoute.HOME) }
+                drawerItem(colors, "Memories", Icons.Default.Psychology, false) { onRoute(AnuDrawerRoute.MEMORIES) }
+                drawerItem(colors, "Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT) { onRoute(AnuDrawerRoute.CHAT) }
+                drawerHeader(colors, "PRODUCTIVITY")
+                drawerItem(colors, "Markets", Icons.Default.ShowChart, false) { onRoute(AnuDrawerRoute.MARKETS) }
+                drawerItem(colors, "Documents", Icons.Default.Description, false) { onRoute(AnuDrawerRoute.DOCUMENTS) }
+                drawerItem(colors, "Study / Whiteboard", Icons.Default.Brush, false) { onRoute(AnuDrawerRoute.STUDY) }
+                drawerHeader(colors, "SYSTEM")
+                drawerItem(colors, "Settings", Icons.Default.Settings, selectedTab == AnuNavTab.SETTINGS) { onRoute(AnuDrawerRoute.SETTINGS) }
+                drawerItem(colors, "Anu Rules", Icons.Default.VerifiedUser, false) { onRoute(AnuDrawerRoute.RULES) }
+                drawerItem(colors, "PC ↔ Phone", Icons.Default.SwapHoriz, false) { onRoute(AnuDrawerRoute.CONTROL) }
+                drawerHeader(colors, "OTHER")
+                drawerItem(colors, "Privacy Policy", Icons.Default.Lock, false) { onRoute(AnuDrawerRoute.PRIVACY) }
+                drawerItem(colors, "About", Icons.Default.Info, false) { onRoute(AnuDrawerRoute.ABOUT) }
+                drawerItem(colors, "Upgrade", Icons.Default.Star, false) { onRoute(AnuDrawerRoute.UPGRADE) }
+                drawerItem(colors, "Notifications", Icons.Default.NotificationsNone, false) { onRoute(AnuDrawerRoute.NOTIFICATIONS) }
                 item { Text("Anu", color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
             }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.drawerHeader(title: String) {
-    item { Text(title, color = LocalAnuColors.current.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
+private fun LazyListScope.drawerHeader(colors: AnuCustomColors, title: String) {
+    item {
+        Text(title, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+    }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.drawerItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun LazyListScope.drawerItem(colors: AnuCustomColors, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
     item {
         Surface(
             modifier = Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick),
             shape = RoundedCornerShape(28.dp),
-            color = if (selected) LocalAnuColors.current.chipBackground else LocalAnuColors.current.background,
-            border = BorderStroke(1.dp, LocalAnuColors.current.cardBorder)
+            color = if (selected) colors.chipBackground else colors.background,
+            border = BorderStroke(1.dp, colors.cardBorder)
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = if (selected) LocalAnuColors.current.accentPrimary else LocalAnuColors.current.textSecondary)
+                Icon(icon, contentDescription = null, tint = if (selected) colors.accentPrimary else colors.textSecondary)
                 Spacer(Modifier.width(16.dp))
-                Text(label, color = if (selected) LocalAnuColors.current.accentPrimary else LocalAnuColors.current.textPrimary, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                Text(label, color = if (selected) colors.accentPrimary else colors.textPrimary, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
@@ -349,7 +355,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
     var boardWidth by remember { mutableIntStateOf(1) }
     var boardHeight by remember { mutableIntStateOf(1) }
 
-    Dialog(onDismissRequest = { if (!analyzing) onClose() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!analyzing) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Column(Modifier.fillMaxSize().padding(14.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
