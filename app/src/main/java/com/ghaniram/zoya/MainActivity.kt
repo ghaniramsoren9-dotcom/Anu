@@ -131,7 +131,7 @@ enum class AnuNavTab(val label: String, val iconSelected: ImageVector, val iconU
 }
 
 @Composable
-fun AnuMainScreen(
+fun AnuMainScreenContent(
     viewModel: ZoyaViewModel,
     onOpenControlCenter: () -> Unit
 ) {
