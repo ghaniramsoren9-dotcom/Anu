@@ -1,8 +1,6 @@
 name: Apply Anu TimePicker
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 permissions:
