@@ -38,29 +38,62 @@ class PhoneControlManager(private val app: Application) {
         }
     }
 
+    /**
+     * Single dispatcher for both Accessibility/UI actions and system actions.
+     * System actions that do not require Accessibility are deliberately handled
+     * before checking the AccessibilityService, so volume/brightness/flashlight
+     * continue to work even when Accessibility is disabled.
+     */
     fun accessibilityAction(action: String, text: String = "", value: String = ""): String {
         val normalized = normalizeAction(action)
-        if (normalized == "call" || normalized == "callcontact" || normalized == "callbyname" || normalized == "directcall") return deviceActions.directCall(text)
+        val textToType = if (value.isNotBlank()) value else text
+
+        if (normalized in listOf("call", "callcontact", "callbyname", "directcall")) return deviceActions.directCall(text)
         if (normalized in listOf("home", "gohome", "homescreen", "openhome")) return goHome()
+
+        // These controls do not depend on AccessibilityService.
+        when (normalized) {
+            "volumeup", "raisevolume", "soundup", "volumeincrease" -> return volumeUp()
+            "volumedown", "lowervolume", "sounddown", "volumedecrease" -> return volumeDown()
+            "mute", "mutevolume", "togglemute" -> return muteVolume()
+            "setvolume", "volume" -> return setMediaVolume(value.toIntOrNull() ?: text.toIntOrNull() ?: 50)
+            "brightnessup", "raisebrightness", "increasebrightness" -> return changeBrightness(10)
+            "brightnessdown", "lowerbrightness", "decreasebrightness" -> return changeBrightness(-10)
+            "setbrightness", "brightness" -> return setBrightness(value.toIntOrNull() ?: text.toIntOrNull() ?: 50)
+            "flashlighton", "torchon" -> return flashlight(true)
+            "flashlightoff", "torchoff" -> return flashlight(false)
+            "play", "pause", "playpause", "next", "nexttrack", "previous", "prev", "previoustrack", "stop", "media" -> return mediaAction(if (normalized == "media") textToType else normalized)
+            "accessibilitysettings", "openaccessibility", "enableaccessibility" -> return openAccessibilitySettings()
+            "modifysystemsettings", "writesettings", "systemsettingspermission", "brightnesspermission" -> return openWriteSettings()
+            "overlaypermission", "drawoverapps", "displayoverapps" -> return openOverlaySettings()
+            "notificationaccess", "notificationpermission" -> return openNotificationAccessSettings()
+            "dndaccess", "notificationpolicy" -> return openNotificationPolicySettings()
+            "exactalarms", "alarmspermission" -> return openExactAlarmSettings()
+            "allfiles", "manageallfiles", "storagepermission" -> return openAllFilesSettings()
+            "devicesadmin", "deviceadmin" -> return openDeviceAdminSettings()
+        }
+
         val service = AccessibilityControlService.instance
         if (service == null) {
             val needsAccessibility = normalized in listOf(
                 "back", "goback", "recents", "recentapps", "openrecentapps",
                 "notifications", "opennotifications", "quicksettings", "openquicksettings",
-                "power", "powerdialog", "lock", "lockscreen", "home", "gohome"
+                "power", "powerdialog", "lock", "lockscreen",
+                "click", "clicktext", "longclick", "longclicktext",
+                "settext", "settextbytext", "typetext", "type", "write", "writetext",
+                "paste", "pastetext", "entertext", "typenote", "typecode", "input", "insert",
+                "scroll", "scrollforward", "scrolldown", "down", "swipedown", "swipeup",
+                "scrollbackward", "scrollup", "up"
             )
             if (needsAccessibility) {
                 runCatching { openAccessibilitySettings() }
-                return "Anu phone-control accessibility is not enabled. I opened Accessibility settings; enable Anu, then retry the command."
+                return "Anu Accessibility is not enabled. I opened Accessibility settings; enable Anu Accessibility and retry the command."
             }
-            return "Anu phone-control accessibility is not enabled. Open Accessibility settings and enable Anu."
+            return "Anu cannot perform '$action' because its required phone-control capability is not enabled."
         }
-        val textToType = if (value.isNotBlank()) value else text
+
         val ok = when (normalized) {
             "home", "gohome", "back", "goback", "recents", "recentapps", "openrecentapps", "notifications", "opennotifications", "quicksettings", "openquicksettings", "power", "powerdialog", "lock", "lockscreen" -> service.globalAction(action)
-            "volumeup", "volume_up", "raisevolume", "soundup", "volumeincrease" -> { volumeUp(); true }
-            "volumedown", "volume_down", "lowervolume", "sounddown", "volumedecrease" -> { volumeDown(); true }
-            "mute", "mutevolume", "togglemute" -> { muteVolume(); true }
             "click", "clicktext" -> service.clickByText(text)
             "longclick", "longclicktext" -> service.clickByText(text, longClick = true)
             "settext", "settextbytext" -> service.setTextByText(text, textToType)
@@ -73,23 +106,17 @@ class PhoneControlManager(private val app: Application) {
         return if (ok) "completed $action" else "could not complete $action$suffix"
     }
 
-    /**
-     * Writes long notes or documents without truncation, copies them to the clipboard,
-     * and attempts to paste them directly into the currently active editor.
-     */
     fun writeNote(title: String, content: String, appName: String = "keep"): String {
         val fullText = if (title.isNotBlank()) "$title\n\n$content" else content
         try {
             val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText(title.ifBlank { "Note" }, fullText))
         } catch (_: Exception) {}
-
         val service = AccessibilityControlService.instance
         if (service != null) {
             val typed = service.typeText(fullText)
             if (typed) return "Note typed into active editor (${fullText.length} characters)"
         }
-
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, title)
@@ -104,18 +131,13 @@ class PhoneControlManager(private val app: Application) {
         }
     }
 
-    /**
-     * Writes complete, comprehensive source code files or blocks without length limitations.
-     */
     fun writeCode(code: String, filename: String = "", language: String = ""): String {
         val cleanCode = code.trim()
         if (cleanCode.isEmpty()) return "Code content is empty"
-
         try {
             val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText(filename.ifBlank { "Code" }, cleanCode))
         } catch (_: Exception) {}
-
         val service = AccessibilityControlService.instance
         if (service != null) {
             val pasted = service.typeText(cleanCode)
@@ -124,20 +146,22 @@ class PhoneControlManager(private val app: Application) {
         return "Complete code generated and copied to clipboard (${cleanCode.length} characters)"
     }
 
-    /**
-     * Performs GitHub actions via the connected GitHub account.
-     */
     fun githubAction(action: String, repo: String = "", path: String = "", content: String = "", message: String = ""): String {
         val store = AnuSettingsStore.getInstance(app)
         val token = store.githubToken
-        if (token.isBlank()) {
-            return "GitHub is not connected yet. Please connect your GitHub account in Anu Settings > Connectors."
-        }
+        if (token.isBlank()) return "GitHub is not connected yet. Please connect your GitHub account in Anu Settings > Connectors."
         val targetRepo = if (repo.isNotBlank()) repo else store.githubDefaultRepo
         return GitHubConnectorClient.executeAction(token, action, targetRepo, path, content, message)
     }
 
     fun openAccessibilitySettings(): String = runAction("opened Accessibility settings") { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    fun openWriteSettings(): String = runAction("opened Modify System Settings permission") { Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    fun openOverlaySettings(): String = runAction("opened Display over other apps permission") { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    fun openNotificationAccessSettings(): String = runAction("opened Notification Access settings") { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    fun openNotificationPolicySettings(): String = runAction("opened Do Not Disturb access settings") { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    fun openExactAlarmSettings(): String = if (android.os.Build.VERSION.SDK_INT >= 31) runAction("opened exact alarm permission") { Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } else "Exact alarm permission is not required on this Android version"
+    fun openAllFilesSettings(): String = if (android.os.Build.VERSION.SDK_INT >= 30) runAction("opened All files access settings") { Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } else "All files access is not required on this Android version"
+    fun openDeviceAdminSettings(): String = runAction("opened device administrator approval") { Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply { putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, ComponentName(app, ZoyaDeviceAdminReceiver::class.java)); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } }
 
     fun openApp(appName: String): String {
         if (appName.isBlank()) return "app name is missing"
@@ -191,53 +215,28 @@ class PhoneControlManager(private val app: Application) {
                 return "opened ${fuzzy.loadLabel(pm)}"
             }
         }
-        if (target.contains("youtube") || target.contains("ୟୁଟ୍ୟୁବ")) {
-            return try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "opened YouTube" } catch (_: Exception) { "could not open YouTube" }
-        }
-        if (target.contains("whatsapp") || target.contains("ହ୍ଵାଟ୍ସ")) {
-            return try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "opened WhatsApp" } catch (_: Exception) { "could not open WhatsApp" }
-        }
+        if (target.contains("youtube") || target.contains("ୟୁଟ୍ୟୁବ")) return try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "opened YouTube" } catch (_: Exception) { "could not open YouTube" }
+        if (target.contains("whatsapp") || target.contains("ହ୍ଵାଟ୍ସ")) return try { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "opened WhatsApp" } catch (_: Exception) { "could not open WhatsApp" }
         return "could not find or open app: $appName"
     }
 
     private fun launchPackage(pm: PackageManager, packageName: String): Boolean {
         val launchIntent = pm.getLaunchIntentForPackage(packageName)
-        if (launchIntent != null) return try {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            app.startActivity(launchIntent)
-            true
-        } catch (_: Exception) { false }
+        if (launchIntent != null) return try { launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED); app.startActivity(launchIntent); true } catch (_: Exception) { false }
         return try {
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
             val activity = pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL).firstOrNull()?.activityInfo ?: return false
-            val explicit = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                component = ComponentName(packageName, activity.name)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            }
-            app.startActivity(explicit)
-            true
+            val explicit = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER); component = ComponentName(packageName, activity.name); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED) }
+            app.startActivity(explicit); true
         } catch (_: Exception) { false }
     }
 
     fun openCamera(): String = try {
         val pm = app.packageManager
         val cameraIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (cameraIntent.resolveActivity(pm) != null) {
-            app.startActivity(cameraIntent)
-            "opened camera"
-        } else {
-            val capture = Intent(MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (capture.resolveActivity(pm) != null) {
-                app.startActivity(capture)
-                "opened camera"
-            } else {
-                "I couldn't find an installed camera app"
-            }
-        }
-    } catch (e: Exception) {
-        "I couldn't open camera: ${e.message ?: "unknown error"}"
-    }
+        if (cameraIntent.resolveActivity(pm) != null) { app.startActivity(cameraIntent); "opened camera" }
+        else { val capture = Intent(MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if (capture.resolveActivity(pm) != null) { app.startActivity(capture); "opened camera" } else "I couldn't find an installed camera app" }
+    } catch (e: Exception) { "I couldn't open camera: ${e.message ?: "unknown error"}" }
 
     fun openPhone(): String = runAction("opened phone") { Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     fun openMessages(): String = runAction("opened messages") { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
@@ -258,24 +257,14 @@ class PhoneControlManager(private val app: Application) {
         val level = percent.coerceIn(1, 100)
         return try {
             if (!Settings.System.canWrite(app)) "I need Modify system settings permission to control brightness"
-            else {
-                Settings.System.putInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (level * 255 / 100).coerceIn(1, 255))
-                "brightness set to $level percent"
-            }
-        } catch (e: Exception) {
-            "could not set brightness: ${e.message ?: "unknown error"}"
-        }
+            else { Settings.System.putInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (level * 255 / 100).coerceIn(1, 255)); "brightness set to $level percent" }
+        } catch (e: Exception) { "could not set brightness: ${e.message ?: "unknown error"}" }
     }
 
     fun changeBrightness(deltaPercent: Int): String = try {
         if (!Settings.System.canWrite(app)) "I need Modify system settings permission to control brightness"
-        else {
-            val current = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255
-            setBrightness(current + deltaPercent)
-        }
-    } catch (e: Exception) {
-        "could not change brightness: ${e.message ?: "unknown error"}"
-    }
+        else { val current = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255; setBrightness(current + deltaPercent) }
+    } catch (e: Exception) { "could not change brightness: ${e.message ?: "unknown error"}" }
 
     fun volumeUp(): String { audioManager?.adjustVolume(AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); return "volume increased" }
     fun volumeDown(): String { audioManager?.adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); return "volume decreased" }
@@ -289,13 +278,7 @@ class PhoneControlManager(private val app: Application) {
             "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
             else -> return "unsupported media action"
         }
-        return try {
-            audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
-            audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
-            "completed media action $action"
-        } catch (e: Exception) {
-            "media action failed: ${e.message ?: "unknown error"}"
-        }
+        return try { audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)); audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)); "completed media action $action" } catch (e: Exception) { "media action failed: ${e.message ?: "unknown error"}" }
     }
 
     fun setMediaVolume(percent: Int): String {
@@ -310,48 +293,22 @@ class PhoneControlManager(private val app: Application) {
         val cameraId = manager.cameraIdList.firstOrNull { id -> manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return "no flashlight is available"
         manager.setTorchMode(cameraId, on)
         if (on) "flashlight turned on" else "flashlight turned off"
-    } catch (e: Exception) {
-        "could not change flashlight: ${e.message ?: "unknown error"}"
-    }
+    } catch (e: Exception) { "could not change flashlight: ${e.message ?: "unknown error"}" }
 
     fun setAlarm(hour: Int, minute: Int, message: String = "Anu alarm"): String {
-        val h = hour.coerceIn(0, 23)
-        val m = minute.coerceIn(0, 59)
+        val h = hour.coerceIn(0, 23); val m = minute.coerceIn(0, 59)
         return try {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, h)
-                putExtra(AlarmClock.EXTRA_MINUTES, m)
-                putExtra(AlarmClock.EXTRA_MESSAGE, message)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (intent.resolveActivity(app.packageManager) == null) "no alarm app can handle this request"
-            else {
-                app.startActivity(intent)
-                "opened alarm setup for %02d:%02d".format(h, m)
-            }
-        } catch (e: Exception) {
-            "could not set alarm: ${e.message ?: "unknown error"}"
-        }
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply { putExtra(AlarmClock.EXTRA_HOUR, h); putExtra(AlarmClock.EXTRA_MINUTES, m); putExtra(AlarmClock.EXTRA_MESSAGE, message); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            if (intent.resolveActivity(app.packageManager) == null) "no alarm app can handle this request" else { app.startActivity(intent); "opened alarm setup for %02d:%02d".format(h, m) }
+        } catch (e: Exception) { "could not set alarm: ${e.message ?: "unknown error"}" }
     }
 
     private fun runPanel(success: String, panelAction: String, fallbackAction: String): String = try {
         val panel = Intent(panelAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (panel.resolveActivity(app.packageManager) != null) {
-            app.startActivity(panel)
-            success
-        } else runAction(success) { Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    } catch (_: Exception) {
-        runAction(success) { Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    }
+        if (panel.resolveActivity(app.packageManager) != null) { app.startActivity(panel); success } else runAction(success) { Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    } catch (_: Exception) { runAction(success) { Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } }
 
-    private fun runAction(success: String, intentProvider: () -> Intent): String = try {
-        app.startActivity(intentProvider())
-        success
-    } catch (_: Exception) {
-        Toast.makeText(app, "Couldn't open that", Toast.LENGTH_SHORT).show()
-        "I couldn't perform that action"
-    }
-
+    private fun runAction(success: String, intentProvider: () -> Intent): String = try { app.startActivity(intentProvider()); success } catch (_: Exception) { Toast.makeText(app, "Couldn't open that", Toast.LENGTH_SHORT).show(); "I couldn't perform that action" }
     private fun normalize(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]+"), "").trim()
     private fun normalizeAction(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]"), "")
 }
