@@ -306,15 +306,12 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
             val text = result.getOrThrow()
             progress = "Sending document to Anu…"
             val name = selectedName.orEmpty()
-            val chunks = text.chunked(18000).take(24)
+            val chunks = text.chunked(14000).take(16)
             if (chunks.isEmpty()) {
                 viewModel.sendText("I selected the document '$name', but it contains no readable text. Please explain what document formats you can analyze and what I should do next.")
             } else {
-                viewModel.sendText("I uploaded a document named '$name'. Analyze it for me. This is part 1 of ${chunks.size}. Extract the important facts, structure, numbers and actionable points. Do not assume missing content.\n\nDOCUMENT CONTENT:\n${chunks.first()}")
-                for (i in 1 until chunks.size) {
-                    viewModel.sendText("Continue analyzing the uploaded document '$name'. This is part ${i + 1} of ${chunks.size}. Keep the previous parts in context and focus only on evidence from the document.\n\nDOCUMENT CONTENT:\n${chunks[i]}")
-                }
-                viewModel.sendText("Now synthesize the full uploaded document '$name' from all parts you received. Give one clear final answer with summary, key findings, important details and any uncertainties.")
+                val combined = chunks.mapIndexed { index, chunk -> "\n\n===== DOCUMENT PART ${index + 1} OF ${chunks.size} =====\n$chunk" }.joinToString("")
+                viewModel.sendText("I uploaded a document named '$name'. Analyze the document content below as one source. Extract important facts, structure, numbers, conclusions and actionable points. Do not invent missing content. After analyzing all parts, give one clear final response with a concise summary, key findings, important details and uncertainties.\n\nDOCUMENT CONTENT:$combined")
             }
             progress = "Analysis sent to Anu Chat."
             busy = false
