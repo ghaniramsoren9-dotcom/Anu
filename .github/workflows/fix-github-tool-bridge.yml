@@ -1,9 +1,6 @@
 name: Wire GitHub Tool Bridge
 
 on:
-  push:
-    paths:
-      - '.github/workflows/fix-github-tool-bridge.yml'
   workflow_dispatch:
 
 permissions:
