@@ -1,9 +1,6 @@
 name: Repair Anu core functionality
 
 on:
-  push:
-    paths:
-      - 'AUTOMATION_FIX_TRIGGER'
   workflow_dispatch:
 
 permissions:
@@ -22,27 +19,20 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Apply requested automation fixes
-        run: python3 tools/apply_requested_automation_fixes.py
+      - name: Apply core functionality fixes
+        run: python3 tools/fix_core_functionality.py
 
-      - name: Verify requested changes
+      - name: Commit repaired sources
         run: |
-          set -euo pipefail
-          grep -q 'performScreenHorizontalScrollGesture' app/src/main/java/com/ghaniram/zoya/AccessibilityControlService.kt
-          grep -q 'scrollleft' app/src/main/java/com/ghaniram/zoya/PhoneControlManager.kt
-          grep -q 'No call was placed' app/src/main/java/com/ghaniram/zoya/DeviceContactLocationManager.kt
-          grep -q 'POST_ACTION_SCREEN' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
-          grep -q 'AUTOMATION VERIFICATION RULES' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
-
-      - name: Commit requested source fixes
-        run: |
-          set -euo pipefail
+          set -e
           git config user.name "Anu Repair Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/java/com/ghaniram/zoya/AccessibilityControlService.kt \
+          git add app/src/main/java/com/ghaniram/zoya/MainActivity.kt \
                   app/src/main/java/com/ghaniram/zoya/PhoneControlManager.kt \
-                  app/src/main/java/com/ghaniram/zoya/DeviceContactLocationManager.kt \
                   app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
-          git rm -f AUTOMATION_FIX_TRIGGER tools/apply_requested_automation_fixes.py
-          git commit -m "[Anu repair] directional scroll safe calls verified automation"
+          if git diff --cached --quiet; then
+            echo "No source changes required."
+            exit 0
+          fi
+          git commit -m "[Anu repair] Fix core input controls greeting history and personal context"
           git push
