@@ -1,11 +1,6 @@
 name: Repair Kotlin source escapes
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'app/src/main/java/**/*.kt'
-      - '.github/workflows/repair-kotlin-escapes.yml'
   workflow_dispatch:
 
 permissions:
@@ -31,9 +26,6 @@ jobs:
           changed = 0
           replacements = [0]
 
-          # Match Kotlin ordinary string literals. Unsupported escapes such as
-          # \d, \w, \s and \( are doubled so the intended regex escape reaches
-          # java.util.regex without being rejected by the Kotlin compiler.
           string_re = re.compile(r'"(?:\\.|[^"\\])*"')
 
           def repair_string(match):
