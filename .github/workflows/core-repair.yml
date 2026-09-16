@@ -34,7 +34,7 @@ jobs:
           grep -q 'POST_ACTION_SCREEN' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
           grep -q 'AUTOMATION VERIFICATION RULES' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
 
-      - name: Commit requested fixes and restore this workflow
+      - name: Commit requested source fixes
         run: |
           set -euo pipefail
           git config user.name "Anu Repair Bot"
@@ -44,13 +44,5 @@ jobs:
                   app/src/main/java/com/ghaniram/zoya/DeviceContactLocationManager.kt \
                   app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
           git rm -f AUTOMATION_FIX_TRIGGER tools/apply_requested_automation_fixes.py
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('.github/workflows/core-repair.yml')
-          s = p.read_text(encoding='utf-8')
-          s = s.replace("on:\n  push:\n    paths:\n      - 'AUTOMATION_FIX_TRIGGER'\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n", 1)
-          p.write_text(s, encoding='utf-8')
-          PY
-          git add .github/workflows/core-repair.yml
           git commit -m "[Anu repair] directional scroll safe calls verified automation"
           git push
