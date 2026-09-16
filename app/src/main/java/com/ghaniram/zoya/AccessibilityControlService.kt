@@ -142,8 +142,8 @@ class AccessibilityControlService : AccessibilityService() {
 
     /**
      * Type text reliably without auto-submitting or losing focus.
-     * Supports long code snippets, multi-line notes, and text of any length
-     * using hybrid clipboard paste and direct text actions.
+     * Uses clipboard paste first so normal typing/paste commands insert the
+     * requested text at the active cursor/selection instead of replacing the field.
      */
     fun typeText(value: String): Boolean {
         if (value.isEmpty()) return false
@@ -152,23 +152,24 @@ class AccessibilityControlService : AccessibilityService() {
             val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             val target = focused ?: findEditable(root ?: return@repeat)
             if (target != null) {
-                var acted = false
-                // For long text (> 60 chars or containing newlines like notes or code), paste is fastest & lossless
-                if (value.length > 60 || value.contains('\n')) {
-                    acted = pasteTextToNode(target, value)
+                if (!target.isFocused) {
+                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
                 }
+
+                // Paste first: this preserves the existing field contents and inserts
+                // at the current cursor/selection. This is also lossless for long text.
+                var acted = pasteTextToNode(target, value)
                 if (!acted) {
+                    // Fallback only when the target explicitly rejects paste.
+                    // ACTION_SET_TEXT is retained as a compatibility fallback.
                     acted = setTextOnNode(target, value)
                 }
-                if (!acted) {
-                    acted = pasteTextToNode(target, value)
-                }
                 if (acted) {
-                    waitForUiSettle(120L + attempt * 80L)
+                    waitForUiSettle(160L + attempt * 100L)
                     return true
                 }
             }
-            if (attempt < 2) waitForUiSettle(120L + attempt * 80L)
+            if (attempt < 2) waitForUiSettle(140L + attempt * 100L)
         }
         return false
     }
@@ -216,19 +217,16 @@ class AccessibilityControlService : AccessibilityService() {
         return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, if (longClick) 650L else 1L)).build(), null, null)
     }
 
+    /**
+     * Scroll vertically only. The previous implementation first selected the
+     * first scrollable accessibility node, which could be a horizontal carousel
+     * and caused voice "scroll up/down" commands to move left/right. We now use
+     * a screen-center vertical gesture so the requested direction is preserved.
+     */
     fun scroll(forward: Boolean): Boolean {
         val before = ActionVerifier.snapshot(this)
-        val root = rootInActiveWindow
-        val node = if (root != null) findScrollable(root) else null
-        var acted = false
-        if (node != null) {
-            acted = runCatching {
-                node.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-            }.getOrDefault(false)
-            if (!acted) acted = performScrollGesture(node, forward)
-        }
-        if (!acted) acted = performScreenScrollGesture(forward)
-        waitForUiSettle(180L)
+        val acted = performScreenScrollGesture(forward)
+        waitForUiSettle(220L)
         return acted || ActionVerifier.changed(before, ActionVerifier.snapshot(this))
     }
 
@@ -238,30 +236,16 @@ class AccessibilityControlService : AccessibilityService() {
         val width = dm.widthPixels.toFloat()
         val height = dm.heightPixels.toFloat()
         val x = width * 0.5f
-        val startY = if (forward) height * 0.75f else height * 0.25f
-        val endY = if (forward) height * 0.25f else height * 0.75f
+        val startY = if (forward) height * 0.78f else height * 0.22f
+        val endY = if (forward) height * 0.22f else height * 0.78f
         val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
-        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 300L)).build(), null, null)
-    }
-
-    private fun performScrollGesture(node: AccessibilityNodeInfo, forward: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 24) return false
-        val bounds = Rect(); runCatching { node.getBoundsInScreen(bounds) }.getOrElse { return false }
-        if (bounds.isEmpty || bounds.height() < 80 || bounds.width() < 40) return false
-        val x = bounds.exactCenterX()
-        val startY = if (forward) bounds.bottom - bounds.height() * 0.25f else bounds.top + bounds.height() * 0.25f
-        val endY = if (forward) bounds.top + bounds.height() * 0.25f else bounds.bottom - bounds.height() * 0.25f
-        val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
-        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 350L)).build(), null, null)
-    }
-
-    private fun findScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isScrollable && node.isVisibleToUser) return node
-        for (i in 0 until node.childCount) try {
-            val child = node.getChild(i) ?: continue
-            findScrollable(child)?.let { return it }
-        } catch (_: Exception) { }
-        return null
+        return dispatchGesture(
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 420L))
+                .build(),
+            null,
+            null
+        )
     }
 
     private fun waitForUiSettle(delayMs: Long) { try { Thread.sleep(delayMs.coerceAtMost(450L)) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
