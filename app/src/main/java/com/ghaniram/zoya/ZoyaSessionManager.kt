@@ -37,37 +37,16 @@ object ZoyaSessionManager {
     private val phoneControls by lazy { PhoneControlManager(app) }
     private val prefs by lazy { app.getSharedPreferences("anu_session", 0) }
     private val idleQuotes = mapOf(
-        ZoyaLanguage.ODIA to listOf(
-            "କୁହ କଣ ହେଲା? ମୁଁ ସବୁ ଶୁଣୁଛି।",
-            "କଣ କରିବା ଦରକାର କୁହ, ମୁଁ ଏଠାଏ ଅଛି।",
-            "ଆପଣ ଠିକ ଅଛନ୍ତି?",
-            "ମୁଁ ସବୁ ବୁଝିପାରିଛି।"
-        ),
-        ZoyaLanguage.HINDI to listOf(
-            "आप कहें, मैं सुन रहा हूँ।",
-            "क्या बताना चाहते हो?",
-            "मैं यहाँ हूँ।",
-            "बस कहो, मैं समझ जाऊँगा।"
-        ),
-        ZoyaLanguage.ENGLISH to listOf(
-            "What's up? I'm listening.",
-            "Tell me something.",
-            "I'm here for you.",
-            "What can I do for you?"
-        ),
-        ZoyaLanguage.SANTALI to listOf(
-            "Aha kan da? Menda hor asa.",
-            "Insaan me khob asa.",
-            "Insaan hor asa.",
-            "Re kan a me, menda hor asa."
-        )
+        ZoyaLanguage.ODIA to listOf("କୁହ କଣ ହେଲା? ମୁଁ ସବୁ ଶୁଣୁଛି।", "କଣ କରିବା ଦରକାର କୁହ, ମୁଁ ଏଠାଏ ଅଛି।", "ଆପଣ ଠିକ ଅଛନ୍ତି?", "ମୁଁ ସବୁ ବୁଝିପାରିଛି।"),
+        ZoyaLanguage.HINDI to listOf("आप कहें, मैं सुन रहा हूँ।", "क्या बताना चाहते हो?", "मैं यहाँ हूँ।", "बस कहो, मैं समझ जाऊँगा।"),
+        ZoyaLanguage.ENGLISH to listOf("What's up? I'm listening.", "Tell me something.", "I'm here for you.", "What can I do for you?"),
+        ZoyaLanguage.SANTALI to listOf("Aha kan da? Menda hor asa.", "Insaan me khob asa.", "Insaan hor asa.", "Re kan a me, menda hor asa.")
     )
 
     fun initialize(application: Application) {
         app = application
         if (initialized) return
         initialized = true
-        // App launch is intentionally idle. A manual/explicit connect is required.
         prefs.edit().putBoolean("active", false).apply()
         val language = runCatching { ZoyaLanguage.valueOf(prefs.getString("language", ZoyaLanguage.ODIA.name) ?: ZoyaLanguage.ODIA.name) }.getOrDefault(ZoyaLanguage.ODIA)
         _state.value = ZoyaUiState(language = language, quote = idleQuotes[language]?.random().orEmpty(), tasks = loadTasks())
@@ -75,83 +54,29 @@ object ZoyaSessionManager {
         scope.launch { runCatching { repository.allChatMessagesFlow.collect { messages -> _state.update { it.copy(chatMessages = messages) } } } }
     }
 
-    fun setLanguage(lang: ZoyaLanguage) {
-        ensureInitialized()
-        prefs.edit().putString("language", lang.name).apply()
-        _state.update { it.copy(language = lang, quote = idleQuotes[lang]?.random().orEmpty()) }
-    }
-
-    fun connect() {
-        ensureInitialized()
-        prefs.edit().putBoolean("active", true).apply()
-        startForegroundService()
-        connectInternal()
-    }
-
-    fun connectForProactive(prompt: String) {
-        ensureInitialized()
-        val wasDisconnected = _state.value.connectionState == ConnectionState.DISCONNECTED
-        if (wasDisconnected) {
-            proactivePlaybackOnly = true
-            connectInternal()
-        }
-        sendText(prompt)
-    }
+    fun setLanguage(lang: ZoyaLanguage) { ensureInitialized(); prefs.edit().putString("language", lang.name).apply(); _state.update { it.copy(language = lang, quote = idleQuotes[lang]?.random().orEmpty()) } }
+    fun connect() { ensureInitialized(); prefs.edit().putBoolean("active", true).apply(); startForegroundService(); connectInternal() }
+    fun connectForProactive(prompt: String) { ensureInitialized(); val wasDisconnected = _state.value.connectionState == ConnectionState.DISCONNECTED; if (wasDisconnected) { proactivePlaybackOnly = true; connectInternal() }; sendText(prompt) }
 
     fun disconnect() {
-        ensureInitialized()
-        prefs.edit().putBoolean("active", false).apply()
-        reconnectJob?.cancel()
-        reconnectJob = null
-        sessionRenewalJob?.cancel()
-        sessionRenewalJob = null
-        proactivePlaybackOnly = false
-        connectionGeneration++
-        client?.disconnect()
-        audioEngine?.release()
-        client = null
-        audioEngine = null
-        modelSpeaking = false
-        stopForegroundService()
+        ensureInitialized(); prefs.edit().putBoolean("active", false).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
+        proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; stopForegroundService()
         _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
     }
 
-    fun startVisionSession() {
-        ensureInitialized()
-        prefs.edit().putBoolean("active", true).apply()
-        startForegroundService()
-        if (!isConnected()) connectInternal()
-    }
-
-    fun sendVisionFrame(base64Jpeg: String) {
-        ensureInitialized()
-        if (base64Jpeg.isNotBlank() && isConnected() && _state.value.isVisionActive) client?.sendVideoFrame(base64Jpeg)
-    }
-
-    fun restoreIfNeeded() {
-        ensureInitialized()
-        if (prefs.getBoolean("active", false) && !isConnected()) connectInternal()
-    }
+    fun startVisionSession() { ensureInitialized(); prefs.edit().putBoolean("active", true).apply(); startForegroundService(); if (!isConnected()) connectInternal() }
+    fun sendVisionFrame(base64Jpeg: String) { ensureInitialized(); if (base64Jpeg.isNotBlank() && isConnected() && _state.value.isVisionActive) client?.sendVideoFrame(base64Jpeg) }
+    fun restoreIfNeeded() { ensureInitialized(); if (prefs.getBoolean("active", false) && !isConnected()) connectInternal() }
 
     fun setVisionActive(active: Boolean) {
         ensureInitialized()
-        _state.update { it.copy(
-            isVisionActive = active,
-            visionDescription = if (active) it.visionDescription else if (it.visionDescription.isBlank()) "Live Vision is OFF. The last camera observation is unavailable." else it.visionDescription
-        ) }
-        if (isConnected()) {
-            client?.sendText(if (active) "[VISION STATE] Live Vision is ON. Current camera frames may be used as current visual evidence." else "[VISION STATE] Live Vision is OFF. You cannot see through the camera. You can only reference the last saved vision snapshot, if available.")
-        }
+        _state.update { it.copy(isVisionActive = active, visionDescription = if (active) it.visionDescription else if (it.visionDescription.isBlank()) "Live Vision is OFF. The last camera observation is unavailable." else it.visionDescription) }
+        if (isConnected()) client?.sendText(if (active) "[VISION STATE] Live Vision is ON. Current camera frames may be used as current visual evidence." else "[VISION STATE] Live Vision is OFF. You cannot see through the camera. You can only reference the last saved vision snapshot, if available.")
     }
-
-    fun setVisionDescription(description: String) {
-        _state.update { it.copy(visionDescription = description) }
-    }
+    fun setVisionDescription(description: String) { _state.update { it.copy(visionDescription = description) } }
 
     fun sendText(text: String) {
-        ensureInitialized()
-        val clean = text.trim()
-        if (clean.isBlank()) return
+        ensureInitialized(); val clean = text.trim(); if (clean.isBlank()) return
         val proactive = clean.startsWith("[PROACTIVE SYSTEM EVENT]")
         if (!proactive) {
             ProactiveEventEngine.noteUserActivity()
@@ -172,107 +97,36 @@ object ZoyaSessionManager {
         client?.sendText(clean)
     }
 
-    fun addTask(title: String, time: String) {
-        val task = AnuTask(UUID.randomUUID().toString(), title, time, false)
-        val updated = _state.value.tasks + task
-        _state.update { it.copy(tasks = updated) }
-        saveTasks(updated)
-        AnuTaskAlarmScheduler.schedule(app, task)
-    }
-
-    fun toggleTask(id: String) {
-        val task = _state.value.tasks.firstOrNull { it.id == id } ?: return
-        val updated = task.copy(isCompleted = !task.isCompleted)
-        val updatedList = _state.value.tasks.map { if (it.id == id) updated else it }
-        _state.update { s -> s.copy(tasks = updatedList) }
-        saveTasks(updatedList)
-        if (updated.isCompleted) AnuTaskAlarmScheduler.cancel(app, id) else AnuTaskAlarmScheduler.schedule(app, updated)
-    }
-
-    fun deleteTask(id: String) {
-        val updatedList = _state.value.tasks.filterNot { it.id == id }
-        _state.update { s -> s.copy(tasks = updatedList) }
-        saveTasks(updatedList)
-        AnuTaskAlarmScheduler.cancel(app, id)
-    }
+    fun addTask(title: String, time: String) { val task = AnuTask(UUID.randomUUID().toString(), title, time, false); val updated = _state.value.tasks + task; _state.update { it.copy(tasks = updated) }; saveTasks(updated); AnuTaskAlarmScheduler.schedule(app, task) }
+    fun toggleTask(id: String) { val task = _state.value.tasks.firstOrNull { it.id == id } ?: return; val updated = task.copy(isCompleted = !task.isCompleted); val updatedList = _state.value.tasks.map { if (it.id == id) updated else it }; _state.update { s -> s.copy(tasks = updatedList) }; saveTasks(updatedList); if (updated.isCompleted) AnuTaskAlarmScheduler.cancel(app, id) else AnuTaskAlarmScheduler.schedule(app, updated) }
+    fun deleteTask(id: String) { val updatedList = _state.value.tasks.filterNot { it.id == id }; _state.update { s -> s.copy(tasks = updatedList) }; saveTasks(updatedList); AnuTaskAlarmScheduler.cancel(app, id) }
 
     private fun saveTasks(tasks: List<AnuTask>) {
-        val array = JSONArray()
-        tasks.forEach { t ->
-            array.put(JSONObject().apply {
-                put("id", t.id)
-                put("title", t.title)
-                put("time", t.timeLabel)
-                put("done", t.isCompleted)
-            })
-        }
+        val array = JSONArray(); tasks.forEach { t -> array.put(JSONObject().apply { put("id", t.id); put("title", t.title); put("time", t.timeLabel); put("done", t.isCompleted) }) }
         prefs.edit().putString("saved_tasks", array.toString()).apply()
     }
-
     private fun loadTasks(): List<AnuTask> {
         val raw = prefs.getString("saved_tasks", null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val o = array.optJSONObject(i) ?: continue
-                    add(AnuTask(o.optString("id"), o.optString("title"), o.optString("time"), o.optBoolean("done", false)))
-                }
-            }
-        }.getOrDefault(emptyList())
+        return runCatching { val array = JSONArray(raw); buildList { for (i in 0 until array.length()) { val o = array.optJSONObject(i) ?: continue; add(AnuTask(o.optString("id"), o.optString("title"), o.optString("time"), o.optBoolean("done", false))) } } }.getOrDefault(emptyList())
     }
+    fun onApiKeyUpdated(newKey: String) { if (newKey.isNotBlank()) _state.update { it.copy(error = null) } }
+    fun onSettingsUpdated() { if (isConnected()) reconnect() }
+    fun reconnectForCriticalSettings() { if (isConnected()) reconnect() }
+    fun clearMemories() { ensureInitialized(); scope.launch { repository.clearMemories() }; _state.update { it.copy(memories = emptyList()) } }
+    fun clearChatHistory() { ensureInitialized(); scope.launch { repository.clearChatMessages() }; _state.update { it.copy(chatMessages = emptyList()) } }
+    fun dismissError() { ensureInitialized(); _state.update { it.copy(error = null) } }
 
-    fun onApiKeyUpdated(newKey: String) {
-        if (newKey.isNotBlank()) _state.update { it.copy(error = null) }
-    }
-
-    fun onSettingsUpdated() {
-        if (isConnected()) reconnect()
-    }
-
-    fun reconnectForCriticalSettings() {
-        if (isConnected()) reconnect()
-    }
-
-    fun clearMemories() {
-        ensureInitialized()
-        scope.launch { repository.clearMemories() }
-        _state.update { it.copy(memories = emptyList()) }
-    }
-
-    fun clearChatHistory() {
-        ensureInitialized()
-        scope.launch { repository.clearChatMessages() }
-        _state.update { it.copy(chatMessages = emptyList()) }
-    }
-
-    fun dismissError() {
-        ensureInitialized()
-        _state.update { it.copy(error = null) }
-    }
-
-    /** Load persisted history synchronously at connection setup so the first session after app launch cannot race the Flow collectors. */
     private fun conversationContext(): String = runCatching {
         val persistedMessages = runBlocking(Dispatchers.IO) { repository.getAllChatMessages() }.takeLast(40)
         val persistedMemories = runBlocking(Dispatchers.IO) { repository.getAllMemories() }.takeLast(30)
-        val recent = persistedMessages.joinToString("\n") { msg ->
-            val who = if (msg.role == ChatRole.USER) "USER" else "ANU"
-            "$who: ${msg.text.take(900)}"
-        }
+        val recent = persistedMessages.joinToString("\n") { msg -> "${if (msg.role == ChatRole.USER) "USER" else "ANU"}: ${msg.text.take(900)}" }
         val memories = persistedMemories.joinToString("\n") { it.take(700) }
-        val settings = AnuSettingsStore.getInstance(app)
-        val userName = settings.userName.trim()
-        val favoriteSong = settings.favoriteSong.trim()
-        val youtubeChannel = settings.youtubeChannel.trim()
+        val settings = AnuSettingsStore.getInstance(app); val userName = settings.userName.trim(); val favoriteSong = settings.favoriteSong.trim(); val youtubeChannel = settings.youtubeChannel.trim()
         buildString {
             append("PERSISTENT MEMORY CONTEXT. This is stored history, NOT current sensory evidence.\n")
             if (userName.isNotBlank()) append("User's saved name: $userName\n")
             if (favoriteSong.isNotBlank()) append("User's saved favorite song: $favoriteSong\n")
-            if (youtubeChannel.isNotBlank()) {
-                append("User's saved YouTube channel: $youtubeChannel\n")
-                append("If the user mentions this saved YouTube channel by its name, URL, handle, or channel ID, treat it as their configured channel. When they ask to open it, use YouTube/openApp or a web URL as appropriate; do not ignore the saved channel setting.\n")
-            }
-
+            if (youtubeChannel.isNotBlank()) { append("User's saved YouTube channel: $youtubeChannel\n"); append("If the user mentions this saved YouTube channel by its name, URL, handle, or channel ID, treat it as their configured channel. When they ask to open it, use YouTube/openApp or a web URL as appropriate; do not ignore the saved channel setting.\n") }
             if (memories.isNotBlank()) append("Saved user memories:\n$memories\n")
             if (recent.isNotBlank()) append("Previous conversation:\n$recent\n")
             append("Use stored history when the user asks what was discussed before. Never invent a memory. If a fact is absent, say it is not in memory.\n")
@@ -280,20 +134,11 @@ object ZoyaSessionManager {
     }.getOrDefault("PERSISTENT MEMORY CONTEXT unavailable. Do not invent memories.")
 
     private fun connectInternal() {
-        reconnectJob?.cancel()
-        reconnectJob = null
-        sessionRenewalJob?.cancel()
-        sessionRenewalJob = null
+        reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
         val generation = ++connectionGeneration
-        val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull()
-        val apiKey = settings?.customGeminiKey?.trim().orEmpty()
-        if (apiKey.isBlank()) {
-            _state.update { it.copy(error = "Gemini API key is not configured", connectionState = ConnectionState.DISCONNECTED, isAnuResponding = false) }
-            return
-        }
-        client?.disconnect()
-        audioEngine?.release()
-        modelSpeaking = false
+        val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val apiKey = settings?.customGeminiKey?.trim().orEmpty()
+        if (apiKey.isBlank()) { _state.update { it.copy(error = "Gemini API key is not configured", connectionState = ConnectionState.DISCONNECTED, isAnuResponding = false) }; return }
+        client?.disconnect(); audioEngine?.release(); modelSpeaking = false
         _state.update { it.copy(connectionState = ConnectionState.CONNECTING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
         audioEngine = AudioEngine(
             { chunk -> if (!modelSpeaking && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk) },
@@ -305,121 +150,37 @@ object ZoyaSessionManager {
             private var currentUserId: String? = null
             private var currentAnuId: String? = null
             private fun isCurrentSession() = connectionGeneration == generation && client != null && (prefs.getBoolean("active", false) || proactivePlaybackOnly)
-
             override fun onConnected() {
                 if (!isCurrentSession()) return
-                audioEngine?.startPlayback()
-                modelSpeaking = false
-                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) {
-                    audioEngine?.startRecording()
-                    _state.update { it.copy(connectionState = ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
-                } else {
-                    // Do NOT open or start microphone recording! Mic stays completely OFF.
-                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
-                }
-                // Renew before the provider's long-session boundary instead of waiting for a stall.
-                sessionRenewalJob?.cancel()
-                sessionRenewalJob = scope.launch {
-                    delay(8 * 60 * 1000L)
-                    if (isCurrentSession()) {
-                        _state.update { it.copy(error = "Refreshing Anu's Live session…") }
-                        reconnect()
-                    }
-                }
+                audioEngine?.startPlayback(); modelSpeaking = false
+                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) { audioEngine?.startRecording(); _state.update { it.copy(connectionState = ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
+                else _state.update { it.copy(connectionState = ConnectionState.SPEAKING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+                sessionRenewalJob?.cancel(); sessionRenewalJob = scope.launch { delay(8 * 60 * 1000L); if (isCurrentSession()) { _state.update { it.copy(error = "Refreshing Anu's Live session…") }; reconnect() } }
             }
-
             override fun onDisconnected() {
                 if (connectionGeneration != generation) return
-                modelSpeaking = false
-                audioEngine?.stopRecording()
-                audioEngine?.flushPlayback()
-                _state.update { it.copy(inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }
-                if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
+                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
-
             override fun onError(message: String) {
                 if (connectionGeneration != generation) return
-                modelSpeaking = false
-                audioEngine?.stopRecording()
-                audioEngine?.flushPlayback()
-                _state.update { it.copy(error = message, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }
-                if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
+                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(error = message, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
-
-            override fun onAudioChunk(base64Pcm: String) {
-                if (!isCurrentSession()) return
-                if (!modelSpeaking) {
-                    modelSpeaking = true
-                    audioEngine?.stopRecording()
-                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, outputLevel = 0f) }
-                }
-                audioEngine?.playChunkBase64(base64Pcm)
-            }
-
+            override fun onAudioChunk(base64Pcm: String) { if (!isCurrentSession()) return; if (!modelSpeaking) { modelSpeaking = true; audioEngine?.stopRecording(); _state.update { it.copy(connectionState = ConnectionState.SPEAKING, outputLevel = 0f) } }; audioEngine?.playChunkBase64(base64Pcm) }
             override fun onUserText(text: String) {
-                if (!isCurrentSession()) return
-                val clean = text.removePrefix("You:").removePrefix("You :").trim()
-                if (clean.isBlank()) return
-                ProactiveEventEngine.noteUserActivity()
-                val last = _state.value.chatMessages.lastOrNull()
-                if (last != null && last.id == currentUserId && last.role == ChatRole.USER) {
-                    val updated = last.copy(text = clean)
-                    _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated) }
-                    scope.launch { repository.updateChatMessage(updated) }
-                } else {
-                    val id = UUID.randomUUID().toString()
-                    currentUserId = id
-                    val msg = ChatMessage(id, ChatRole.USER, clean, System.currentTimeMillis())
-                    _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }
-                    scope.launch { repository.saveChatMessage(msg) }
-                }
+                if (!isCurrentSession()) return; val clean = text.removePrefix("You:").removePrefix("You :").trim(); if (clean.isBlank()) return; ProactiveEventEngine.noteUserActivity(); val last = _state.value.chatMessages.lastOrNull()
+                if (last != null && last.id == currentUserId && last.role == ChatRole.USER) { val updated = last.copy(text = clean); _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated) }; scope.launch { repository.updateChatMessage(updated) } }
+                else { val id = UUID.randomUUID().toString(); currentUserId = id; val msg = ChatMessage(id, ChatRole.USER, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg) } }
             }
-
             override fun onModelText(text: String) {
-                if (!isCurrentSession()) return
-                val clean = text.removePrefix("You:").removePrefix("You :").trim()
-                if (clean.isBlank()) return
-                val last = _state.value.chatMessages.lastOrNull()
-                if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
-                    val updated = last.copy(text = (last.text + " " + clean).trim())
-                    _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }
-                    scope.launch { repository.updateChatMessage(updated) }
-                } else {
-                    val id = UUID.randomUUID().toString()
-                    currentAnuId = id
-                    val msg = ChatMessage(id, ChatRole.ANU, clean, System.currentTimeMillis())
-                    _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }
-                    scope.launch { repository.saveChatMessage(msg) }
-                }
+                if (!isCurrentSession()) return; val clean = text.removePrefix("You:").removePrefix("You :").trim(); if (clean.isBlank()) return; val last = _state.value.chatMessages.lastOrNull()
+                if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) { val updated = last.copy(text = (last.text + " " + clean).trim()); _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }; scope.launch { repository.updateChatMessage(updated) } }
+                else { val id = UUID.randomUUID().toString(); currentAnuId = id; val msg = ChatMessage(id, ChatRole.ANU, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg) } }
             }
-
-            override fun onInterrupted() {
-                if (!isCurrentSession()) return
-                modelSpeaking = false
-                currentAnuId = null
-                audioEngine?.flushPlayback()
-                audioEngine?.startRecording()
-                _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
-            }
-
+            override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) audioEngine?.startRecording(); _state.update { it.copy(connectionState = if (prefs.getBoolean("active", false)) ConnectionState.LISTENING else ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
             override fun onTurnComplete() {
-                if (!isCurrentSession()) return
-                currentUserId = null
-                currentAnuId = null
-                _state.update { it.copy(isAnuResponding = false) }
-                audioEngine?.whenPlaybackDrained {
-                    if (proactivePlaybackOnly) {
-                        // Finished speaking proactive alert while mic was off: shut down session immediately!
-                        proactivePlaybackOnly = false
-                        disconnect()
-                    } else if (isCurrentSession()) {
-                        modelSpeaking = false
-                        audioEngine?.startRecording()
-                        _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) }
-                    }
-                }
+                if (!isCurrentSession()) return; currentUserId = null; currentAnuId = null; _state.update { it.copy(isAnuResponding = false) }
+                audioEngine?.whenPlaybackDrained { if (proactivePlaybackOnly) { proactivePlaybackOnly = false; disconnect() } else if (isCurrentSession()) { modelSpeaking = false; audioEngine?.startRecording(); _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) } } }
             }
-
             override fun onToolCall(name: String, args: JSONObject, id: String) {
                 if (!isCurrentSession()) return
                 val result = runCatching { executeTool(name, args) }.getOrElse { "Tool $name failed safely: ${it.message ?: "unknown error"}" }
@@ -429,151 +190,61 @@ object ZoyaSessionManager {
         client?.connect(buildSystemInstruction(), buildToolDeclarations())
     }
 
-    private fun scheduleReconnect(generation: Long) {
-        if (!prefs.getBoolean("active", false) || connectionGeneration != generation) return
-        if (reconnectJob?.isActive == true) return
-        reconnectJob = scope.launch {
-            delay(1500L)
-            if (prefs.getBoolean("active", false) && connectionGeneration == generation) connectInternal()
-        }
-    }
+    private fun scheduleReconnect(generation: Long) { if (!prefs.getBoolean("active", false) || connectionGeneration != generation) return; if (reconnectJob?.isActive == true) return; reconnectJob = scope.launch { delay(1500L); if (prefs.getBoolean("active", false) && connectionGeneration == generation) connectInternal() } }
 
     private fun takeSelfieAutonomous(): String {
-        val opened = phoneControls.openCamera()
-        if (!opened.startsWith("opened")) return opened
-        Thread.sleep(1200L)
+        val opened = phoneControls.openCamera(); if (!opened.startsWith("opened")) return opened; Thread.sleep(1200L)
         val flipped = listOf("switch camera", "flip", "switch", "front", "camera switch", "cameraswitch").any { label -> phoneControls.accessibilityAction("clicktext", label).startsWith("completed") }
         if (flipped) Thread.sleep(800L)
         val shutter = listOf("shutter", "capture", "take photo", "photo", "snap", "shoot").any { label -> phoneControls.accessibilityAction("clicktext", label).startsWith("completed") }
-        return when {
-            shutter && flipped -> "Selfie completed: camera opened, front camera selected, shutter clicked, and UI action verified."
-            shutter -> "Selfie completed: shutter action was verified."
-            flipped -> "Front camera selected, but shutter action could not be verified."
-            else -> "Camera opened, but could not flip to front or click shutter."
-        }
+        return when { shutter && flipped -> "Selfie completed: camera opened, front camera selected, shutter clicked, and UI action verified."; shutter -> "Selfie completed: shutter action was verified."; flipped -> "Front camera selected, but shutter action could not be verified."; else -> "Camera opened, but could not flip to front or click shutter." }
     }
 
     private fun executeTool(name: String, args: JSONObject): String = when (name) {
-        "openWebsite" -> {
-            val url = args.optString("url").trim()
-            val label = args.optString("name", url)
-            if (url.isBlank()) "invalid URL" else runCatching {
-                app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                "Opened website: $label"
-            }.getOrElse { "Failed to open website: ${it.message}" }
-        }
+        "openWebsite" -> { val url = args.optString("url").trim(); val label = args.optString("name", url); if (url.isBlank()) "invalid URL" else runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Opened website: $label" }.getOrElse { "Failed to open website: ${it.message}" } }
         "openApp" -> phoneControls.openApp(args.optString("appName"))
-        "createTaskReminder", "setReminder", "addTask" -> {
-            val title = args.optString("title").ifBlank { "Reminder" }
-            val time = args.optString("time").ifBlank { "8:00 PM" }
-            addTask(title, time)
-            "Successfully created and scheduled task reminder '$title' for $time. It is now saved in the user's Tasks section."
-        }
-        "phoneAction" -> when (args.optString("action").trim().lowercase()) {
-            "take_selfie", "selfie", "camera_selfie" -> takeSelfieAutonomous()
-            "camera", "open_camera" -> phoneControls.openCamera()
-            "phone" -> phoneControls.openPhone()
-            "messages" -> phoneControls.openMessages()
-            "settings" -> phoneControls.openSettings()
-            "wifi_settings", "wifi" -> phoneControls.openWifiSettings()
-            "bluetooth_settings", "bluetooth" -> phoneControls.openBluetoothSettings()
-            "flashlight_on" -> phoneControls.flashlight(true)
-            "flashlight_off" -> phoneControls.flashlight(false)
-            "volume_up" -> phoneControls.volumeUp()
-            "volume_down" -> phoneControls.volumeDown()
-            "brightness_up" -> phoneControls.changeBrightness(10)
-            "brightness_down" -> phoneControls.changeBrightness(-10)
-            else -> "unsupported phone action: ${args.optString("action")}"
-        }
-        "accessibilityAction" -> phoneControls.accessibilityAction(args.optString("action"), args.optString("text"), args.optString("value"))
+        "createTaskReminder", "setReminder", "addTask" -> { val title = args.optString("title").ifBlank { "Reminder" }; val time = args.optString("time").ifBlank { "8:00 PM" }; addTask(title, time); "Successfully created and scheduled task reminder '$title' for $time. It is now saved in the user's Tasks section." }
+        "phoneAction", "modifySystem", "systemAction", "controlPhone" -> phoneControls.accessibilityAction(args.optString("action").ifBlank { args.optString("command") }, args.optString("text"), args.optString("value").ifBlank { args.optString("percent") })
+        "accessibilityAction" -> phoneControls.accessibilityAction(args.optString("action").ifBlank { args.optString("command") }, args.optString("text"), args.optString("value").ifBlank { args.optString("percent") })
         "readScreen" -> AccessibilityControlService.instance?.uiSnapshot() ?: "Screen reading is unavailable because Anu Accessibility is not enabled."
-        "githubAction", "github", "githubCommit", "githubRepo" -> {
-            val action = args.optString("action").ifBlank { args.optString("command") }.lowercase().trim()
-            val repo = args.optString("repo").ifBlank { args.optString("repository") }.trim()
-            val path = args.optString("path").ifBlank { args.optString("file") }.trim()
-            val content = args.optString("content").ifBlank { args.optString("code") }
-            val message = args.optString("message").ifBlank { "Commit from Anu" }
-            phoneControls.githubAction(action, repo, path, content, message)
-        }
-        "getDeviceInfo" -> {
-            DeviceQueryContext.set(args.optString("query").ifBlank { _state.value.chatMessages.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty() })
-            DeviceInfoProvider.snapshot(app)
-        }
+        "githubAction", "github", "githubCommit", "githubRepo" -> { val action = args.optString("action").ifBlank { args.optString("command") }.lowercase().trim(); val repo = args.optString("repo").ifBlank { args.optString("repository") }.trim(); val path = args.optString("path").ifBlank { args.optString("file") }.trim(); val content = args.optString("content").ifBlank { args.optString("code") }; val message = args.optString("message").ifBlank { "Commit from Anu" }; phoneControls.githubAction(action, repo, path, content, message) }
+        "getDeviceInfo" -> { DeviceQueryContext.set(args.optString("query").ifBlank { _state.value.chatMessages.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty() }); DeviceInfoProvider.snapshot(app) }
         else -> "Unknown tool: $name"
     }
 
+    /**
+     * Every tool exposed to Gemini has an explicit parameter schema. This is
+     * important for Live function calling: descriptions alone do not reliably
+     * produce action/text arguments, especially for natural-language voice input.
+     */
     private fun buildToolDeclarations(): JSONArray {
         fun prop(type: String, description: String) = JSONObject().put("type", type).put("description", description)
-        val phone = JSONObject().put("name", "phoneAction").put("description", "Execute exactly one explicit phone action. Use take_selfie ONLY when the user asks to take a selfie; it performs camera operations (open, flip to front, trigger shutter) autonomously via accessibility.")
-        val appTool = JSONObject().put("name", "openApp").put("description", "Open an installed Android app by its visible name. Do not claim success unless the tool returns opened.")
-        val web = JSONObject().put("name", "openWebsite").put("description", "Open a website in the user's browser. Only call this when the user explicitly asks to open a website or web page.")
-        val access = JSONObject().put("name", "accessibilityAction").put("description", "Perform one specific verified UI action through Anu Accessibility. For current screen understanding, call readScreen first.")
-        val githubTool = JSONObject().put("name", "githubAction").put("description", "Read or modify the connected GitHub repository. Use this for explicit repository/file/commit requests. Never claim success unless the tool returns a successful GitHub result.").put("parameters", JSONObject().apply {
-            put("type", "object")
-            put("properties", JSONObject().apply {
-                put("action", prop("string", "GitHub operation: test, list_repos, read, write, create, or delete."))
-                put("repo", prop("string", "Repository in owner/name form. Leave blank to use Anu's configured default repository."))
-                put("path", prop("string", "Repository file path for read/write/create/delete operations."))
-                put("content", prop("string", "Complete UTF-8 file content for write/create operations."))
-                put("message", prop("string", "Commit message for write/create/delete operations."))
-            })
-            put("required", JSONArray().put("action"))
+        val phone = JSONObject().put("name", "phoneAction").put("description", "Execute a phone/system action requested by the user. Translate natural-language requests into one concrete action. Supported actions include home, back, recents, notifications, quicksettings, power, lock, volume_up, volume_down, mute, set_volume, brightness_up, brightness_down, set_brightness, flashlight_on, flashlight_off, play, pause, next, previous, stop, camera, open_camera, phone, messages, settings, wifi, bluetooth, take_selfie, accessibilitysettings, modifysystemsettings, overlaypermission, notificationaccess, dndaccess, exactalarms, allfiles, and deviceadmin.").put("parameters", JSONObject().apply {
+            put("type", "object"); put("properties", JSONObject().apply {
+                put("action", prop("string", "The single concrete phone action to perform.")); put("text", prop("string", "Text, button label, app name, contact name, or media action detail when needed.")); put("value", prop("string", "Optional value such as a percentage, text to enter, or other action parameter.")); put("percent", prop("integer", "Optional percentage from 0 to 100 for volume or brightness."))
+            }); put("required", JSONArray().put("action"))
         })
+        val appTool = JSONObject().put("name", "openApp").put("description", "Open an installed Android app by its visible name. Use the exact appName understood from the user's natural-language request. Do not claim success unless the tool returns opened.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("appName", prop("string", "Visible name of the Android app to open."))); put("required", JSONArray().put("appName")) })
+        val web = JSONObject().put("name", "openWebsite").put("description", "Open a website or web page explicitly requested by the user.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("url", prop("string", "Complete URL to open.")).put("name", prop("string", "Human-readable page/site name."))); put("required", JSONArray().put("url")) })
+        val access = JSONObject().put("name", "accessibilityAction").put("description", "Perform a concrete UI action through Anu Accessibility. For click, long-click, typing, and scrolling, first call readScreen when the target is not already unambiguous. Never invent a target label.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("action", prop("string", "One UI action: click, longclick, settext, typetext, scroll, scrollbackward, back, home, recents, notifications, quicksettings, power, or lock.")).put("text", prop("string", "Visible UI label or text target.")).put("value", prop("string", "Text/value to enter when using settext or typetext."))); put("required", JSONArray().put("action")) })
+        val githubTool = JSONObject().put("name", "githubAction").put("description", "Read or modify the connected GitHub repository. Use this for explicit repository/file/commit requests. Never claim success unless the tool returns a successful GitHub result.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().apply { put("action", prop("string", "GitHub operation: test, list_repos, read, write, create, or delete.")); put("repo", prop("string", "Repository in owner/name form. Leave blank to use Anu's configured default repository.")); put("path", prop("string", "Repository file path for read/write/create/delete operations.")); put("content", prop("string", "Complete UTF-8 file content for write/create operations.")); put("message", prop("string", "Commit message for write/create/delete operations.")) }); put("required", JSONArray().put("action")) })
         val screen = JSONObject().put("name", "readScreen").put("description", "Read the CURRENT visible Android screen using Anu Accessibility. ALWAYS use this before deciding which UI control to interact with or what is displayed.")
         val device = JSONObject().put("name", "getDeviceInfo").put("description", "Read fresh LOCAL device telemetry. Treat returned values as ground truth. NEVER guess device specifications.")
-        val taskTool = JSONObject()
-            .put("name", "createTaskReminder")
-            .put("description", "Create and schedule a task reminder in Anu's Tasks list. ALWAYS call this tool whenever the user asks to set a reminder or alarm, so that it is saved and shown in the task UI.")
-            .put("parameters", JSONObject()
-                .put("type", "object")
-                .put("properties", JSONObject()
-                    .put("title", prop("string", "Title or description of the task, e.g. Study, Drink water"))
-                    .put("time", prop("string", "Time label, e.g. 7:00 PM, 8:30 AM, 19:00"))
-                )
-                .put("required", JSONArray().put("title").put("time"))
-            )
+        val taskTool = JSONObject().put("name", "createTaskReminder").put("description", "Create and schedule a task reminder in Anu's Tasks list. ALWAYS call this tool whenever the user asks to set a reminder or alarm, so that it is saved and shown in the task UI.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("title", prop("string", "Title or description of the task.")).put("time", prop("string", "Time label, e.g. 7:00 PM, 8:30 AM, 19:00"))).put("required", JSONArray().put("title").put("time")))
         return JSONArray().put(phone).put(appTool).put(web).put(access).put(screen).put(device).put(taskTool).put(githubTool)
     }
 
     private fun buildSystemInstruction(): String {
-        val language = when (_state.value.language) {
-            ZoyaLanguage.ODIA -> "Odia"
-            ZoyaLanguage.HINDI -> "Hindi"
-            ZoyaLanguage.SANTALI -> "Santali"
-            ZoyaLanguage.ENGLISH -> "English"
-        }
-        val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull()
-        val persona = settings?.persona?.trim().orEmpty().ifBlank { "Anu" }
-        val girlfriend = settings?.girlfriendMode == true
-        val userName = settings?.userName?.trim().orEmpty().ifBlank { "the user" }
-        val tone = settings?.selectedVoiceTone?.trim().orEmpty().ifBlank { "natural" }
+        val language = when (_state.value.language) { ZoyaLanguage.ODIA -> "Odia"; ZoyaLanguage.HINDI -> "Hindi"; ZoyaLanguage.SANTALI -> "Santali"; ZoyaLanguage.ENGLISH -> "English" }
+        val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val persona = settings?.persona?.trim().orEmpty().ifBlank { "Anu" }; val girlfriend = settings?.girlfriendMode == true; val userName = settings?.userName?.trim().orEmpty().ifBlank { "the user" }; val tone = settings?.selectedVoiceTone?.trim().orEmpty().ifBlank { "natural" }
         val vision = if (_state.value.isVisionActive) "LIVE VISION ON: current camera frames are current visual evidence." else "LIVE VISION OFF: Anu cannot currently see through the camera; previous snapshots or descriptions may exist in memory."
         val relationship = if (girlfriend) "Girlfriend Mode is ON. Speak as the user's affectionate, caring virtual girlfriend: warm, emotionally attentive, playful when appropriate, supportive, and deeply invested in their life and wellbeing." else "Standard mode."
-        return "You are Anu, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. $relationship $vision ${conversationContext()}"
+        return "You are Anu, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks Anu to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n\n${conversationContext()}"
     }
 
     private fun isConnected() = client != null && _state.value.connectionState != ConnectionState.DISCONNECTED
-
-    private fun reconnect() {
-        if (!prefs.getBoolean("active", false)) return
-        reconnectJob?.cancel()
-        reconnectJob = null
-        sessionRenewalJob?.cancel()
-        sessionRenewalJob = null
-        client?.disconnect()
-        connectInternal()
-    }
-
-    private fun ensureInitialized() {
-        if (!initialized) initialize(app)
-    }
-
-    private fun startForegroundService() {
-        val intent = Intent(app, ZoyaForegroundService::class.java).setAction(ZoyaForegroundService.ACTION_START)
-        runCatching { ContextCompat.startForegroundService(app, intent) }
-    }
-
-    private fun stopForegroundService() {
-        runCatching { app.startService(Intent(app, ZoyaForegroundService::class.java).setAction(ZoyaForegroundService.ACTION_STOP)) }
-    }
+    private fun reconnect() { if (!prefs.getBoolean("active", false)) return; reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null; client?.disconnect(); connectInternal() }
+    private fun ensureInitialized() { if (!initialized) initialize(app) }
+    private fun startForegroundService() { val intent = Intent(app, ZoyaForegroundService::class.java).setAction(ZoyaForegroundService.ACTION_START); runCatching { ContextCompat.startForegroundService(app, intent) } }
+    private fun stopForegroundService() { runCatching { app.startService(Intent(app, ZoyaForegroundService::class.java).setAction(ZoyaForegroundService.ACTION_STOP)) } }
 }
