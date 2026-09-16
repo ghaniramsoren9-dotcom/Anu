@@ -1,6 +1,9 @@
 name: Repair Anu core functionality
 
 on:
+  push:
+    paths:
+      - 'AUTOMATION_FIX_TRIGGER'
   workflow_dispatch:
 
 permissions:
@@ -19,20 +22,35 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Apply core functionality fixes
-        run: python3 tools/fix_core_functionality.py
+      - name: Apply requested automation fixes
+        run: python3 tools/apply_requested_automation_fixes.py
 
-      - name: Commit repaired sources
+      - name: Verify requested changes
         run: |
-          set -e
+          set -euo pipefail
+          grep -q 'performScreenHorizontalScrollGesture' app/src/main/java/com/ghaniram/zoya/AccessibilityControlService.kt
+          grep -q 'scrollleft' app/src/main/java/com/ghaniram/zoya/PhoneControlManager.kt
+          grep -q 'No call was placed' app/src/main/java/com/ghaniram/zoya/DeviceContactLocationManager.kt
+          grep -q 'POST_ACTION_SCREEN' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
+          grep -q 'AUTOMATION VERIFICATION RULES' app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
+
+      - name: Commit requested fixes and restore this workflow
+        run: |
+          set -euo pipefail
           git config user.name "Anu Repair Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/java/com/ghaniram/zoya/MainActivity.kt \
+          git add app/src/main/java/com/ghaniram/zoya/AccessibilityControlService.kt \
                   app/src/main/java/com/ghaniram/zoya/PhoneControlManager.kt \
+                  app/src/main/java/com/ghaniram/zoya/DeviceContactLocationManager.kt \
                   app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
-          if git diff --cached --quiet; then
-            echo "No source changes required."
-            exit 0
-          fi
-          git commit -m "[Anu repair] Fix core input controls greeting history and personal context"
+          git rm -f AUTOMATION_FIX_TRIGGER tools/apply_requested_automation_fixes.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.github/workflows/core-repair.yml')
+          s = p.read_text(encoding='utf-8')
+          s = s.replace("on:\n  push:\n    paths:\n      - 'AUTOMATION_FIX_TRIGGER'\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n", 1)
+          p.write_text(s, encoding='utf-8')
+          PY
+          git add .github/workflows/core-repair.yml
+          git commit -m "[Anu repair] directional scroll safe calls verified automation"
           git push
