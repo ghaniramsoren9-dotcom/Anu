@@ -83,7 +83,7 @@ class PhoneControlManager(private val app: Application) {
                 "settext", "settextbytext", "typetext", "type", "write", "writetext",
                 "paste", "pastetext", "entertext", "typenote", "typecode", "input", "insert",
                 "scroll", "scrollforward", "scrolldown", "down", "swipedown", "swipeup",
-                "scrollbackward", "scrollup", "up"
+                "scrollbackward", "scrollup", "up", "scrollleft", "scrollright", "left", "right", "swipeleft", "swiperight"
             )
             if (needsAccessibility) {
                 runCatching { openAccessibilitySettings() }
@@ -98,6 +98,8 @@ class PhoneControlManager(private val app: Application) {
             "longclick", "longclicktext" -> service.clickByText(text, longClick = true)
             "settext", "settextbytext" -> service.setTextByText(text, textToType)
             "typetext", "type", "write", "writetext", "paste", "pastetext", "entertext", "typenote", "typecode", "input", "insert" -> service.typeText(textToType)
+            "scrollleft", "left", "swipeleft" -> service.scroll("left")
+            "scrollright", "right", "swiperight" -> service.scroll("right")
             "scroll", "scrollforward", "scrolldown", "down", "swipedown", "swipeup" -> service.scroll(true)
             "scrollbackward", "scrollup", "up" -> service.scroll(false)
             else -> false

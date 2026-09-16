@@ -30,16 +30,46 @@ class DeviceContactLocationManager(private val app: Application) {
     }
 
     fun directCall(query: String): String {
+        val raw = query.trim()
+        if (raw.isBlank()) return "Please provide the exact contact name or phone number. I will not place a call without a specific target."
         if (!has(Manifest.permission.READ_CONTACTS)) return "Contacts permission is not enabled for Anu."
         if (!has(Manifest.permission.CALL_PHONE)) return "Phone call permission is not enabled for Anu."
+
+        val compactNumber = raw.filter { it.isDigit() || it == '+' }
+        val looksLikeNumber = compactNumber.count { it.isDigit() } >= 5
         val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
-        var found: Pair<String, String>? = null
-        app.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
-            val ni = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME); val pi = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER); val wanted = normalize(query)
-            while (c.moveToNext()) { val name = c.getString(ni).orEmpty(); val number = c.getString(pi).orEmpty(); val n = normalize(name); if (n == wanted || n.contains(wanted) || wanted.contains(n)) { found = name to number; break } }
+        val matches = mutableListOf<Pair<String, String>>()
+        val wantedName = normalize(raw)
+        app.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC")?.use { c ->
+            val ni = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val pi = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (c.moveToNext()) {
+                val name = c.getString(ni).orEmpty().trim()
+                val number = c.getString(pi).orEmpty().trim()
+                if (name.isBlank() || number.isBlank()) continue
+                if (looksLikeNumber) {
+                    val requestedDigits = compactNumber.filter(Char::isDigit)
+                    val contactDigits = number.filter(Char::isDigit)
+                    if (contactDigits == requestedDigits || contactDigits.takeLast(10) == requestedDigits.takeLast(10)) matches.add(name to number)
+                } else if (normalize(name) == wantedName) {
+                    matches.add(name to number)
+                }
+            }
         }
-        val contact = found ?: return "I couldn't find a contact named $query."
-        return runCatching { app.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(contact.second)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "calling ${contact.first}" }.getOrElse { "I couldn't call ${contact.first}: ${it.message ?: "unknown error"}" }
+        val unique = matches.distinct()
+        if (unique.isEmpty()) return "I couldn't find an exact contact or phone number matching '$raw'. No call was placed."
+        if (unique.map { normalize(it.first) }.distinct().size > 1 && !looksLikeNumber) {
+            return "More than one contact matches '$raw'. Please specify the exact name or phone number. No call was placed."
+        }
+        if (unique.size > 1 && !looksLikeNumber) {
+            val numbers = unique.joinToString("; ") { "${it.first}: ${it.second}" }
+            return "The exact contact '$raw' has multiple phone numbers: $numbers. Please specify the number. No call was placed."
+        }
+        val contact = unique.first()
+        return runCatching {
+            app.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(contact.second)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "calling ${contact.first} (${contact.second})"
+        }.getOrElse { "I couldn't call ${contact.first}: ${it.message ?: "unknown error"}" }
     }
 
     fun currentLocation(): String {

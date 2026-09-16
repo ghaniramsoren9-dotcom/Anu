@@ -223,11 +223,39 @@ class AccessibilityControlService : AccessibilityService() {
      * and caused voice "scroll up/down" commands to move left/right. We now use
      * a screen-center vertical gesture so the requested direction is preserved.
      */
+    fun scroll(direction: String): Boolean {
+        val normalized = direction.lowercase().replace(Regex("[^a-z]"), "")
+        return when (normalized) {
+            "left", "swipeleft", "scrollleft" -> performScreenHorizontalScrollGesture(left = true)
+            "right", "swiperight", "scrollright" -> performScreenHorizontalScrollGesture(left = false)
+            "up", "swipeup", "scrollup", "backward" -> scroll(false)
+            else -> scroll(true)
+        }
+    }
+
     fun scroll(forward: Boolean): Boolean {
         val before = ActionVerifier.snapshot(this)
         val acted = performScreenScrollGesture(forward)
         waitForUiSettle(220L)
         return acted || ActionVerifier.changed(before, ActionVerifier.snapshot(this))
+    }
+
+    private fun performScreenHorizontalScrollGesture(left: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < 24) return false
+        val dm = resources.displayMetrics
+        val width = dm.widthPixels.toFloat()
+        val height = dm.heightPixels.toFloat()
+        val y = height * 0.5f
+        val startX = if (left) width * 0.78f else width * 0.22f
+        val endX = if (left) width * 0.22f else width * 0.78f
+        val path = Path().apply { moveTo(startX, y); lineTo(endX, y) }
+        return dispatchGesture(
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 420L))
+                .build(),
+            null,
+            null
+        )
     }
 
     private fun performScreenScrollGesture(forward: Boolean): Boolean {
