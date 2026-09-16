@@ -25,6 +25,20 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - name: Apply Anu navigation wrapper safely
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/apply_anu_drawer_features.py
+          if git diff --quiet -- app/src/main/java/com/ghaniram/zoya/MainActivity.kt; then
+            echo 'No wrapper source patch needed.'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add app/src/main/java/com/ghaniram/zoya/MainActivity.kt
+            git commit -m '[Anu UI] Add drawer navigation wrapper'
+            git push
+          fi
       - name: Restore and validate permanent Anu signing keystore
         shell: bash
         env:
@@ -56,8 +70,8 @@ jobs:
           MAIN="app/src/main/java/com/ghaniram/zoya/MainActivity.kt"
           test -s "$MAIN"
           grep -q 'class MainActivity : ComponentActivity()' "$MAIN"
+          grep -q 'fun AnuMainScreenContent(' "$MAIN"
           ! grep -q '\.focusable()' "$MAIN"
-          # Do not mutate or rewrite Kotlin source during CI.
           git diff --check
       - name: Build debug APK
         shell: bash
@@ -66,7 +80,6 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          # Ensure password has no trailing CR/LF (same as keystore validation step)
           export ANU_KEYSTORE_PASSWORD="$(printf '%s' "$ANU_KEYSTORE_PASSWORD" | tr -d '\r\n')"
           ./gradlew --no-daemon --stacktrace --info -Pkotlin.compiler.execution.strategy=in-process clean assembleDebug 2>&1 | tee gradle-build.log
       - name: Verify debug APK
