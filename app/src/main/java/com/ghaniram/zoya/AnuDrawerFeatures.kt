@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -75,11 +76,11 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                         AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
                     }
                 }
-                Surface(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), RoundedCornerShape(16.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp, onClick = { drawerOpen = true }) {
+                Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
                 }
                 if (currentTab == AnuNavTab.CHAT && !drawerOpen) {
-                    Surface(Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), RoundedCornerShape(17.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp, onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }) {
+                    Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.AttachFile, "Upload document", tint = colors.accentPrimary) }
                     }
                 }
@@ -148,7 +149,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, onDismiss: () -> Unit, onRoute
 
 @Composable
 private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.ghaniram.zoya.ui.theme.AnuCustomColors, onClick: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), RoundedCornerShape(28.dp), if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder)) {
+    Surface(modifier = Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), shape = RoundedCornerShape(28.dp), color = if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder)) {
         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = if (selected) colors.accentPrimary else colors.textSecondary)
             Spacer(Modifier.width(16.dp))
