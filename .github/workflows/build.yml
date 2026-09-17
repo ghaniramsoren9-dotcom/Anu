@@ -43,6 +43,12 @@ jobs:
           set -euo pipefail
           python3 tools/fix_compile_errors.py
 
+      - name: Final compile guard for generated Anu source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/final_compile_guard.py
+
       - name: Restore and validate permanent Anu signing keystore
         shell: bash
         env:
