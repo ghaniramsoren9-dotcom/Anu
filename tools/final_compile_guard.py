@@ -1,4 +1,5 @@
 from pathlib import Path
+import runpy
 
 ROOT = Path("app/src/main/java/com/ghaniram/zoya")
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
@@ -29,4 +30,12 @@ if old_call in text:
 text = text.replace('java.io.ByteArrayOutputStream().use { out ->', 'ByteArrayOutputStream().use { out: ByteArrayOutputStream ->')
 
 DRAWER.write_text(text, encoding="utf-8")
-print("Final compile guard applied")
+
+# IMPORTANT: never place a transparent full-screen pointerInput Box above the
+# actual UI. That sibling becomes the pointer hit target and blocks taps.
+# Replace it with a non-consuming observer attached to the root container so
+# child buttons, text fields, scrolling and bottom navigation keep receiving
+# touch events normally.
+runpy.run_path("tools/fix_drawer_touch.py", run_name="__main__")
+
+print("Final compile/touch guard applied")
