@@ -86,9 +86,7 @@ class AccessibilityControlService : AccessibilityService() {
                         }.getOrDefault(ByteArray(0))
                         onCaptured(bytes)
                     }
-                    override fun onFailure(errorCode: Int) {
-                        onCaptured(ByteArray(0))
-                    }
+                    override fun onFailure(errorCode: Int) { onCaptured(ByteArray(0)) }
                 }
             )
         }.onFailure { onCaptured(ByteArray(0)) }
@@ -142,7 +140,6 @@ class AccessibilityControlService : AccessibilityService() {
         return false
     }
 
-    /** Type text reliably without auto-submitting or losing focus. */
     fun typeText(value: String): Boolean {
         if (value.isEmpty()) return false
         repeat(3) { attempt ->
@@ -165,8 +162,7 @@ class AccessibilityControlService : AccessibilityService() {
 
     fun pasteTextToNode(node: AccessibilityNodeInfo, value: String): Boolean = try {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = ClipData.newPlainText("Anu text", value)
-        clipboard?.setPrimaryClip(clip)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Anu text", value))
         node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     } catch (_: Exception) { false }
 
@@ -206,14 +202,15 @@ class AccessibilityControlService : AccessibilityService() {
         return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, if (longClick) 650L else 1L)).build(), null, null)
     }
 
-    /** Scroll vertically only. */
+    /** Scroll directions use the physical finger motion: up = swipe up/content moves upward, down = swipe down/content moves downward. */
     fun scroll(direction: String): Boolean {
         val normalized = direction.lowercase().replace(Regex("[^a-z]"), "")
         return when (normalized) {
             "left", "swipeleft", "scrollleft" -> performScreenHorizontalScrollGesture(left = true)
             "right", "swiperight", "scrollright" -> performScreenHorizontalScrollGesture(left = false)
-            "up", "swipeup", "scrollup", "backward" -> scroll(false)
-            else -> scroll(true)
+            "up", "swipeup", "scrollup", "backward" -> scroll(true)
+            "down", "swipedown", "scrolldown", "forward" -> scroll(false)
+            else -> false
         }
     }
 
