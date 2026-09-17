@@ -19,10 +19,24 @@ for anchor, addition in imports:
             raise SystemExit(f"Missing import anchor: {anchor.strip()}")
         text = text.replace(anchor, anchor + addition, 1)
 
-# MainActivity's polished AnuChatScreen no longer has a voice callback. Keep the
-# drawer-side call aligned with that public composable signature.
+# MainActivity currently keeps the legacy voice callback in the composable
+# signature, while the chat UI no longer exposes a microphone button. Supply
+# an empty callback so the drawer call remains type-safe without restoring the
+# removed chat microphone UI.
+old_four_arg_call = 'AnuChatScreen(state, { text -> viewModel.sendText(text) }, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) })'
+new_five_arg_call = 'AnuChatScreen(state, { text -> viewModel.sendText(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) })'
+if old_four_arg_call in text:
+    text = text.replace(old_four_arg_call, new_five_arg_call, 1)
+
+old_compact_four_arg_call = 'AnuChatScreen(state, { viewModel.sendText(it) }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })'
+new_compact_five_arg_call = 'AnuChatScreen(state, { text -> viewModel.sendText(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) })'
+if old_compact_four_arg_call in text:
+    text = text.replace(old_compact_four_arg_call, new_compact_five_arg_call, 1)
+
+# Also normalize the previous five-argument form if an earlier script leaves it
+# behind with the old inferred `it` parameters.
 old_call = 'AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })'
-new_call = 'AnuChatScreen(state, { viewModel.sendText(it) }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })'
+new_call = 'AnuChatScreen(state, { text -> viewModel.sendText(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) })'
 if old_call in text:
     text = text.replace(old_call, new_call, 1)
 
