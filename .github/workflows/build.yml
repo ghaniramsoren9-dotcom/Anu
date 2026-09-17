@@ -37,6 +37,12 @@ jobs:
           set -euo pipefail
           python3 tools/apply_anu_requested_fixes.py
 
+      - name: Fix Kotlin compile errors from requested-fix integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/fix_compile_errors.py
+
       - name: Restore and validate permanent Anu signing keystore
         shell: bash
         env:
@@ -70,14 +76,18 @@ jobs:
           MAIN="app/src/main/java/com/ghaniram/zoya/MainActivity.kt"
           DRAWER="app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt"
           SESSION="app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
+          VIEWMODEL="app/src/main/java/com/ghaniram/zoya/ZoyaViewModel.kt"
           test -s "$MAIN"
           test -s "$DRAWER"
           test -s "$SESSION"
+          test -s "$VIEWMODEL"
           grep -q 'class MainActivity : ComponentActivity()' "$MAIN"
           grep -q 'fun AnuMainScreenContent(' "$MAIN"
           grep -q 'internal object AnuDocumentContextStore' "$DRAWER"
           grep -q 'ACTIVE DOCUMENT CONTEXT.' "$SESSION"
           grep -q 'fun restoreChatHistory(messages: List<ChatMessage>)' "$SESSION"
+          grep -q 'fun restoreChatHistory(messages: List<ChatMessage>)' "$VIEWMODEL"
+          grep -q 'import androidx.compose.ui.draw.clip' "$DRAWER"
           ! grep -q '\.focusable()' "$MAIN"
           git diff --check
 
