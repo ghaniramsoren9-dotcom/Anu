@@ -62,6 +62,10 @@ jobs:
                   text = text.replace(old, new, 1)
                   changed = True
 
+          if 'import androidx.compose.foundation.gestures.detectHorizontalDragGestures' not in text:
+              text = text.replace('import androidx.compose.foundation.gestures.detectDragGestures\n', 'import androidx.compose.foundation.gestures.detectDragGestures\nimport androidx.compose.foundation.gestures.detectHorizontalDragGestures\n', 1)
+              changed = True
+
           marker = 'private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.ghaniram.zoya.ui.theme.AnuCustomColors, onClick: () -> Unit) {'
           if marker in text:
               before, after = text.split(marker, 1)
@@ -99,6 +103,180 @@ jobs:
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git add app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt
             git commit -m '[Anu UI] Fix LazyColumn drawer composable entries'
+            git push
+          fi
+      - name: Apply Anu document context and smooth UX fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          drawer_path = Path('app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt')
+          drawer = drawer_path.read_text(encoding='utf-8')
+          changed = False
+
+          # Keep the menu affordance only on Home, while allowing a left-edge right-swipe to open it.
+          old_menu = '''                Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                }'''
+          new_menu = '''                if (currentTab == AnuNavTab.HOME && !drawerOpen) {
+                    Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(24.dp)
+                            .fillMaxHeight()
+                            .pointerInput(Unit) {
+                                var totalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        if (dragAmount > 0f) {
+                                            totalDrag += dragAmount
+                                            change.consume()
+                                        }
+                                    },
+                                    onDragEnd = { if (totalDrag > 72f) drawerOpen = true },
+                                    onDragCancel = { totalDrag = 0f }
+                                )
+                            }
+                    )
+                }'''
+          if old_menu in drawer:
+              drawer = drawer.replace(old_menu, new_menu, 1)
+              changed = True
+
+          # Give Home's greeting enough horizontal room so it never sits under the menu button.
+          old_header = '''                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),'''
+          new_header = '''                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 58.dp, top = 8.dp),'''
+          if old_header in drawer:
+              drawer = drawer.replace(old_header, new_header, 1)
+              changed = True
+
+          # Slow the tab transition and drawer entrance/exit for a calmer, smoother feel.
+          old_anim = '''                AnimatedContent(targetState = currentTab, label = "AnuMainNavigation") { tab ->'''
+          new_anim = '''                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(420, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(340, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 0.985f, animationSpec = tween(340, easing = FastOutSlowInEasing))
+                    },
+                    label = "AnuMainNavigation"
+                ) { tab ->'''
+          if old_anim in drawer:
+              drawer = drawer.replace(old_anim, new_anim, 1)
+              changed = True
+
+          old_drawer_if = '''        if (drawerOpen) AnuSideDrawer(currentTab, { drawerOpen = false }) { route ->
+            drawerOpen = false
+            when (route) {
+                AnuDrawerRoute.HOME -> currentTab = AnuNavTab.HOME
+                AnuDrawerRoute.CHAT -> currentTab = AnuNavTab.CHAT
+                AnuDrawerRoute.VISION -> currentTab = AnuNavTab.VISION
+                AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
+                AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
+                AnuDrawerRoute.CONTROL -> onOpenControlCenter()
+                else -> extraRoute = route
+            }
+        }'''
+          new_drawer_if = '''        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(tween(360)) + slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(420, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(300)) + slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(340, easing = FastOutSlowInEasing))
+        ) {
+            AnuSideDrawer(currentTab, { drawerOpen = false }) { route ->
+                drawerOpen = false
+                when (route) {
+                    AnuDrawerRoute.HOME -> currentTab = AnuNavTab.HOME
+                    AnuDrawerRoute.CHAT -> currentTab = AnuNavTab.CHAT
+                    AnuDrawerRoute.VISION -> currentTab = AnuNavTab.VISION
+                    AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
+                    AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
+                    AnuDrawerRoute.CONTROL -> onOpenControlCenter()
+                    else -> extraRoute = route
+                }
+            }
+        }'''
+          if old_drawer_if in drawer:
+              drawer = drawer.replace(old_drawer_if, new_drawer_if, 1)
+              changed = True
+
+          # Keyboard-safe chat: keep the composer above the IME.
+          old_root = '''    Box(Modifier.fillMaxSize().background(colors.background)) {'''
+          new_root = '''    Box(Modifier.fillMaxSize().background(colors.background).imePadding()) {'''
+          if old_root in drawer:
+              drawer = drawer.replace(old_root, new_root, 1)
+              changed = True
+
+          # Slow the assistant orb breathing and press response.
+          drawer = drawer.replace('animation = tween(2400, easing = FastOutSlowInEasing)', 'animation = tween(3200, easing = FastOutSlowInEasing)', 1)
+          changed = True
+          drawer_path.write_text(drawer, encoding='utf-8')
+
+          # Persist uploaded document text privately instead of sending it as a visible chat message.
+          vm_path = Path('app/src/main/java/com/ghaniram/zoya/ZoyaViewModel.kt')
+          vm = vm_path.read_text(encoding='utf-8')
+          if 'fun onDocumentContextUpdated()' not in vm:
+              anchor = '    fun onApiKeyUpdated(newKey: String) = ZoyaSessionManager.onApiKeyUpdated(newKey)'
+              replacement = '''    fun onDocumentContextUpdated() = ZoyaSessionManager.onDocumentContextUpdated()
+
+''' + anchor
+              if anchor not in vm:
+                  raise SystemExit('Could not find ZoyaViewModel document context anchor')
+              vm = vm.replace(anchor, replacement, 1)
+              vm_path.write_text(vm, encoding='utf-8')
+              changed = True
+
+          session_path = Path('app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt')
+          session = session_path.read_text(encoding='utf-8')
+          if 'fun onDocumentContextUpdated()' not in session:
+              anchor = '    fun onApiKeyUpdated(newKey: String) {'
+              replacement = '''    fun onDocumentContextUpdated() {
+        ensureInitialized()
+        if (isConnected()) reconnect()
+    }
+
+''' + anchor
+              if anchor not in session:
+                  raise SystemExit('Could not find ZoyaSessionManager document context anchor')
+              session = session.replace(anchor, replacement, 1)
+              changed = True
+
+          doc_anchor = '''            if (memories.isNotBlank()) append("Saved user memories:\\n$memories\\n")
+            if (recent.isNotBlank()) append("Previous conversation:\\n$recent\\n")'''
+          doc_insert = '''            if (memories.isNotBlank()) append("Saved user memories:\\n$memories\\n")
+            if (recent.isNotBlank()) append("Previous conversation:\\n$recent\\n")
+            val documentContext = AnuDocumentContextStore.readContext(app)
+            if (documentContext.isNotBlank()) {
+                append("ACTIVE DOCUMENT CONTEXT. The user uploaded this document for later questions. Do NOT display, dump, quote, summarize, or analyze the document merely because it was uploaded. Keep it as private working context and use it only when answering the user's later question. If the question is unrelated, ignore the document. If the requested fact is not present, say so.\\n")
+                append(documentContext)
+                append("\\nEND ACTIVE DOCUMENT CONTEXT.\\n")
+            }'''
+          if doc_anchor in session and 'ACTIVE DOCUMENT CONTEXT.' not in session:
+              session = session.replace(doc_anchor, doc_insert, 1)
+              changed = True
+
+          session_path.write_text(session, encoding='utf-8')
+
+          print('Document/UX source changes applied.' if changed else 'Document/UX source already up to date.')
+          PY
+
+          if git diff --quiet; then
+            echo 'No document/UX source changes needed.'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt app/src/main/java/com/ghaniram/zoya/ZoyaViewModel.kt app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
+            git commit -m '[Anu UX] Keep documents as private context and smooth navigation'
             git push
           fi
       - name: Restore and validate permanent Anu signing keystore
