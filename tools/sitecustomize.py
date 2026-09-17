@@ -1,6 +1,27 @@
 import sys
 from pathlib import Path
 
+# The build workflow executes repository repair scripts with Python. Keep the
+# final UX/file-flow polish in the same existing pipeline without changing the
+# workflow contract.
+if Path(sys.argv[0]).name in {"apply_anu_requested_fixes.py", "fix_compile_errors.py"}:
+    root = Path(sys.argv[0]).resolve().parent.parent
+    polish = root / "tools/apply_anu_polish_fixes.py"
+    if polish.exists():
+        # Defer until the requested-fix script has finished its normal work.
+        # fix_compile_errors.py is the final repair step in the workflow, so
+        # execute polish there after all requested source transformations.
+        if Path(sys.argv[0]).name == "fix_compile_errors.py":
+            import runpy
+            runpy.run_path(str(polish), run_name="__main__")
+
+if Path(sys.argv[0]).name == "fix_compile_errors.py":
+    root = Path(sys.argv[0]).resolve().parent.parent
+    imports = root / "tools/fix_polish_imports.py"
+    if imports.exists():
+        import runpy
+        runpy.run_path(str(imports), run_name="__main__")
+
 if Path(sys.argv[0]).name == "apply_conversation_history.py":
     p = Path(sys.argv[0]).resolve().parent.parent / "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
     if p.exists():
