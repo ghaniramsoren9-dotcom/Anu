@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 ROOT = Path("app/src/main/java/com/ghaniram/zoya")
 MAIN = ROOT / "MainActivity.kt"
@@ -20,7 +21,6 @@ drawer = drawer.replace(
     1,
 )
 
-# Prevent whiteboard controls from being clipped on narrow screens.
 if "horizontalScroll(rememberScrollState())" not in drawer:
     drawer = drawer.replace(
         "Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {",
@@ -34,7 +34,6 @@ drawer = drawer.replace(
     1,
 )
 
-# The whiteboard generator defines TEXT, so preserve it and append GESTURE.
 old_enum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }"
 new_enum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT, GESTURE }"
 if "AnuBoardTool.GESTURE" not in drawer:
@@ -101,9 +100,18 @@ if "private fun anuSendAttachments" not in main:
         raise SystemExit("Chat screen anchor not found")
     main = main.replace(anchor, helper + anchor, 1)
 
-old_send = '''                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\\n\\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"\n                                    onSendMessage(messageText + attachmentNote)\n                                    messageText = ""\n                                    selectedAttachments = emptyList()'''
-new_send = '''                                    val prompt = messageText.trim()\n                                    if (selectedAttachments.isEmpty()) onSendMessage(prompt)\n                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)\n                                    messageText = ""\n                                    selectedAttachments = emptyList()'''
-main = main.replace(old_send, new_send, 2)
-MAIN.write_text(main, encoding="utf-8")
+# Robustly replace the old filename-only attachment send logic. The previous exact
+# string replacement was too brittle when Kotlin escaping changed between builds.
+attachment_send = re.compile(
+    r'''(?ms)^\s*val attachmentNote = if \(selectedAttachments\.isEmpty\(\)\) "" else "\\n\\n\[Attachments: \$\{selectedAttachments\.joinToString\(\", \"\) \{ it\.name \}\}\]"\s*\n\s*onSendMessage\(messageText \+ attachmentNote\)\s*\n\s*messageText = ""\s*\n\s*selectedAttachments = emptyList\(\)'''
+)
+replacement = '''                                    val prompt = messageText.trim()\n                                    if (selectedAttachments.isEmpty()) onSendMessage(prompt)\n                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)\n                                    messageText = ""\n                                    selectedAttachments = emptyList()'''
+main, count = attachment_send.subn(replacement, main)
 
-print("Applied targeted Anu gesture, drawer, whiteboard and chat-upload fixes")
+# Also handle any already-patched variant and guarantee that both send entry points
+# process real file content instead of sending only filenames.
+old_direct = '''                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\\n\\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"\n                                    onSendMessage(messageText + attachmentNote)\n                                    messageText = ""\n                                    selectedAttachments = emptyList()'''
+main = main.replace(old_direct, replacement)
+
+MAIN.write_text(main, encoding="utf-8")
+print(f"Applied targeted Anu gesture, drawer, whiteboard and chat-upload fixes; attachment send blocks replaced: {count}")
