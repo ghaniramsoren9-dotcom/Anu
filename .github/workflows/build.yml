@@ -69,6 +69,25 @@ jobs:
                   text = before + '@Composable\n' + marker + after
                   changed = True
 
+          start_marker = '@Composable\nprivate fun AnuSideDrawer'
+          end_marker = '@Composable\nprivate fun drawerEntry'
+          if start_marker in text and end_marker in text:
+              before, rest = text.split(start_marker, 1)
+              drawer, after = rest.split(end_marker, 1)
+              lines = drawer.splitlines(keepends=True)
+              out = []
+              for line in lines:
+                  stripped = line.lstrip()
+                  if stripped.startswith('drawerEntry(') and not stripped.startswith('item {'):
+                      newline = '\n' if line.endswith('\n') else ''
+                      body = line[:-1] if newline else line
+                      indent = line[:len(line)-len(stripped)]
+                      out.append(indent + 'item { ' + stripped + ' }' + newline)
+                      changed = True
+                  else:
+                      out.append(line)
+              text = before + start_marker + ''.join(out) + end_marker + after
+
           path.write_text(text, encoding='utf-8')
           print('Drawer repair changed source.' if changed else 'Drawer source is already repaired.')
           PY
@@ -79,7 +98,7 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git add app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt
-            git commit -m '[Anu UI] Fix drawer Compose compilation'
+            git commit -m '[Anu UI] Fix LazyColumn drawer composable entries'
             git push
           fi
       - name: Restore and validate permanent Anu signing keystore
