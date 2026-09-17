@@ -3,8 +3,6 @@ name: Build Anu APK
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -84,11 +82,12 @@ jobs:
           ./gradlew --no-daemon --stacktrace --info -Pkotlin.compiler.execution.strategy=in-process clean assembleDebug 2>&1 | tee gradle-build.log
       - name: Upload Gradle build log
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: anu-gradle-build-log-${{ github.run_number }}
           path: gradle-build.log
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 3
       - name: Verify debug APK
         shell: bash
