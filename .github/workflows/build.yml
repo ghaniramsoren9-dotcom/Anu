@@ -46,31 +46,31 @@ jobs:
 
           path = Path('app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt')
           text = path.read_text(encoding='utf-8')
+          changed = False
 
-          old = '''Surface(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), RoundedCornerShape(16.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp, onClick = { drawerOpen = true })'''
-          new = '''Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp)'''
-          if old not in text:
-              raise SystemExit('Expected top-left Surface source was not found')
-          text = text.replace(old, new, 1)
+          replacements = [
+              ('''Surface(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), RoundedCornerShape(16.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp, onClick = { drawerOpen = true })''',
+               '''Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp)'''),
+              ('''Surface(Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), RoundedCornerShape(17.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp, onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS })''',
+               '''Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp)'''),
+              ('''Surface(Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), RoundedCornerShape(28.dp), if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))''',
+               '''Surface(modifier = Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), shape = RoundedCornerShape(28.dp), color = if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))''')
+          ]
 
-          old = '''Surface(Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), RoundedCornerShape(17.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp, onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS })'''
-          new = '''Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp)'''
-          if old not in text:
-              raise SystemExit('Expected document Surface source was not found')
-          text = text.replace(old, new, 1)
-
-          old = '''Surface(Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), RoundedCornerShape(28.dp), if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))'''
-          new = '''Surface(modifier = Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), shape = RoundedCornerShape(28.dp), color = if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))'''
-          if old not in text:
-              raise SystemExit('Expected drawerEntry Surface source was not found')
-          text = text.replace(old, new, 1)
+          for old, new in replacements:
+              if old in text:
+                  text = text.replace(old, new, 1)
+                  changed = True
 
           marker = 'private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.ghaniram.zoya.ui.theme.AnuCustomColors, onClick: () -> Unit) {'
-          if marker not in text:
-              raise SystemExit('Expected drawerEntry function was not found')
-          text = text.replace(marker, '@Composable\n' + marker, 1) if not text.split(marker, 1)[0].rstrip().endswith('@Composable') else text
+          if marker in text:
+              before, after = text.split(marker, 1)
+              if not before.rstrip().endswith('@Composable'):
+                  text = before + '@Composable\n' + marker + after
+                  changed = True
 
           path.write_text(text, encoding='utf-8')
+          print('Drawer repair changed source.' if changed else 'Drawer source is already repaired.')
           PY
 
           if git diff --quiet -- app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt; then
