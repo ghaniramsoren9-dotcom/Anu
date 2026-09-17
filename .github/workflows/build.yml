@@ -37,6 +37,12 @@ jobs:
           set -euo pipefail
           python3 tools/apply_anu_requested_fixes.py
 
+      - name: Apply gesture, whiteboard and chat-upload fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/apply_anu_gesture_ui_upload_fixes.py
+
       - name: Fix Kotlin compile errors from requested-fix integration
         shell: bash
         run: |
@@ -94,6 +100,8 @@ jobs:
           grep -q 'fun restoreChatHistory(messages: List<ChatMessage>)' "$SESSION"
           grep -q 'fun restoreChatHistory(messages: List<ChatMessage>)' "$VIEWMODEL"
           grep -q 'import androidx.compose.ui.draw.clip' "$DRAWER"
+          grep -q 'AnuAdvancedGestureRecognizer' "$DRAWER"
+          grep -q 'AnuAttachmentProcessor' "$MAIN"
           ! grep -q '\.focusable()' "$MAIN"
           git diff --check
 
