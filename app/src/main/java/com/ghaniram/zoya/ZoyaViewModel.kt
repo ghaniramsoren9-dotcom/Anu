@@ -66,6 +66,7 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearMemories() = ZoyaSessionManager.clearMemories()
     fun clearChatHistory() = ZoyaSessionManager.clearChatHistory()
+    fun restoreChatHistory(messages: List<ChatMessage>) = ZoyaSessionManager.restoreChatHistory(messages)
     fun dismissError() = ZoyaSessionManager.dismissError()
 
     fun addTask(title: String, time: String) {
