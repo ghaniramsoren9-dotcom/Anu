@@ -18,7 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +31,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -50,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
-import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import kotlin.math.max
@@ -85,32 +82,40 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                 ) { tab ->
                     when (tab) {
                         AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text); currentTab = AnuNavTab.CHAT }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
-                        AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })
+                        AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })
                         AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
                         AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
                         AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
                     }
                 }
-                // Full-screen left-to-right drawer gesture. The observer does not consume taps.
-                if (!drawerOpen) {
+                if (currentTab == AnuNavTab.HOME && !drawerOpen) {
+                    Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .align(Alignment.CenterStart)
+                            .width(72.dp)
+                            .fillMaxHeight()
                             .pointerInput(Unit) {
                                 var totalDrag = 0f
-                                var tracking = false
                                 detectHorizontalDragGestures(
-                                    onDragStart = { totalDrag = 0f; tracking = true },
-                                    onHorizontalDrag = { _, dragAmount -> if (tracking && dragAmount > 0f) totalDrag += dragAmount },
-                                    onDragEnd = { if (tracking && totalDrag >= 72f) drawerOpen = true; tracking = false },
-                                    onDragCancel = { tracking = false; totalDrag = 0f }
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        if (dragAmount > 0f) {
+                                            totalDrag += dragAmount
+                                            change.consume()
+                                        }
+                                    },
+                                    onDragEnd = { if (totalDrag > 72f) drawerOpen = true },
+                                    onDragCancel = { totalDrag = 0f }
                                 )
                             }
                     )
                 }
-                if (currentTab == AnuNavTab.HOME && !drawerOpen) {
-                    Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                if (currentTab == AnuNavTab.CHAT && !drawerOpen) {
+                    Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.AttachFile, "Upload document", tint = colors.accentPrimary) }
                     }
                 }
             }
@@ -214,7 +219,11 @@ internal object AnuDocumentContextStore {
     private const val MAX_CHARS = 240_000
 
     fun save(context: Context, name: String, content: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(NAME_KEY, name.take(500)).putString(CONTENT_KEY, content.take(MAX_CHARS)).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(NAME_KEY, name.take(500))
+            .putString(CONTENT_KEY, content.take(MAX_CHARS))
+            .apply()
     }
 
     fun readContext(context: Context): String {
@@ -225,43 +234,59 @@ internal object AnuDocumentContextStore {
         return "Document name: ${name.ifBlank { "Uploaded document" }}\nDocument text:\n$content"
     }
 
-    fun clear(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
 }
 
 @Composable
 private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
-    var selectedName by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        uris.forEach { uri ->
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            val name = displayName(context, uri)
-            AnuDocumentReader.read(context, uri).onSuccess { text ->
-                AnuDocumentContextStore.save(context, name, text)
-                selectedName = name
-                status = "Ready: $name"
-            }.onFailure { status = it.message ?: "Could not read document." }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            name = displayName(context, uri)
+            status = "Reading document…"
+            val result = withContext(Dispatchers.IO) { AnuDocumentReader.read(context, uri) }
+            if (result.isFailure) { status = result.exceptionOrNull()?.message ?: "Could not read document."; busy = false; return@launch }
+            val text = result.getOrThrow()
+            val parts = text.chunked(14000).take(16)
+            val content = parts.mapIndexed { index, part -> "\n\n===== DOCUMENT PART ${index + 1} OF ${parts.size} =====\n$part" }.joinToString("")
+            AnuDocumentContextStore.save(context, name, content)
+            viewModel.onDocumentContextUpdated()
+            status = "Document saved privately. Ask Anu a question about it in Chat."
+            busy = false
         }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = colors.background) {
-            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Documents", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary); IconButton(onClose) { Icon(Icons.Default.Close, "Close") } }
-                Text("Choose documents for Anu to read locally.", color = colors.textSecondary)
-                Button({ picker.launch(arrayOf("text/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }) { Text("Choose files") }
-                if (selectedName.isNotBlank()) Text(status, color = colors.accentPrimary)
-                OutlinedButton({ AnuDocumentContextStore.clear(context); selectedName = ""; status = "Document context cleared" }, Modifier.fillMaxWidth()) { Text("Clear document context") }
-                Text("The selected document text stays in local app storage until you clear it.", color = colors.textSecondary, fontSize = 12.sp)
+    Dialog(onDismissRequest = { if (!busy) onClose() }) {
+        Surface(shape = RoundedCornerShape(28.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
+            Column(Modifier.padding(22.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Documents", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary); IconButton(onClick = onClose, enabled = !busy) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) } }
+                Text("Upload up to 250 MB. Anu extracts readable content and analyzes it in Chat.", color = colors.textSecondary)
+                if (name.isNotBlank()) Text(name, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)
+                if (status.isNotBlank()) Text(status, color = colors.textSecondary)
+                Button(onClick = { picker.launch(arrayOf("text/*", "application/pdf", "application/json", "application/xml", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(8.dp)); Text(if (busy) "Analyzing…" else "Choose document") }
+                OutlinedButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }
     }
 }
 
-private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER }
-private data class AnuBoardStroke(val points: List<Offset>, val color: Color, val width: Float, val tool: AnuBoardTool)
+private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }
+
+private data class AnuBoardStroke(
+    val points: List<Offset>,
+    val color: Color,
+    val width: Float,
+    val tool: AnuBoardTool,
+    val label: String = ""
+)
 
 @Composable
 private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
@@ -276,21 +301,21 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
     var result by remember { mutableStateOf("") }
     var selectedTool by remember { mutableStateOf(AnuBoardTool.PEN) }
     var selectedColor by remember { mutableStateOf(Color(0xFF6C38FF)) }
-    var strokeWidth by remember { mutableFloatStateOf(4f) }
+    var strokeWidth by remember { mutableFloatStateOf(5f) }
     var boardWidth by remember { mutableIntStateOf(1) }
     var boardHeight by remember { mutableIntStateOf(1) }
 
     fun addTeachingDemo() {
-        val w = boardWidth.coerceAtLeast(320).toFloat()
-        val h = boardHeight.coerceAtLeast(260).toFloat()
+        val w = boardWidth.coerceAtLeast(300).toFloat()
+        val h = boardHeight.coerceAtLeast(300).toFloat()
         val cx = w * 0.5f
-        val cy = h * 0.43f
-        val size = minOf(w, h) * 0.24f
+        val cy = h * 0.42f
+        val size = minOf(w, h) * 0.28f
         strokes.clear(); redo.clear()
-        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size), Offset(cx - size, cy + size), Offset(cx + size, cy + size), Offset(cx, cy - size)), selectedColor, 5f, AnuBoardTool.PEN))
-        strokes.add(AnuBoardStroke(listOf(Offset(cx - size * .82f, cy + size * .88f), Offset(cx + size * .82f, cy + size * .88f)), Color(0xFF10B981), 7f, AnuBoardTool.HIGHLIGHTER))
-        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size * .72f), Offset(cx, cy + size * .58f)), Color(0xFFF59E0B), 4f, AnuBoardTool.ARROW))
-        result = "Anu added a small teaching example. Draw over it or ask Anu to explain it."
+        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size), Offset(cx - size, cy + size), Offset(cx + size, cy + size), Offset(cx, cy - size)), selectedColor, 6f, AnuBoardTool.PEN))
+        strokes.add(AnuBoardStroke(listOf(Offset(cx - size * 0.82f, cy + size * 0.88f), Offset(cx + size * 0.82f, cy + size * 0.88f)), Color(0xFF10B981), 8f, AnuBoardTool.HIGHLIGHTER))
+        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size * 0.75f), Offset(cx, cy + size * 0.65f)), Color(0xFFF59E0B), 5f, AnuBoardTool.ARROW))
+        result = "Anu is demonstrating the concept on the board. Ask a question below to continue the lesson."
     }
 
     fun makeBitmap(): Bitmap {
@@ -300,7 +325,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
         strokes.forEach { stroke ->
             if (stroke.points.size > 1) {
                 val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                    color = android.graphics.Color.argb((stroke.color.alpha * 255).toInt().coerceIn(0, 255), (stroke.color.red * 255).toInt(), (stroke.color.green * 255).toInt(), (stroke.color.blue * 255).toInt())
+                    color = android.graphics.Color.argb((stroke.color.alpha * 255).toInt().coerceIn(0,255), (stroke.color.red * 255).toInt(), (stroke.color.green * 255).toInt(), (stroke.color.blue * 255).toInt())
                     style = AndroidPaint.Style.STROKE
                     strokeWidth = stroke.width
                     strokeCap = AndroidPaint.Cap.ROUND
@@ -315,38 +340,34 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
 
     Dialog(onDismissRequest = { if (!analyzing) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxSize().padding(14.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Study / Whiteboard", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("A calm space to draw, teach and think with Anu", color = colors.textSecondary, fontSize = 12.sp)
+                        Text("Study / Whiteboard", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("Draw, teach, gesture and explain with Anu.", color = colors.textSecondary, fontSize = 13.sp)
                     }
-                    Surface(shape = CircleShape, color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), onClick = onClose) {
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary, modifier = Modifier.size(20.dp)) }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Surface(shape = RoundedCornerShape(18.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(AnuBoardTool.PEN to "Pen", AnuBoardTool.HIGHLIGHTER to "Highlight", AnuBoardTool.ERASER to "Erase", AnuBoardTool.LINE to "Line", AnuBoardTool.ARROW to "Arrow", AnuBoardTool.CIRCLE to "Circle", AnuBoardTool.RECTANGLE to "Box", AnuBoardTool.POINTER to "Point").forEach { (tool, label) ->
-                            FilterChip(selected = selectedTool == tool, onClick = { selectedTool = tool }, label = { Text(label, fontSize = 10.sp) })
-                        }
-                    }
+                    IconButton(onClick = onClose, enabled = !analyzing) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(AnuBoardTool.PEN to "Pen", AnuBoardTool.HIGHLIGHTER to "Mark", AnuBoardTool.ERASER to "Erase", AnuBoardTool.LINE to "Line", AnuBoardTool.ARROW to "Arrow", AnuBoardTool.CIRCLE to "Circle", AnuBoardTool.RECTANGLE to "Box", AnuBoardTool.POINTER to "Point").forEach { (tool, label) ->
+                        FilterChip(selected = selectedTool == tool, onClick = { selectedTool = tool }, label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf(Color(0xFF6C38FF), Color(0xFF111827), Color(0xFFDC2626), Color(0xFF2563EB), Color(0xFF10B981), Color(0xFFF59E0B)).forEach { color ->
-                        Surface(shape = CircleShape, color = color, border = if (selectedColor == color) BorderStroke(2.dp, colors.textPrimary) else null, onClick = { selectedColor = color }) { Box(Modifier.size(24.dp)) }
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(color).clickable { selectedColor = color })
                     }
-                    Slider(value = strokeWidth, onValueChange = { strokeWidth = it }, valueRange = 2f..14f, modifier = Modifier.weight(1f))
-                    Text("${strokeWidth.toInt()}px", color = colors.textSecondary, fontSize = 10.sp)
-                    TextButton(onClick = { if (strokes.isNotEmpty()) redo.add(strokes.removeAt(strokes.lastIndex)) }) { Text("Undo", fontSize = 11.sp) }
-                    TextButton(onClick = { if (redo.isNotEmpty()) strokes.add(redo.removeAt(redo.lastIndex)) }) { Text("Redo", fontSize = 11.sp) }
-                    TextButton(onClick = { strokes.clear(); redo.clear(); result = "" }) { Text("Clear", fontSize = 11.sp) }
+                    Slider(value = strokeWidth, onValueChange = { strokeWidth = it }, valueRange = 2f..18f, modifier = Modifier.weight(1f))
+                    Text("${strokeWidth.toInt()}px", color = colors.textSecondary, fontSize = 11.sp)
+                    TextButton(onClick = { if (strokes.isNotEmpty()) { redo.add(strokes.removeAt(strokes.lastIndex)) } }) { Text("Undo") }
+                    TextButton(onClick = { if (redo.isNotEmpty()) { strokes.add(redo.removeAt(redo.lastIndex)) } }) { Text("Redo") }
+                    TextButton(onClick = { strokes.clear(); redo.clear(); result = "" }) { Text("Clear") }
                 }
-                Spacer(Modifier.height(8.dp))
-                Surface(Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardWidth = max(1, it.width); boardHeight = max(1, it.height) }, RoundedCornerShape(26.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 3.dp) {
-                    Canvas(Modifier.fillMaxSize().padding(4.dp).pointerInput(selectedTool, selectedColor, strokeWidth) {
+                Spacer(Modifier.height(6.dp))
+                Surface(Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardWidth = max(1, it.width); boardHeight = max(1, it.height) }, RoundedCornerShape(22.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
+                    Canvas(Modifier.fillMaxSize().pointerInput(selectedTool, selectedColor, strokeWidth) {
                         detectDragGestures(
                             onDragStart = { activePoints = listOf(it) },
                             onDrag = { change, _ -> change.consume(); activePoints = activePoints + change.position },
@@ -369,7 +390,8 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                         strokes.forEach { stroke ->
                             if (stroke.points.size > 1) {
                                 val p = Path().apply { moveTo(stroke.points.first().x, stroke.points.first().y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
-                                drawPath(p, stroke.color.copy(alpha = if (stroke.tool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.width, cap = StrokeCap.Round))
+                                val alpha = if (stroke.tool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f
+                                drawPath(p, stroke.color.copy(alpha = alpha), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.width, cap = StrokeCap.Round))
                             }
                         }
                         if (activePoints.size > 1) {
@@ -385,7 +407,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                         if (strokes.isEmpty()) { Toast.makeText(context, "Draw something first.", Toast.LENGTH_SHORT).show(); return@Button }
                         analyzing = true
                         val bitmap = makeBitmap()
-                        val bytes = ByteArrayOutputStream().use { out: ByteArrayOutputStream -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
+                        val bytes = java.io.ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
                         val instruction = prompt.ifBlank { "Analyze this whiteboard. Explain it step by step like a teacher. Identify diagrams, formulas and labels." }
                         val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
                         GeminiVisionClient(key).analyze(bytes, instruction, object : GeminiVisionClient.Callback {
@@ -433,32 +455,27 @@ private object AnuDocumentReader {
         context.contentResolver.openInputStream(uri)?.use { input -> BufferedReader(InputStreamReader(input, Charsets.UTF_8)).forEachLine { if (length < MAX_TEXT) appendLine(it) } } ?: error("Could not open this document.")
     }
 
-    private fun readPdf(context: Context, uri: Uri): String {
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = input.readBytes()
-                val raw = bytes.toString(Charsets.ISO_8859_1)
-                raw.replace(Regex("[^\\x20-\\x7E\\n\\r\\t]"), " ").replace(Regex("\\s+"), " ").trim()
-            } ?: error("Could not open this PDF.")
-        }.getOrElse { error("Could not read PDF: ${it.message ?: "unsupported PDF"}") }
+    private fun readOffice(context: Context, uri: Uri): String = buildString {
+        context.contentResolver.openInputStream(uri)?.use { input -> ZipInputStream(input).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null && length < MAX_TEXT) {
+                val entryName = entry.name.lowercase()
+                if (!entry.isDirectory && entryName.endsWith(".xml")) {
+                    val raw = zip.readBytes().toString(Charsets.UTF_8)
+                    val cleaned = raw.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                    if (cleaned.isNotBlank()) appendLine(cleaned)
+                }
+                zip.closeEntry(); entry = zip.nextEntry
+            }
+        } } ?: error("Could not open this document.")
     }
 
-    private fun readOffice(context: Context, uri: Uri): String {
-        return context.contentResolver.openInputStream(uri)?.use { input ->
-            ZipInputStream(input).use { zip ->
-                val out = StringBuilder()
-                var entry = zip.nextEntry
-                while (entry != null && out.length < MAX_TEXT) {
-                    val n = entry.name
-                    if (!entry.isDirectory && (n.contains("document.xml") || n.contains("sharedStrings.xml") || n.contains("sheet") || n.contains("slide") || n.contains("presentation.xml"))) {
-                        val xml = zip.readBytes().toString(Charsets.UTF_8)
-                        out.append(xml.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")).append('\n')
-                    }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
-                }
-                out.toString().trim()
-            }
-        } ?: error("Could not open office document.")
+    private fun readPdf(context: Context, uri: Uri): String {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val document = com.tom_roush.pdfbox.pdmodel.PDDocument.load(input)
+            document.use { return com.tom_roush.pdfbox.text.PDFTextStripper().getText(it) }
+        }
+        error("Could not open this PDF.")
     }
 }
