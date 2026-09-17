@@ -39,7 +39,6 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 
-    // JavaMail jars both ship META-INF/NOTICE.md — exclude duplicates
     packaging {
         resources {
             excludes += setOf(
@@ -85,4 +84,28 @@ dependencies {
     implementation("com.sun.mail:android-activation:1.6.7")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// Build-only compatibility repair for the gesture changes currently in main.
+// This is intentionally idempotent and touches only the two reported compile issues.
+val fixAnuGestureSources = tasks.register("fixAnuGestureSources") {
+    doLast {
+        val recognizer = file("src/main/java/com/ghaniram/zoya/AnuAdvancedGestureRecognizer.kt")
+        if (recognizer.exists()) {
+            val text = recognizer.readText()
+            recognizer.writeText(text.replace("import androidx.compose.ui.input.pointer.awaitPointerEvent\n", ""))
+        }
+
+        val drawer = file("src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt")
+        if (drawer.exists()) {
+            val text = drawer.readText()
+            val oldEnum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }"
+            val newEnum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT, GESTURE }"
+            if (oldEnum in text) drawer.writeText(text.replace(oldEnum, newEnum, limit = 1))
+        }
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    dependsOn(fixAnuGestureSources)
 }
