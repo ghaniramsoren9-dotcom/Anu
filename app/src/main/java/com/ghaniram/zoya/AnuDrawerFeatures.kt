@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -164,37 +165,23 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, onDismiss: () -> Unit, onRoute
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Text("ANU", color = colors.accentPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp)) }
                 item { Text("HOME", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) }
- }
-                item { drawerEntry("Anu Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) }
- }
-                item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) }
- }
-                item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) }
- }
+                item { drawerEntry("Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
+                item { drawerEntry("Anu Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
+                item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
+                item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) }
- }
-                item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) }
- }
-                item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) }
- }
+                item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) } }
+                item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) } }
+                item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) } }
                 item { Text("SYSTEM", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("Settings", Icons.Default.Settings, selectedTab == AnuNavTab.SETTINGS, colors) { onRoute(AnuDrawerRoute.SETTINGS) }
- }
-                item { drawerEntry("Anu Rules", Icons.Default.VerifiedUser, false, colors) { onRoute(AnuDrawerRoute.RULES) }
- }
-                item { drawerEntry("PC ↔ Phone", Icons.Default.SwapHoriz, false, colors) { onRoute(AnuDrawerRoute.CONTROL) }
- }
+                item { drawerEntry("Settings", Icons.Default.Settings, selectedTab == AnuNavTab.SETTINGS, colors) { onRoute(AnuDrawerRoute.SETTINGS) } }
+                item { drawerEntry("Anu Rules", Icons.Default.VerifiedUser, false, colors) { onRoute(AnuDrawerRoute.RULES) } }
+                item { drawerEntry("PC ↔ Phone", Icons.Default.SwapHoriz, false, colors) { onRoute(AnuDrawerRoute.CONTROL) } }
                 item { Text("OTHER", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("Privacy Policy", Icons.Default.Lock, false, colors) { onRoute(AnuDrawerRoute.PRIVACY) }
- }
-                item { drawerEntry("About", Icons.Default.Info, false, colors) { onRoute(AnuDrawerRoute.ABOUT) }
- }
-                item { drawerEntry("Upgrade", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) }
- }
-                item { drawerEntry("Notifications", Icons.Default.NotificationsNone, false, colors) { onRoute(AnuDrawerRoute.NOTIFICATIONS) }
- }
+                item { drawerEntry("Privacy Policy", Icons.Default.Lock, false, colors) { onRoute(AnuDrawerRoute.PRIVACY) } }
+                item { drawerEntry("About", Icons.Default.Info, false, colors) { onRoute(AnuDrawerRoute.ABOUT) } }
+                item { drawerEntry("Upgrade", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) } }
+                item { drawerEntry("Notifications", Icons.Default.NotificationsNone, false, colors) { onRoute(AnuDrawerRoute.NOTIFICATIONS) } }
             }
         }
     }
@@ -420,7 +407,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                         if (strokes.isEmpty()) { Toast.makeText(context, "Draw something first.", Toast.LENGTH_SHORT).show(); return@Button }
                         analyzing = true
                         val bitmap = makeBitmap()
-                        val bytes = ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
+                        val bytes = java.io.ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
                         val instruction = prompt.ifBlank { "Analyze this whiteboard. Explain it step by step like a teacher. Identify diagrams, formulas and labels." }
                         val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
                         GeminiVisionClient(key).analyze(bytes, instruction, object : GeminiVisionClient.Callback {
