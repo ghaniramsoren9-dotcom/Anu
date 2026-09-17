@@ -38,6 +38,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +84,8 @@ import com.ghaniram.zoya.ui.theme.*
 import com.ghaniram.zoya.ui.TimePickerWithPresetsDialog
 import java.text.SimpleDateFormat
 import java.util.*
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -314,7 +317,7 @@ fun AnuHomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(start = 58.dp, top = 8.dp),
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
@@ -703,6 +706,14 @@ fun QuickActionCard(
     }
 }
 
+data class AnuChatAttachment(val uri: Uri, val name: String, val mimeType: String)
+
+private fun anuAttachmentName(context: android.content.Context, uri: Uri): String = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else uri.lastPathSegment.orEmpty()
+    } ?: uri.lastPathSegment.orEmpty()
+}.getOrDefault("attachment")
+
 // -------------------------------------------------------------
 // 2. CHAT WITH ANU SCREEN
 // -------------------------------------------------------------
@@ -712,19 +723,55 @@ fun AnuChatScreen(
     state: ZoyaUiState,
     onSendMessage: (String) -> Unit,
     onVoiceClick: () -> Unit,
-    onClearChat: () -> Unit
+    onClearChat: () -> Unit,
+    onRestoreChat: (List<ChatMessage>) -> Unit = {}
 ) {
     var messageText by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showChatHistoryDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var selectedAttachments by remember { mutableStateOf<List<AnuChatAttachment>>(emptyList()) }
+    val context = LocalContext.current
     val listState = rememberLazyListState()
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            val existing = selectedAttachments.map { it.uri.toString() }.toSet()
+            selectedAttachments = selectedAttachments + uris.filter { it.toString() !in existing }.map {
+                AnuChatAttachment(it, anuAttachmentName(context, it), context.contentResolver.getType(it) ?: "application/octet-stream")
+            }
+        }
+    }
+    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            val json = JSONObject().apply {
+                put("schemaVersion", 1)
+                put("app", "Anu")
+                put("createdAt", System.currentTimeMillis())
+                put("messages", JSONArray().apply { state.chatMessages.forEach { m -> put(JSONObject().apply { put("id", m.id); put("role", m.role.name); put("text", m.text); put("timestampMillis", m.timestampMillis) }) } })
+            }
+            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toString(2).toByteArray(Charsets.UTF_8)) }
+        }.onFailure { android.widget.Toast.makeText(context, "Could not create backup: ${it.message}", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Could not open backup")
+            val array = JSONObject(raw).optJSONArray("messages") ?: error("Invalid Anu backup JSON")
+            val restored = buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    val role = runCatching { ChatRole.valueOf(o.optString("role")) }.getOrNull() ?: continue
+                    val text = o.optString("text").trim()
+                    if (text.isNotBlank()) add(ChatMessage(o.optString("id").ifBlank { UUID.randomUUID().toString() }, role, text, o.optLong("timestampMillis", System.currentTimeMillis())))
+                }
+            }
+            if (restored.isEmpty()) error("Backup contains no messages")
+            onRestoreChat(restored)
+        }.onFailure { android.widget.Toast.makeText(context, "Could not restore backup: ${it.message}", android.widget.Toast.LENGTH_SHORT).show() }
+    }
 
     val displayMessages = state.chatMessages
     val density = LocalDensity.current
     val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
-    val context = LocalContext.current
-
     LaunchedEffect(isKeyboardVisible) {
         if (isKeyboardVisible && displayMessages.isNotEmpty()) {
             listState.animateScrollToItem(displayMessages.lastIndex)
@@ -813,21 +860,14 @@ fun AnuChatScreen(
                         },
                         onClick = {
                             showMenu = false
-                            if (displayMessages.isNotEmpty()) {
-                                val fullText = displayMessages.joinToString("\n\n") { msg ->
-                                    val who = if (msg.role == ChatRole.USER) "You" else "Anu"
-                                    val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
-                                    "[$who - $time]\n${msg.text}"
-                                }
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Anu Chat History")
-                                    putExtra(Intent.EXTRA_TEXT, fullText)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share Chat History"))
-                            }
+                            if (displayMessages.isNotEmpty()) backupPicker.launch("Anu_Chat_Backup.json")
                         },
                         leadingIcon = { Icon(Icons.Outlined.Share, null, tint = AnuTextDark) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Restore Chat (.json)", color = AnuTextDark, fontWeight = FontWeight.Medium) },
+                        onClick = { showMenu = false; restorePicker.launch(arrayOf("application/json", "text/json", "text/plain")) },
+                        leadingIcon = { Icon(Icons.Outlined.Restore, null, tint = AnuPrimary) }
                     )
                     HorizontalDivider(color = AnuBorder.copy(alpha = 0.5f))
                     DropdownMenuItem(
@@ -1102,7 +1142,22 @@ fun AnuChatScreen(
             }
         }
 
-        // Bottom Input Row: Input Pill + Mic Button
+        if (selectedAttachments.isNotEmpty()) {
+            LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(selectedAttachments, key = { it.uri.toString() }) { attachment ->
+                    Surface(shape = RoundedCornerShape(14.dp), color = AnuLavenderBg, border = BorderStroke(1.dp, AnuBorder)) {
+                        Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.AttachFile, null, tint = AnuPrimary, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(attachment.name.take(22), fontSize = 11.sp, color = AnuTextDark)
+                            IconButton(onClick = { selectedAttachments = selectedAttachments.filterNot { it.uri == attachment.uri } }, modifier = Modifier.size(26.dp)) { Icon(Icons.Filled.Close, "Remove attachment", tint = AnuTextMuted, modifier = Modifier.size(15.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Input Row: Input Pill + Attachment Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1144,8 +1199,10 @@ fun AnuChatScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
                                 if (messageText.isNotBlank()) {
-                                    onSendMessage(messageText)
+                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\n\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"
+                                    onSendMessage(messageText + attachmentNote)
                                     messageText = ""
+                                    selectedAttachments = emptyList()
                                 }
                             }),
                             modifier = Modifier.fillMaxWidth()
@@ -1173,9 +1230,11 @@ fun AnuChatScreen(
                             .clip(CircleShape)
                             .background(AnuPrimary)
                             .clickable {
-                                if (messageText.isNotBlank()) {
-                                    onSendMessage(messageText)
+                                if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
+                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\n\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"
+                                    onSendMessage(messageText + attachmentNote)
                                     messageText = ""
+                                    selectedAttachments = emptyList()
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -1190,25 +1249,15 @@ fun AnuChatScreen(
                 }
             }
 
-            // Separate Circular Mic Button
+            // Attachment button (the separate chat microphone is intentionally removed).
             Surface(
                 shape = CircleShape,
                 color = AnuLavenderBg,
                 border = BorderStroke(1.dp, AnuBorder),
-                modifier = Modifier
-                    .size(52.dp)
-                    .clickable(onClick = onVoiceClick)
+                modifier = Modifier.size(52.dp).clickable { attachmentPicker.launch(arrayOf("*/*")) }
             ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = "Voice",
-                        tint = AnuPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.AttachFile, "Add attachment", tint = AnuPrimary, modifier = Modifier.size(22.dp))
                 }
             }
         }

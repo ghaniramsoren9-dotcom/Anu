@@ -3,6 +3,7 @@ package com.ghaniram.zoya.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +34,7 @@ fun AnuSettingsContainerScreen(
     val navStack = navNames.mapNotNull { name -> runCatching { SettingsScreenDestination.valueOf(name) }.getOrNull() }
         .ifEmpty { listOf(SettingsScreenDestination.HOME) }
     val currentScreen = navStack.last()
+    val settingsHomeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     fun navigateTo(dest: SettingsScreenDestination) {
         navNames = navNames + dest.name
@@ -57,6 +59,7 @@ fun AnuSettingsContainerScreen(
             when (target) {
                 SettingsScreenDestination.HOME -> AnuSettingsHomeScreen(
                     store = store,
+                    listState = settingsHomeListState,
                     onNavigate = { navigateTo(it) }
                 )
                 SettingsScreenDestination.PERSONAL -> AnuPersonalSettingsScreen(

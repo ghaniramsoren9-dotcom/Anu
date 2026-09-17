@@ -32,6 +32,7 @@ import com.ghaniram.zoya.ui.theme.LocalAnuColors
 @Composable
 fun AnuSettingsHomeScreen(
     store: AnuSettingsStore,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     onNavigate: (SettingsScreenDestination) -> Unit
 ) {
     val colors = LocalAnuColors.current
@@ -66,6 +67,7 @@ fun AnuSettingsHomeScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),

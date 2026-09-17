@@ -109,6 +109,16 @@ object ZoyaSessionManager {
         val raw = prefs.getString("saved_tasks", null) ?: return emptyList()
         return runCatching { val array = JSONArray(raw); buildList { for (i in 0 until array.length()) { val o = array.optJSONObject(i) ?: continue; add(AnuTask(o.optString("id"), o.optString("title"), o.optString("time"), o.optBoolean("done", false))) } } }.getOrDefault(emptyList())
     }
+    fun restoreChatHistory(messages: List<ChatMessage>) {
+        ensureInitialized()
+        val clean = messages.filter { it.text.isNotBlank() }
+        scope.launch {
+            repository.clearChatMessages()
+            clean.forEach { repository.saveChatMessage(it) }
+            _state.update { it.copy(chatMessages = clean, isAnuResponding = false, error = null) }
+        }
+    }
+
     fun onDocumentContextUpdated() {
         ensureInitialized()
         if (isConnected()) reconnect()

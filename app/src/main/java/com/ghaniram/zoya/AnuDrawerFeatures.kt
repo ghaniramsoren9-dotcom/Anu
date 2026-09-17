@@ -81,7 +81,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                 ) { tab ->
                     when (tab) {
                         AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text); currentTab = AnuNavTab.CHAT }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
-                        AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() })
+                        AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })
                         AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
                         AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
                         AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
@@ -94,7 +94,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(24.dp)
+                            .width(72.dp)
                             .fillMaxHeight()
                             .pointerInput(Unit) {
                                 var totalDrag = 0f
@@ -291,41 +291,137 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     }
 }
 
+private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }
+
+private data class AnuBoardStroke(
+    val points: List<Offset>,
+    val color: Color,
+    val width: Float,
+    val tool: AnuBoardTool,
+    val label: String = ""
+)
+
 @Composable
 private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
-    val paths = remember { mutableStateListOf<List<Offset>>() }
-    var activePath by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val strokes = remember { mutableStateListOf<AnuBoardStroke>() }
+    val redo = remember { mutableStateListOf<AnuBoardStroke>() }
+    var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var prompt by remember { mutableStateOf("") }
     var analyzing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
+    var selectedTool by remember { mutableStateOf(AnuBoardTool.PEN) }
+    var selectedColor by remember { mutableStateOf(Color(0xFF6C38FF)) }
+    var strokeWidth by remember { mutableFloatStateOf(5f) }
     var boardWidth by remember { mutableIntStateOf(1) }
     var boardHeight by remember { mutableIntStateOf(1) }
+
+    fun addTeachingDemo() {
+        val w = boardWidth.coerceAtLeast(300).toFloat()
+        val h = boardHeight.coerceAtLeast(300).toFloat()
+        val cx = w * 0.5f
+        val cy = h * 0.42f
+        val size = minOf(w, h) * 0.28f
+        strokes.clear(); redo.clear()
+        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size), Offset(cx - size, cy + size), Offset(cx + size, cy + size), Offset(cx, cy - size)), selectedColor, 6f, AnuBoardTool.PEN))
+        strokes.add(AnuBoardStroke(listOf(Offset(cx - size * 0.82f, cy + size * 0.88f), Offset(cx + size * 0.82f, cy + size * 0.88f)), Color(0xFF10B981), 8f, AnuBoardTool.HIGHLIGHTER))
+        strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size * 0.75f), Offset(cx, cy + size * 0.65f)), Color(0xFFF59E0B), 5f, AnuBoardTool.ARROW))
+        result = "Anu is demonstrating the concept on the board. Ask a question below to continue the lesson."
+    }
+
+    fun makeBitmap(): Bitmap {
+        val bitmap = Bitmap.createBitmap(boardWidth.coerceAtLeast(1), boardHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        strokes.forEach { stroke ->
+            if (stroke.points.size > 1) {
+                val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb((stroke.color.alpha * 255).toInt().coerceIn(0,255), (stroke.color.red * 255).toInt(), (stroke.color.green * 255).toInt(), (stroke.color.blue * 255).toInt())
+                    style = AndroidPaint.Style.STROKE
+                    strokeWidth = stroke.width
+                    strokeCap = AndroidPaint.Cap.ROUND
+                    strokeJoin = AndroidPaint.Join.ROUND
+                }
+                val path = AndroidPath().apply { moveTo(stroke.points.first().x, stroke.points.first().y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
+                canvas.drawPath(path, paint)
+            }
+        }
+        return bitmap
+    }
 
     Dialog(onDismissRequest = { if (!analyzing) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Column(Modifier.fillMaxSize().padding(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Study / Whiteboard", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary); Text("Draw a problem, diagram or formula and ask Anu to explain it.", color = colors.textSecondary, fontSize = 13.sp) }; IconButton(onClick = onClose, enabled = !analyzing) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) } }
-                Spacer(Modifier.height(10.dp))
-                Surface(Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardWidth = max(1, it.width); boardHeight = max(1, it.height) }, RoundedCornerShape(22.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
-                    Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectDragGestures(onDragStart = { activePath = listOf(it) }, onDrag = { change, _ -> change.consume(); activePath = activePath + change.position }, onDragEnd = { if (activePath.size > 1) paths.add(activePath); activePath = emptyList() }, onDragCancel = { activePath = emptyList() }) }) {
-                        fun drawStroke(points: List<Offset>) { if (points.size > 1) { val p = Path().apply { moveTo(points.first().x, points.first().y); points.drop(1).forEach { lineTo(it.x, it.y) } }; drawPath(p, colors.accentPrimary, style = androidx.compose.ui.graphics.drawscope.Stroke(5f, cap = StrokeCap.Round)) } }
-                        paths.forEach(::drawStroke); drawStroke(activePath)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Study / Whiteboard", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("Draw, teach, gesture and explain with Anu.", color = colors.textSecondary, fontSize = 13.sp)
+                    }
+                    IconButton(onClick = onClose, enabled = !analyzing) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(AnuBoardTool.PEN to "Pen", AnuBoardTool.HIGHLIGHTER to "Mark", AnuBoardTool.ERASER to "Erase", AnuBoardTool.LINE to "Line", AnuBoardTool.ARROW to "Arrow", AnuBoardTool.CIRCLE to "Circle", AnuBoardTool.RECTANGLE to "Box", AnuBoardTool.POINTER to "Point").forEach { (tool, label) ->
+                        FilterChip(selected = selectedTool == tool, onClick = { selectedTool = tool }, label = { Text(label, fontSize = 10.sp) })
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask Anu: solve this, explain it, make notes…") }, maxLines = 3)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(Color(0xFF6C38FF), Color(0xFF111827), Color(0xFFDC2626), Color(0xFF2563EB), Color(0xFF10B981), Color(0xFFF59E0B)).forEach { color ->
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(color).clickable { selectedColor = color })
+                    }
+                    Slider(value = strokeWidth, onValueChange = { strokeWidth = it }, valueRange = 2f..18f, modifier = Modifier.weight(1f))
+                    Text("${strokeWidth.toInt()}px", color = colors.textSecondary, fontSize = 11.sp)
+                    TextButton(onClick = { if (strokes.isNotEmpty()) { redo.add(strokes.removeAt(strokes.lastIndex)) } }) { Text("Undo") }
+                    TextButton(onClick = { if (redo.isNotEmpty()) { strokes.add(redo.removeAt(redo.lastIndex)) } }) { Text("Redo") }
+                    TextButton(onClick = { strokes.clear(); redo.clear(); result = "" }) { Text("Clear") }
+                }
+                Spacer(Modifier.height(6.dp))
+                Surface(Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardWidth = max(1, it.width); boardHeight = max(1, it.height) }, RoundedCornerShape(22.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
+                    Canvas(Modifier.fillMaxSize().pointerInput(selectedTool, selectedColor, strokeWidth) {
+                        detectDragGestures(
+                            onDragStart = { activePoints = listOf(it) },
+                            onDrag = { change, _ -> change.consume(); activePoints = activePoints + change.position },
+                            onDragEnd = {
+                                if (activePoints.size > 1) {
+                                    val points = activePoints
+                                    if (selectedTool == AnuBoardTool.ERASER) {
+                                        val target = strokes.minByOrNull { stroke -> stroke.points.minOfOrNull { p -> (p.x - points.first().x) * (p.x - points.first().x) + (p.y - points.first().y) * (p.y - points.first().y) } ?: Float.MAX_VALUE }
+                                        if (target != null) strokes.remove(target)
+                                    } else {
+                                        strokes.add(AnuBoardStroke(points, selectedColor, if (selectedTool == AnuBoardTool.HIGHLIGHTER) strokeWidth * 3f else strokeWidth, selectedTool))
+                                        redo.clear()
+                                    }
+                                }
+                                activePoints = emptyList()
+                            },
+                            onDragCancel = { activePoints = emptyList() }
+                        )
+                    }) {
+                        strokes.forEach { stroke ->
+                            if (stroke.points.size > 1) {
+                                val p = Path().apply { moveTo(stroke.points.first().x, stroke.points.first().y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
+                                val alpha = if (stroke.tool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f
+                                drawPath(p, stroke.color.copy(alpha = alpha), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.width, cap = StrokeCap.Round))
+                            }
+                        }
+                        if (activePoints.size > 1) {
+                            val p = Path().apply { moveTo(activePoints.first().x, activePoints.first().y); activePoints.drop(1).forEach { lineTo(it.x, it.y) } }
+                            drawPath(p, selectedColor.copy(alpha = if (selectedTool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f), style = androidx.compose.ui.graphics.drawscope.Stroke(strokeWidth, cap = StrokeCap.Round))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ paths.clear(); activePath = emptyList(); result = "" }, Modifier.weight(1f)) { Text("Clear") }
-                    Button({
-                        if (paths.isEmpty()) { Toast.makeText(context, "Draw something first.", Toast.LENGTH_SHORT).show(); return@Button }
+                    OutlinedButton(onClick = { addTeachingDemo() }, Modifier.weight(1f), enabled = !analyzing) { Text("Anu Teach on Board") }
+                    Button(onClick = {
+                        if (strokes.isEmpty()) { Toast.makeText(context, "Draw something first.", Toast.LENGTH_SHORT).show(); return@Button }
                         analyzing = true
-                        val bitmap = createWhiteboardBitmap(paths, boardWidth, boardHeight)
-                        val bytes = java.io.ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
-                        val instruction = prompt.ifBlank { "Analyze this study whiteboard carefully. Identify the problem, diagram, formulas or notes, solve or explain them step by step, and state any ambiguity. Respond as a helpful teacher." }
+                        val bitmap = makeBitmap()
+                        val bytes = ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); out.toByteArray() }
+                        val instruction = prompt.ifBlank { "Analyze this whiteboard. Explain it step by step like a teacher. Identify diagrams, formulas and labels." }
                         val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
                         GeminiVisionClient(key).analyze(bytes, instruction, object : GeminiVisionClient.Callback {
                             override fun onSuccess(text: String) { scope.launch { result = text; analyzing = false; viewModel.sendText("[STUDY / WHITEBOARD ANALYSIS]\n$text\n\nExplain the result naturally and step by step to the student.") } }
@@ -333,6 +429,8 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                         })
                     }, Modifier.weight(1f), enabled = !analyzing) { Text(if (analyzing) "Analyzing…" else "Ask Anu") }
                 }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask Anu: solve this, explain it, make notes…") }, maxLines = 3)
                 if (result.isNotBlank()) Surface(Modifier.fillMaxWidth().heightIn(max = 180.dp), RoundedCornerShape(16.dp), colors.chipBackground) { Text(result, Modifier.padding(12.dp).verticalScroll(rememberScrollState()), color = colors.textPrimary, fontSize = 13.sp) }
             }
         }
