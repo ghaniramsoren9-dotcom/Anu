@@ -1,4 +1,5 @@
 from pathlib import Path
+import runpy
 
 ROOT = Path("app/src/main/java/com/ghaniram/zoya")
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
@@ -29,5 +30,10 @@ if "fun restoreChatHistory(messages: List<ChatMessage>)" not in vm:
     VIEWMODEL.write_text(vm, encoding="utf-8")
     changed = True
     print("Added missing ViewModel restoreChatHistory() wrapper")
+
+# The build workflow already invokes this compile-fix script after the requested
+# five fixes. Run the final UX/file-flow polish from the same step so the APK is
+# built from the corrected source without requiring another workflow edit.
+runpy.run_path("tools/apply_anu_polish_fixes.py", run_name="__main__")
 
 print("Compile-error fix: no changes needed" if not changed else "Compile-error fix applied")
