@@ -1,0 +1,32 @@
+from pathlib import Path
+
+ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+DRAWER = ROOT / "AnuDrawerFeatures.kt"
+
+text = DRAWER.read_text(encoding="utf-8")
+
+# apply_anu_polish_fixes.py intentionally keeps the source transformation small;
+# this final guard supplies the imports required by its compact whiteboard UI.
+imports = [
+    ("import androidx.compose.foundation.gestures.detectHorizontalDragGestures\n", "import androidx.compose.foundation.horizontalScroll\n"),
+    ("import androidx.compose.ui.Alignment\n", "import androidx.compose.ui.draw.clip\n"),
+    ("import java.io.BufferedReader\n", "import java.io.ByteArrayOutputStream\n"),
+]
+for anchor, addition in imports:
+    if addition not in text:
+        if anchor not in text:
+            raise SystemExit(f"Missing import anchor: {anchor.strip()}")
+        text = text.replace(anchor, anchor + addition, 1)
+
+# MainActivity's polished AnuChatScreen no longer has a voice callback. Keep the
+# drawer-side call aligned with that public composable signature.
+old_call = 'AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })'
+new_call = 'AnuChatScreen(state, { viewModel.sendText(it) }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })'
+if old_call in text:
+    text = text.replace(old_call, new_call, 1)
+
+# The whiteboard encoder may be emitted in fully-qualified or imported form.
+text = text.replace('java.io.ByteArrayOutputStream().use { out ->', 'ByteArrayOutputStream().use { out: ByteArrayOutputStream ->')
+
+DRAWER.write_text(text, encoding="utf-8")
+print("Final compile guard applied")
