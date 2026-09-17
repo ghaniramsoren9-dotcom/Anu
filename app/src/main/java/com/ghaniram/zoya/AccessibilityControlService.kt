@@ -26,8 +26,9 @@ class AccessibilityControlService : AccessibilityService() {
 
     @android.annotation.TargetApi(30)
     override fun onGesture(gestureEvent: AccessibilityGestureEvent): Boolean {
-        AnuGestureRegistry.publish(gestureEvent.gestureId, gestureEvent.displayId)
-        return false
+        // Multi-finger gestures are handled explicitly. One-finger gestures are
+        // left untouched so enabling Anu never breaks ordinary touch scrolling.
+        return AnuSystemGestureEngine.handle(this, gestureEvent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
