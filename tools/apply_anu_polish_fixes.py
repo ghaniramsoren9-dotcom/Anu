@@ -22,6 +22,16 @@ def write_if_changed(path, text):
 # Drawer gesture must live on the common parent, never as a full-screen sibling.
 # A full-screen sibling wins pointer hit-testing and blocks buttons/fields beneath it.
 drawer = DRAWER.read_text(encoding="utf-8")
+
+# Required pointer-input APIs for a non-consuming parent observer.
+for anchor, addition in [
+    ("import androidx.compose.ui.input.pointer.pointerInput\n", "import androidx.compose.ui.input.pointer.PointerEventPass\nimport androidx.compose.ui.input.pointer.awaitFirstDown\nimport androidx.compose.ui.input.pointer.awaitPointerEvent\nimport androidx.compose.ui.input.pointer.awaitPointerEventScope\n"),
+]:
+    if addition not in drawer:
+        if anchor not in drawer:
+            raise SystemExit("Pointer import anchor not found")
+        drawer = drawer.replace(anchor, anchor + addition, 1)
+
 old_root = '    Box(Modifier.fillMaxSize().background(colors.background).imePadding()) {'
 new_root = '''    Box(
         Modifier
@@ -31,13 +41,12 @@ new_root = '''    Box(
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        val firstEvent = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                        val first = firstEvent.changes.firstOrNull() ?: continue
-                        var lastX = first.position.x
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                        var lastX = down.position.x
                         var totalRight = 0f
-                        var pressed = first.pressed
+                        var pressed = true
                         while (pressed) {
-                            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                            val event = awaitPointerEvent(PointerEventPass.Final)
                             val change = event.changes.firstOrNull() ?: break
                             val dx = change.position.x - lastX
                             if (dx > 0f) totalRight += dx
