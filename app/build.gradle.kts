@@ -101,7 +101,7 @@ val fixAnuGestureSources = tasks.register("fixAnuGestureSources") {
             val text = drawer.readText()
             val oldEnum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }"
             val newEnum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT, GESTURE }"
-            if (oldEnum in text) drawer.writeText(text.replace(oldEnum, newEnum, limit = 1))
+            if (oldEnum in text) drawer.writeText(text.replace(oldEnum, newEnum))
         }
     }
 }
