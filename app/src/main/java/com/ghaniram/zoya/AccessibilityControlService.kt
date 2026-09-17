@@ -1,6 +1,7 @@
 package com.ghaniram.zoya
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityGestureEvent
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.ClipboardManager
@@ -22,6 +23,13 @@ class AccessibilityControlService : AccessibilityService() {
     }
 
     override fun onServiceConnected() { super.onServiceConnected(); instance = this }
+
+    @android.annotation.TargetApi(30)
+    override fun onGesture(gestureEvent: AccessibilityGestureEvent): Boolean {
+        AnuGestureRegistry.publish(gestureEvent.gestureId, gestureEvent.displayId)
+        return false
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         TouchGuardRuntime.onAccessibilityEvent(this, event)
         if (event == null) return
@@ -120,15 +128,9 @@ class AccessibilityControlService : AccessibilityService() {
             val target = TargetResolver.resolve(rootInActiveWindow, text)
             if (target != null && target.node.isEnabled && target.node.isVisibleToUser) {
                 var acted = false
-                if (value.length > 60 || value.contains('\n')) {
-                    acted = pasteTextToNode(target.node, value)
-                }
-                if (!acted) {
-                    acted = setTextOnNode(target.node, value)
-                }
-                if (!acted) {
-                    acted = pasteTextToNode(target.node, value)
-                }
+                if (value.length > 60 || value.contains('\n')) acted = pasteTextToNode(target.node, value)
+                if (!acted) acted = setTextOnNode(target.node, value)
+                if (!acted) acted = pasteTextToNode(target.node, value)
                 if (acted) {
                     waitForUiSettle(120L + attempt * 80L)
                     if (ActionVerifier.textApplied(this, text, value)) return true
@@ -140,11 +142,7 @@ class AccessibilityControlService : AccessibilityService() {
         return false
     }
 
-    /**
-     * Type text reliably without auto-submitting or losing focus.
-     * Uses clipboard paste first so normal typing/paste commands insert the
-     * requested text at the active cursor/selection instead of replacing the field.
-     */
+    /** Type text reliably without auto-submitting or losing focus. */
     fun typeText(value: String): Boolean {
         if (value.isEmpty()) return false
         repeat(3) { attempt ->
@@ -152,18 +150,9 @@ class AccessibilityControlService : AccessibilityService() {
             val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             val target = focused ?: findEditable(root ?: return@repeat)
             if (target != null) {
-                if (!target.isFocused) {
-                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
-                }
-
-                // Paste first: this preserves the existing field contents and inserts
-                // at the current cursor/selection. This is also lossless for long text.
+                if (!target.isFocused) runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
                 var acted = pasteTextToNode(target, value)
-                if (!acted) {
-                    // Fallback only when the target explicitly rejects paste.
-                    // ACTION_SET_TEXT is retained as a compatibility fallback.
-                    acted = setTextOnNode(target, value)
-                }
+                if (!acted) acted = setTextOnNode(target, value)
                 if (acted) {
                     waitForUiSettle(160L + attempt * 100L)
                     return true
@@ -217,12 +206,7 @@ class AccessibilityControlService : AccessibilityService() {
         return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, if (longClick) 650L else 1L)).build(), null, null)
     }
 
-    /**
-     * Scroll vertically only. The previous implementation first selected the
-     * first scrollable accessibility node, which could be a horizontal carousel
-     * and caused voice "scroll up/down" commands to move left/right. We now use
-     * a screen-center vertical gesture so the requested direction is preserved.
-     */
+    /** Scroll vertically only. */
     fun scroll(direction: String): Boolean {
         val normalized = direction.lowercase().replace(Regex("[^a-z]"), "")
         return when (normalized) {
@@ -249,13 +233,7 @@ class AccessibilityControlService : AccessibilityService() {
         val startX = if (left) width * 0.78f else width * 0.22f
         val endX = if (left) width * 0.22f else width * 0.78f
         val path = Path().apply { moveTo(startX, y); lineTo(endX, y) }
-        return dispatchGesture(
-            GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0L, 420L))
-                .build(),
-            null,
-            null
-        )
+        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 420L)).build(), null, null)
     }
 
     private fun performScreenScrollGesture(forward: Boolean): Boolean {
@@ -267,13 +245,7 @@ class AccessibilityControlService : AccessibilityService() {
         val startY = if (forward) height * 0.78f else height * 0.22f
         val endY = if (forward) height * 0.22f else height * 0.78f
         val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
-        return dispatchGesture(
-            GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0L, 420L))
-                .build(),
-            null,
-            null
-        )
+        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 420L)).build(), null, null)
     }
 
     private fun waitForUiSettle(delayMs: Long) { try { Thread.sleep(delayMs.coerceAtMost(450L)) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
