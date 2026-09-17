@@ -37,6 +37,51 @@ jobs:
             git commit -m '[Anu UI] Add drawer navigation wrapper'
             git push
           fi
+      - name: Repair Anu drawer Compose compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt')
+          text = path.read_text(encoding='utf-8')
+
+          old = '''Surface(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), RoundedCornerShape(16.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp, onClick = { drawerOpen = true })'''
+          new = '''Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp)'''
+          if old not in text:
+              raise SystemExit('Expected top-left Surface source was not found')
+          text = text.replace(old, new, 1)
+
+          old = '''Surface(Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), RoundedCornerShape(17.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp, onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS })'''
+          new = '''Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp)'''
+          if old not in text:
+              raise SystemExit('Expected document Surface source was not found')
+          text = text.replace(old, new, 1)
+
+          old = '''Surface(Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), RoundedCornerShape(28.dp), if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))'''
+          new = '''Surface(modifier = Modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick), shape = RoundedCornerShape(28.dp), color = if (selected) colors.chipBackground else colors.background, border = BorderStroke(1.dp, colors.cardBorder))'''
+          if old not in text:
+              raise SystemExit('Expected drawerEntry Surface source was not found')
+          text = text.replace(old, new, 1)
+
+          marker = 'private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.ghaniram.zoya.ui.theme.AnuCustomColors, onClick: () -> Unit) {'
+          if marker not in text:
+              raise SystemExit('Expected drawerEntry function was not found')
+          text = text.replace(marker, '@Composable\n' + marker, 1) if not text.split(marker, 1)[0].rstrip().endswith('@Composable') else text
+
+          path.write_text(text, encoding='utf-8')
+          PY
+
+          if git diff --quiet -- app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt; then
+            echo 'Drawer Compose source is already repaired.'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt
+            git commit -m '[Anu UI] Fix drawer Compose compilation'
+            git push
+          fi
       - name: Restore and validate permanent Anu signing keystore
         shell: bash
         env:
