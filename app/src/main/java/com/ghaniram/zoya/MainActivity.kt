@@ -168,8 +168,10 @@ fun AnuMainScreenContent(
                 AnimatedContent(
                     targetState = currentTab,
                     transitionSpec = {
-                        fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220)) togetherWith
-                                fadeOut(tween(180)) + scaleOut(targetScale = 0.98f, animationSpec = tween(180))
+                        fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(420, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(340, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.985f, animationSpec = tween(340, easing = FastOutSlowInEasing))
                     },
                     label = "TabNavAnimation"
                 ) { tab ->
@@ -543,7 +545,7 @@ fun AnuCenterAssistantOrb(
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "pressOrb"
     )
 
@@ -655,7 +657,7 @@ fun QuickActionCard(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "cardScale"
     )
 

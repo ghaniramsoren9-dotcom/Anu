@@ -109,6 +109,11 @@ object ZoyaSessionManager {
         val raw = prefs.getString("saved_tasks", null) ?: return emptyList()
         return runCatching { val array = JSONArray(raw); buildList { for (i in 0 until array.length()) { val o = array.optJSONObject(i) ?: continue; add(AnuTask(o.optString("id"), o.optString("title"), o.optString("time"), o.optBoolean("done", false))) } } }.getOrDefault(emptyList())
     }
+    fun onDocumentContextUpdated() {
+        ensureInitialized()
+        if (isConnected()) reconnect()
+    }
+
     fun onApiKeyUpdated(newKey: String) { if (newKey.isNotBlank()) _state.update { it.copy(error = null) } }
     fun onSettingsUpdated() { if (isConnected()) reconnect() }
     fun reconnectForCriticalSettings() { if (isConnected()) reconnect() }
@@ -129,6 +134,12 @@ object ZoyaSessionManager {
             if (youtubeChannel.isNotBlank()) { append("User's saved YouTube channel: $youtubeChannel\n"); append("If the user mentions this saved YouTube channel by its name, URL, handle, or channel ID, treat it as their configured channel. When they ask to open it, use YouTube/openApp or a web URL as appropriate; do not ignore the saved channel setting.\n") }
             if (memories.isNotBlank()) append("Saved user memories:\n$memories\n")
             if (recent.isNotBlank()) append("Previous conversation:\n$recent\n")
+            val documentContext = AnuDocumentContextStore.readContext(app)
+            if (documentContext.isNotBlank()) {
+                append("ACTIVE DOCUMENT CONTEXT. The user uploaded this document for later questions. Do NOT display, dump, quote, summarize, or analyze the document merely because it was uploaded. Keep it as private working context and use it only when answering the user's later question. If the question is unrelated, ignore the document. If the requested fact is not present, say so.\n")
+                append(documentContext)
+                append("\nEND ACTIVE DOCUMENT CONTEXT.\n")
+            }
             append("Use stored history when the user asks what was discussed before. Never invent a memory. If a fact is absent, say it is not in memory.\n")
             append("AUTOMATION VERIFICATION RULES: For any multi-step phone/UI task, treat the user request as a goal, not as a single action. After every UI action, inspect POST_ACTION_SCREEN/readScreen to confirm the expected state. If the expected state is not present, determine what actually happened from the current screen, correct the mistake with the appropriate visible control, and verify again. Do not blindly repeat a failed or wrong action. Continue one verified step at a time until the requested goal is complete. If a step changes the screen unexpectedly, recover from the actual current screen before continuing. Never report the overall task as complete unless the final target state is visibly verified.\n")
         }

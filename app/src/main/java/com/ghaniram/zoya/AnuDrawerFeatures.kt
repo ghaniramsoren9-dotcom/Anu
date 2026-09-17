@@ -10,12 +10,14 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -64,10 +66,19 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
 
-    Box(Modifier.fillMaxSize().background(colors.background)) {
+    Box(Modifier.fillMaxSize().background(colors.background).imePadding()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
-                AnimatedContent(targetState = currentTab, label = "AnuMainNavigation") { tab ->
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(420, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(340, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 0.985f, animationSpec = tween(340, easing = FastOutSlowInEasing))
+                    },
+                    label = "AnuMainNavigation"
+                ) { tab ->
                     when (tab) {
                         AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text); currentTab = AnuNavTab.CHAT }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
                         AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() })
@@ -76,8 +87,30 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                         AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
                     }
                 }
-                Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                if (currentTab == AnuNavTab.HOME && !drawerOpen) {
+                    Surface(onClick = { drawerOpen = true }, modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp).size(46.dp), shape = RoundedCornerShape(16.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 4.dp) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, "Open Anu menu", tint = colors.textPrimary) }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(24.dp)
+                            .fillMaxHeight()
+                            .pointerInput(Unit) {
+                                var totalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        if (dragAmount > 0f) {
+                                            totalDrag += dragAmount
+                                            change.consume()
+                                        }
+                                    },
+                                    onDragEnd = { if (totalDrag > 72f) drawerOpen = true },
+                                    onDragCancel = { totalDrag = 0f }
+                                )
+                            }
+                    )
                 }
                 if (currentTab == AnuNavTab.CHAT && !drawerOpen) {
                     Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp) {
@@ -88,16 +121,22 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
             if (!keyboardVisible) AnuBottomNavBar(currentTab) { currentTab = it }
         }
 
-        if (drawerOpen) AnuSideDrawer(currentTab, { drawerOpen = false }) { route ->
-            drawerOpen = false
-            when (route) {
-                AnuDrawerRoute.HOME -> currentTab = AnuNavTab.HOME
-                AnuDrawerRoute.CHAT -> currentTab = AnuNavTab.CHAT
-                AnuDrawerRoute.VISION -> currentTab = AnuNavTab.VISION
-                AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
-                AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
-                AnuDrawerRoute.CONTROL -> onOpenControlCenter()
-                else -> extraRoute = route
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(tween(360)) + slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(420, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(300)) + slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(340, easing = FastOutSlowInEasing))
+        ) {
+            AnuSideDrawer(currentTab, { drawerOpen = false }) { route ->
+                drawerOpen = false
+                when (route) {
+                    AnuDrawerRoute.HOME -> currentTab = AnuNavTab.HOME
+                    AnuDrawerRoute.CHAT -> currentTab = AnuNavTab.CHAT
+                    AnuDrawerRoute.VISION -> currentTab = AnuNavTab.VISION
+                    AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
+                    AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
+                    AnuDrawerRoute.CONTROL -> onOpenControlCenter()
+                    else -> extraRoute = route
+                }
             }
         }
 
@@ -186,6 +225,33 @@ private fun AnuInfoDialog(title: String, onClose: () -> Unit, content: @Composab
     }
 }
 
+internal object AnuDocumentContextStore {
+    private const val PREFS = "anu_document_context"
+    private const val NAME_KEY = "name"
+    private const val CONTENT_KEY = "content"
+    private const val MAX_CHARS = 240_000
+
+    fun save(context: Context, name: String, content: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(NAME_KEY, name.take(500))
+            .putString(CONTENT_KEY, content.take(MAX_CHARS))
+            .apply()
+    }
+
+    fun readContext(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val name = prefs.getString(NAME_KEY, "")?.trim().orEmpty()
+        val content = prefs.getString(CONTENT_KEY, "")?.trim().orEmpty()
+        if (content.isBlank()) return ""
+        return "Document name: ${name.ifBlank { "Uploaded document" }}\nDocument text:\n$content"
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+}
+
 @Composable
 private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -204,10 +270,10 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
             if (result.isFailure) { status = result.exceptionOrNull()?.message ?: "Could not read document."; busy = false; return@launch }
             val text = result.getOrThrow()
             val parts = text.chunked(14000).take(16)
-            status = "Sending to Anu…"
             val content = parts.mapIndexed { index, part -> "\n\n===== DOCUMENT PART ${index + 1} OF ${parts.size} =====\n$part" }.joinToString("")
-            viewModel.sendText("I uploaded '$name'. Analyze the entire document content below. Give one response with summary, key findings, important facts, numbers, conclusions, actionable points and uncertainties. Do not invent missing content.\n\nDOCUMENT CONTENT:$content")
-            status = "Analysis sent to Anu Chat."
+            AnuDocumentContextStore.save(context, name, content)
+            viewModel.onDocumentContextUpdated()
+            status = "Document saved privately. Ask Anu a question about it in Chat."
             busy = false
         }
     }

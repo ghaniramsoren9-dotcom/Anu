@@ -130,6 +130,8 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onDocumentContextUpdated() = ZoyaSessionManager.onDocumentContextUpdated()
+
     fun onApiKeyUpdated(newKey: String) = ZoyaSessionManager.onApiKeyUpdated(newKey)
     fun onSettingsUpdated() = ZoyaSessionManager.onSettingsUpdated()
     override fun onCleared() { super.onCleared() }
