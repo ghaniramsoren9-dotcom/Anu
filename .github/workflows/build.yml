@@ -37,11 +37,11 @@ jobs:
           set -euo pipefail
           python3 tools/apply_anu_requested_fixes.py
 
-      - name: Apply gesture, whiteboard and chat-upload fixes
+      - name: Apply targeted gesture, whiteboard and chat-upload fixes
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/apply_anu_gesture_ui_upload_fixes.py
+          python3 tools/apply_anu_gesture_ui_upload_fixes_v2.py
 
       - name: Fix Kotlin compile errors from requested-fix integration
         shell: bash
