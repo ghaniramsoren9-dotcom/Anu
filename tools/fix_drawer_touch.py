@@ -25,8 +25,8 @@ root_fixed = '''    Box(
                             if (dx > 0f) totalRight += dx
                             totalVertical = kotlin.math.abs(dy)
                             previousX = change.position.x
-                            if (totalRight >= 72f && totalRight >= totalVertical * 1.25f) {
-                                if (!drawerOpen) drawerOpen = true
+                            if (!drawerOpen && totalRight >= 72f && totalRight >= totalVertical * 1.25f) {
+                                drawerOpen = true
                             }
                             pressed = change.pressed
                         }
@@ -46,8 +46,20 @@ if start_marker in text:
     text = text[:start] + text[end:]
 
 text = text.replace('import androidx.compose.ui.input.pointer.*\n', '')
-if 'import androidx.compose.ui.input.pointer.PointerEventPass\n' not in text:
-    text = text.replace('import androidx.compose.ui.input.pointer.pointerInput\n', 'import androidx.compose.ui.input.pointer.PointerEventPass\nimport androidx.compose.ui.input.pointer.awaitFirstDown\nimport androidx.compose.ui.input.pointer.awaitPointerEvent\nimport androidx.compose.ui.input.pointer.pointerInput\n', 1)
+required = [
+    'import androidx.compose.ui.input.pointer.PointerEventPass\n',
+    'import androidx.compose.ui.input.pointer.awaitFirstDown\n',
+    'import androidx.compose.ui.input.pointer.awaitPointerEvent\n',
+    'import androidx.compose.ui.input.pointer.awaitPointerEventScope\n',
+    'import androidx.compose.ui.input.pointer.pointerInput\n',
+]
+for line in required:
+    if line not in text:
+        anchor = 'import androidx.compose.ui.layout.onSizeChanged\n'
+        if anchor in text:
+            text = text.replace(anchor, line + anchor, 1)
+        else:
+            raise SystemExit('Import insertion anchor not found')
 
 DRAWER.write_text(text, encoding="utf-8")
 print("Drawer touch-safe gesture fix applied")
