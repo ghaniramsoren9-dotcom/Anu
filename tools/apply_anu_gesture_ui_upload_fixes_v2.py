@@ -6,7 +6,6 @@ DRAWER = ROOT / "AnuDrawerFeatures.kt"
 
 drawer = DRAWER.read_text(encoding="utf-8")
 
-# Keep the existing compiled whiteboard implementation and make only targeted UI/gesture changes.
 if "import androidx.compose.ui.zIndex" not in drawer:
     drawer = drawer.replace("import androidx.compose.ui.window.DialogProperties\n", "import androidx.compose.ui.window.DialogProperties\nimport androidx.compose.ui.zIndex\n", 1)
 
@@ -21,33 +20,31 @@ drawer = drawer.replace(
     1,
 )
 
-# Make the existing whiteboard tool strip and color strip horizontally scrollable so nothing is clipped.
+# Prevent whiteboard controls from being clipped on narrow screens.
 if "horizontalScroll(rememberScrollState())" not in drawer:
     drawer = drawer.replace(
         "Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {",
         "Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {",
         1,
     )
-# Add a Gesture tool to the already-existing tool list.
+
 drawer = drawer.replace(
     "AnuBoardTool.RECTANGLE to \"Box\", AnuBoardTool.POINTER to \"Point\"",
     "AnuBoardTool.RECTANGLE to \"Box\", AnuBoardTool.POINTER to \"Point\", AnuBoardTool.GESTURE to \"Gestures\"",
     1,
 )
-# Add the enum value without replacing the whole whiteboard function.
-drawer = drawer.replace(
-    "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER }",
-    "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, GESTURE }",
-    1,
-)
 
-# Add the advanced recognizer before the existing drawing pointer input and keep the existing drawer/board behavior intact.
+# The whiteboard generator defines TEXT, so preserve it and append GESTURE.
+old_enum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }"
+new_enum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT, GESTURE }"
+if "AnuBoardTool.GESTURE" not in drawer:
+    drawer = drawer.replace(old_enum, new_enum, 1)
+
 old_canvas = "Canvas(Modifier.fillMaxSize().pointerInput(selectedTool, selectedColor, strokeWidth) {"
 new_canvas = "Canvas(Modifier.fillMaxSize().then(if (selectedTool == AnuBoardTool.GESTURE) AnuAdvancedGestureRecognizer.modifier(selectedTool) { event -> result = event.name.replace(\"_\", \" \").replaceFirstChar { it.uppercase() } } else Modifier).pointerInput(selectedTool, selectedColor, strokeWidth) {"
 if old_canvas in drawer and "AnuAdvancedGestureRecognizer.modifier(selectedTool)" not in drawer:
     drawer = drawer.replace(old_canvas, new_canvas, 1)
 
-# Do not draw a stroke while the dedicated Gesture tool is active.
 drawer = drawer.replace(
     "onDragStart = { activePoints = listOf(it) },",
     "onDragStart = { if (selectedTool != AnuBoardTool.GESTURE) activePoints = listOf(it) },",
@@ -63,8 +60,6 @@ drawer = drawer.replace(
     "onDragEnd = { if (selectedTool != AnuBoardTool.GESTURE && activePoints.size > 1) {",
     1,
 )
-
-# Use the same scroll treatment for the color/tool control row if present.
 drawer = drawer.replace(
     "Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {",
     "Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {",
@@ -72,7 +67,6 @@ drawer = drawer.replace(
 )
 DRAWER.write_text(drawer, encoding="utf-8")
 
-# Chat attachment processor: selected files are actually read/analyzed instead of only their names being sent.
 main = MAIN.read_text(encoding="utf-8")
 if "private fun anuSendAttachments" not in main:
     anchor = "// -------------------------------------------------------------\n// 2. CHAT WITH ANU SCREEN"
@@ -98,7 +92,7 @@ if "private fun anuSendAttachments" not in main:
                 })
                 else -> onSendMessage("[Attachment: ${payload.name}] ${payload.mimeType} was selected, but this file type is not directly readable yet.")
             }
-        }.onFailure { onSendMessage("[Attachment: ${attachment.name}] Could not open: ${it.message ?: "unknown error"}") }
+        }.onFailure { error -> onSendMessage("[Attachment: ${attachment.name}] Could not open: ${error.message ?: "unknown error"}") }
     }
 }
 
