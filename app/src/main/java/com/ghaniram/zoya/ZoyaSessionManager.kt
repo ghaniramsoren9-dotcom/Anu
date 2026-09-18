@@ -197,6 +197,7 @@ object ZoyaSessionManager {
                 if (!isCurrentSession()) return
                 val clean = text.removePrefix("You:").removePrefix("You :").trim()
                     .replace("\u0000", "")
+                    .let { java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) }
 
                 if (clean.isBlank()) return
                 val last = _state.value.chatMessages.lastOrNull()
