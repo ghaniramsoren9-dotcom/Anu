@@ -66,13 +66,6 @@ class ZoyaOverlayService : Service() {
         }
     }
 
-    private val faceAnimationRunnable = object : Runnable {
-        override fun run() {
-            blinkView?.animateFace()
-            handler.postDelayed(this, 2400L)
-        }
-    }
-
     private val animationFrameRunnable = object : Runnable {
         override fun run() {
             val image = companionImage
