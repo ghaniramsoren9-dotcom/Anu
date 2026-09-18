@@ -76,6 +76,20 @@ class AnuSettingsStore private constructor(context: Context) {
         get() = prefs.getBoolean("girlfriend_mode", true)
         set(value) { prefs.edit().putBoolean("girlfriend_mode", value).apply(); notifyChanged() }
 
+    /**
+     * One-time migration for installs that already stored the old default (false).
+     * This runs only once, so a user's later manual ON/OFF choice is respected.
+     */
+    fun migrateGirlfriendModeDefault() {
+        if (!prefs.getBoolean("girlfriend_mode_default_migrated_v2", false)) {
+            prefs.edit()
+                .putBoolean("girlfriend_mode", true)
+                .putBoolean("girlfriend_mode_default_migrated_v2", true)
+                .apply()
+            notifyChanged()
+        }
+    }
+
     var rememberOnHerOwn: Boolean
         get() = prefs.getBoolean("remember_on_her_own", true)
         set(value) { prefs.edit().putBoolean("remember_on_her_own", value).apply(); notifyChanged() }
