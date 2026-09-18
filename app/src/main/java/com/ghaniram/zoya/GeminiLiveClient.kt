@@ -137,7 +137,18 @@ class GeminiLiveClient(
                 // fields; those features are added only after setup succeeds.
                 val setupConfig = JSONObject().apply {
                     put("model", model)
-                    put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
+                    put("generationConfig", JSONObject().apply {
+                        put("responseModalities", JSONArray().put("AUDIO"))
+                        put("speechConfig", JSONObject().apply {
+                            put("voiceConfig", JSONObject().apply {
+                                put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName))
+                            })
+                        })
+                    })
+                    // Restore Anu's persona/Girlfriend Mode instructions in the Live session.
+                    put("systemInstruction", JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                    })
                 }
                 if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
