@@ -154,8 +154,8 @@ class GeminiLiveClient(
                 mainHandler.removeCallbacks(setupTimeout)
                 mainHandler.postDelayed(setupTimeout, 30_000L)
             }
-            override fun onMessage(ws: WebSocket, text: String) { handleServerMessage(text) }
-            override fun onMessage(ws: WebSocket, bytes: ByteString) { val text = bytes.utf8(); if (text.trimStart().startsWith("{")) handleServerMessage(text) }
+            override fun onMessage(ws: WebSocket, text: String) { handleServerMessage(text, systemInstruction) }
+            override fun onMessage(ws: WebSocket, bytes: ByteString) { val text = bytes.utf8(); if (text.trimStart().startsWith("{")) handleServerMessage(text, systemInstruction) }
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 mainHandler.removeCallbacks(setupTimeout)
                 val http = response?.let { " HTTP ${it.code}" } ?: ""
@@ -177,7 +177,7 @@ class GeminiLiveClient(
         })
     }
 
-    private fun handleServerMessage(text: String) {
+    private fun handleServerMessage(text: String, systemInstruction: String) {
         val json = try { JSONObject(text) } catch (_: Exception) { return }
         json.optJSONObject("sessionResumptionUpdate")?.let { update ->
             if (update.optBoolean("resumable", false)) update.optString("newHandle").takeIf { it.isNotBlank() }?.let { latestResumptionHandle = it }
