@@ -2,8 +2,11 @@ package com.ghaniram.zoya
 
 import android.os.Handler
 import android.os.Looper
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -36,6 +39,7 @@ class GeminiLiveClient(
     }
 
     private var webSocket: WebSocket? = null
+    private var authTokenCall: Call? = null
     private var setupComplete = false
     private var terminalErrorSent = false
     private val pendingMessages = ArrayDeque<String>()
@@ -63,7 +67,64 @@ class GeminiLiveClient(
         setupComplete = false
         terminalErrorSent = false
         pendingMessages.clear()
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
+        // Mint a short-lived Live token first. This is the current client-to-server
+        // authentication path intended for Live API apps and avoids direct AQ-key
+        // WebSocket authentication compatibility problems.
+        val tokenRequestBody = JSONObject().apply {
+            put("uses", 1)
+            put("expireTime", java.time.Instant.now().plusSeconds(30 * 60L).toString())
+            put("newSessionExpireTime", java.time.Instant.now().plusSeconds(120L).toString())
+        }.toString().toRequestBody("application/json".toMediaType())
+        val tokenRequest = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
+            .header("x-goog-api-key", apiKey)
+            .post(tokenRequestBody)
+            .build()
+        authTokenCall = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+            .newCall(tokenRequest)
+        authTokenCall?.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: Call, e: java.io.IOException) {
+                if (call.isCanceled()) return
+                mainHandler.post {
+                    authTokenCall = null
+                    fail("Gemini Live auth-token request failed: ${e.message ?: "network error"}")
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { res ->
+                    val body = runCatching { res.body?.string().orEmpty() }.getOrDefault("")
+                    if (!res.isSuccessful) {
+                        mainHandler.post {
+                            authTokenCall = null
+                            fail("Gemini Live auth-token request failed HTTP ${res.code}: ${body.take(300)}")
+                        }
+                        return
+                    }
+                    val token = runCatching { JSONObject(body).optString("name").trim() }.getOrDefault("")
+                    if (token.isBlank()) {
+                        mainHandler.post {
+                            authTokenCall = null
+                            fail("Gemini Live auth-token request returned no usable token.")
+                        }
+                        return
+                    }
+                    mainHandler.post {
+                        authTokenCall = null
+                        openWebSocketWithToken(token, systemInstruction, tools)
+                    }
+                }
+            }
+        })
+    }
+
+    private fun openWebSocketWithToken(token: String, systemInstruction: String, tools: JSONArray) {
+        if (terminalErrorSent) return
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=$token"
         webSocket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 val setupConfig = JSONObject().apply {
@@ -168,6 +229,8 @@ class GeminiLiveClient(
         pendingMessages.clear()
         mainHandler.removeCallbacks(setupTimeout)
         callbacks.onError(message)
+        authTokenCall?.cancel()
+        authTokenCall = null
         webSocket?.cancel()
         webSocket = null
         callbacks.onDisconnected()
@@ -269,6 +332,8 @@ class GeminiLiveClient(
         terminalErrorSent = false
         stopScreenVision()
         pendingMessages.clear()
+        authTokenCall?.cancel()
+        authTokenCall = null
         webSocket?.close(1000, "Client closed")
         webSocket = null
     }
@@ -278,6 +343,8 @@ class GeminiLiveClient(
         setupComplete = false
         stopScreenVision()
         pendingMessages.clear()
+        authTokenCall?.cancel()
+        authTokenCall = null
         webSocket?.cancel()
         webSocket = null
     }
