@@ -181,7 +181,7 @@ object ZoyaSessionManager {
             }
             override fun onDisconnected() {
                 if (connectionGeneration != generation) return
-                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
+                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
             override fun onError(message: String) {
                 if (connectionGeneration != generation) return
@@ -228,7 +228,7 @@ object ZoyaSessionManager {
         client?.connect(buildSystemInstruction(), buildToolDeclarations())
     }
 
-    private fun scheduleReconnect(generation: Long) { if (!prefs.getBoolean("active", false) || connectionGeneration != generation) return; if (reconnectJob?.isActive == true) return; reconnectJob = scope.launch { delay(1500L); if (prefs.getBoolean("active", false) && connectionGeneration == generation) connectInternal() } }
+    private fun scheduleReconnect(generation: Long) { if (!prefs.getBoolean("active", false) || connectionGeneration != generation) return; if (reconnectJob?.isActive == true) return; reconnectJob = scope.launch { delay(3000L); if (prefs.getBoolean("active", false) && connectionGeneration == generation) connectInternal() } }
 
     private fun takeSelfieAutonomous(): String {
         val opened = phoneControls.openCamera(); if (!opened.startsWith("opened")) return opened; Thread.sleep(1200L)
