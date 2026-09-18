@@ -63,8 +63,8 @@ class GeminiLiveClient(
         setupComplete = false
         terminalErrorSent = false
         pendingMessages.clear()
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-        webSocket = client.newWebSocket(Request.Builder().url(url).header("x-goog-api-key", apiKey).build(), object : WebSocketListener() {
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
+        webSocket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 val setupConfig = JSONObject().apply {
                     put("model", model)
@@ -86,7 +86,7 @@ class GeminiLiveClient(
                     return
                 }
                 mainHandler.removeCallbacks(setupTimeout)
-                mainHandler.postDelayed(setupTimeout, 15_000L)
+                mainHandler.postDelayed(setupTimeout, 30_000L)
             }
             override fun onMessage(ws: WebSocket, text: String) { handleServerMessage(text) }
             override fun onMessage(ws: WebSocket, bytes: ByteString) { val text = bytes.utf8(); if (text.trimStart().startsWith("{")) handleServerMessage(text) }
