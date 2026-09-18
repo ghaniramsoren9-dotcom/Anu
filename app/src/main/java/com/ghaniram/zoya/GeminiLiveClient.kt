@@ -355,7 +355,6 @@ class GeminiLiveClient(
     }
 
     private fun disconnectSilently() {
-        mainHandler.removeCallbacks(setupTimeout)
         setupComplete = false
         stopScreenVision()
         pendingMessages.clear()
