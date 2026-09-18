@@ -73,50 +73,72 @@ class ZoyaOverlayService : Service() {
         }
     }
 
-    private val idleRunnable = object : Runnable {
+    private val animationFrameRunnable = object : Runnable {
         override fun run() {
-            val image = companionImage ?: return
+            val image = companionImage
+            val face = blinkView
+            if (image != null && face != null) {
+                val time = SystemClock.uptimeMillis()
+                val t = time / 1000f
+                val poseIndex = ((time / 7000L) % 6L).toInt()
+                val breathing = kotlin.math.sin(t * 2.0 * Math.PI / 3.2).toFloat()
+                val sway = kotlin.math.sin(t * 2.0 * Math.PI / 4.8).toFloat()
+                val bob = kotlin.math.sin(t * 2.0 * Math.PI / 3.6).toFloat()
 
-            // Continuous, very small 2D idle motion. The image itself moves so
-            // dragging the overlay is never disturbed by the animation.
-            image.animate().cancel()
-            when ((SystemClock.uptimeMillis() / 2400L).toInt() % 4) {
-                0 -> image.animate()
-                    .scaleX(1.025f).scaleY(1.025f)
-                    .setDuration(1100L)
-                    .withEndAction {
-                        image.animate().scaleX(1f).scaleY(1f).setDuration(1100L).start()
-                    }.start()
-
-                1 -> image.animate()
-                    .translationY(-6f)
-                    .setDuration(850L)
-                    .withEndAction {
-                        image.animate().translationY(0f).setDuration(850L).start()
-                    }.start()
-
-                2 -> image.animate()
-                    .rotation(1.0f)
-                    .setDuration(650L)
-                    .withEndAction {
-                        image.animate().rotation(-1.0f).setDuration(900L)
-                            .withEndAction {
-                                image.animate().rotation(0f).setDuration(650L).start()
-                            }.start()
-                    }.start()
-
-                else -> image.animate()
-                    .translationX(4.5f)
-                    .setDuration(650L)
-                    .withEndAction {
-                        image.animate().translationX(-4.5f).setDuration(900L)
-                            .withEndAction {
-                                image.animate().translationX(0f).setDuration(650L).start()
-                            }.start()
-                    }.start()
+                // Six lightweight 2D full-body poses. The artwork itself stays
+                // untouched; only the whole transparent character is transformed.
+                when (poseIndex) {
+                    0 -> { // relaxed idle
+                        image.scaleX = 1f + breathing * 0.012f
+                        image.scaleY = 1f + breathing * 0.016f
+                        image.translationX = sway * 2.5f
+                        image.translationY = bob * 3.5f
+                        image.rotation = sway * 0.55f
+                    }
+                    1 -> { // happy bounce
+                        val bounce = kotlin.math.sin(t * 2.0 * Math.PI / 1.15).toFloat()
+                        image.scaleX = 1f + breathing * 0.010f
+                        image.scaleY = 1f + breathing * 0.014f + max(0f, bounce) * 0.018f
+                        image.translationX = sway * 3.0f
+                        image.translationY = -abs(bounce) * 7f + bob * 1.5f
+                        image.rotation = sway * 0.8f
+                    }
+                    2 -> { // shy sway
+                        val shy = kotlin.math.sin(t * 2.0 * Math.PI / 2.4).toFloat()
+                        image.scaleX = 1f + breathing * 0.010f
+                        image.scaleY = 1f + breathing * 0.014f
+                        image.translationX = shy * 5.5f
+                        image.translationY = bob * 2f
+                        image.rotation = shy * 1.25f
+                    }
+                    3 -> { // thinking lean
+                        val lean = kotlin.math.sin(t * 2.0 * Math.PI / 3.0).toFloat()
+                        image.scaleX = 1f + breathing * 0.010f
+                        image.scaleY = 1f + breathing * 0.014f
+                        image.translationX = 3f + lean * 2.5f
+                        image.translationY = -2f + bob * 2f
+                        image.rotation = -2.0f + lean * 1.0f
+                    }
+                    4 -> { // surprised pose
+                        val pulse = max(0f, kotlin.math.sin(t * 2.0 * Math.PI / 1.5).toFloat())
+                        image.scaleX = 1f + pulse * 0.028f
+                        image.scaleY = 1f + pulse * 0.040f
+                        image.translationX = sway * 1.5f
+                        image.translationY = -pulse * 5f
+                        image.rotation = sway * 0.35f
+                    }
+                    else -> { // playful wave-like pose
+                        val wave = kotlin.math.sin(t * 2.0 * Math.PI / 1.8).toFloat()
+                        image.scaleX = 1f + breathing * 0.010f
+                        image.scaleY = 1f + breathing * 0.014f
+                        image.translationX = wave * 4.0f
+                        image.translationY = bob * 2.5f
+                        image.rotation = wave * 1.35f
+                    }
+                }
+                face.setAnimationClock(time)
             }
-
-            handler.postDelayed(this, 2400L)
+            handler.postDelayed(this, 33L)
         }
     }
 
@@ -214,11 +236,10 @@ class ZoyaOverlayService : Service() {
             blinkView = faceOverlay
             params = layoutParams
 
-            handler.removeCallbacks(idleRunnable)
+            handler.removeCallbacks(animationFrameRunnable)
             handler.removeCallbacks(blinkRunnable)
-            handler.postDelayed(idleRunnable, 900L)
+            handler.post(animationFrameRunnable)
             handler.postDelayed(blinkRunnable, 2600L)
-            handler.postDelayed(faceAnimationRunnable, 1200L)
         } catch (_: Exception) {
             stopSelf()
         }
@@ -417,6 +438,7 @@ class ZoyaOverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(animationFrameRunnable)
         companionImage?.animate()?.cancel()
         companionView?.animate()?.cancel()
         companionView?.let {
@@ -445,45 +467,35 @@ class ZoyaOverlayService : Service() {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        private var blinking = false
-        private var expression = 0
-        private var talking = false
-        private var cueVisible = false
 
-        // Actual iris centers measured from the supplied 1024x1536 artwork.
+        private var blinking = false
+        private var animationClock = SystemClock.uptimeMillis()
+        private var blinkVersion = 0L
+
+        // Actual facial landmarks measured from the supplied 1024x1536 artwork.
         private val leftEye = floatArrayOf(470f, 175f)
         private val rightEye = floatArrayOf(547f, 200f)
         private val mouth = floatArrayOf(513f, 232f)
 
-        fun blink() {
-            if (blinking || width <= 0 || height <= 0) return
-
-            blinking = true
-            visibility = VISIBLE
-            alpha = 1f
+        fun setAnimationClock(time: Long) {
+            animationClock = time
+            if (visibility != VISIBLE) visibility = VISIBLE
             invalidate()
-
-            // Natural blink: closed for a short moment, then immediately restore
-            // the original artwork. No black stroke/line is drawn at any point.
-            postDelayed({
-                blinking = false
-                visibility = INVISIBLE
-                invalidate()
-            }, 145L)
         }
 
-        fun animateFace() {
-            expression = (SystemClock.uptimeMillis() / 5200L).toInt() % 4
-            talking = (SystemClock.uptimeMillis() / 320L).toInt() % 4 != 0
-            cueVisible = true
-            visibility = VISIBLE
+        fun blink() {
+            if (blinking || width <= 0 || height <= 0) return
+            blinking = true
+            val version = ++blinkVersion
             invalidate()
 
+            // The open-eye pixels are covered with sampled skin tone. No dark
+            // eyelid/lash line is drawn, so there is no black flash.
             postDelayed({
-                cueVisible = false
-                visibility = INVISIBLE
+                if (version != blinkVersion) return@postDelayed
+                blinking = false
                 invalidate()
-            }, 900L)
+            }, 125L)
         }
 
         private fun mapX(sourceX: Float, scale: Float, offsetX: Float): Float =
@@ -494,7 +506,7 @@ class ZoyaOverlayService : Service() {
 
         private fun sampleSkinColor(cx: Int, cy: Int): Int {
             val bitmap = sourceBitmap ?: return 0xFFF7C7B8.toInt()
-            val radius = 5
+            val radius = 7
             var r = 0L
             var g = 0L
             var b = 0L
@@ -504,14 +516,10 @@ class ZoyaOverlayService : Service() {
                 for (x in (cx - radius)..(cx + radius)) {
                     if (x !in 0 until bitmap.width || y !in 0 until bitmap.height) continue
                     val color = bitmap.getPixel(x, y)
-                    val a = android.graphics.Color.alpha(color)
-                    if (a < 220) continue
-
+                    if (android.graphics.Color.alpha(color) < 220) continue
                     val rr = android.graphics.Color.red(color)
                     val gg = android.graphics.Color.green(color)
                     val bb = android.graphics.Color.blue(color)
-
-                    // Prefer warm skin pixels and avoid hair/eye pixels.
                     if (rr > 150 && gg > 110 && bb > 90 && rr > bb) {
                         r += rr
                         g += gg
@@ -545,98 +553,106 @@ class ZoyaOverlayService : Service() {
             val leftY = mapY(leftEye[1], scale, offsetY)
             val rightX = mapX(rightEye[0], scale, offsetX)
             val rightY = mapY(rightEye[1], scale, offsetY)
+            val mouthX = mapX(mouth[0], scale, offsetX)
+            val mouthY = mapY(mouth[1], scale, offsetY)
+
+            val now = animationClock
+            val t = now / 1000f
+            val poseIndex = ((now / 7000L) % 6L).toInt()
 
             if (blinking) {
-                // Cover the ORIGINAL eye pixels with colors sampled from the
-                // actual face. This is a real bitmap-level visual blink:
-                // the open eyes are hidden, not crossed out with a dark line.
                 fun closeEye(cx: Float, cy: Float, skinColor: Int, angle: Float) {
                     paint.style = Paint.Style.FILL
                     paint.color = skinColor
-
                     canvas.save()
                     canvas.rotate(angle, cx, cy)
                     canvas.drawOval(
                         cx - 37f * scale,
-                        cy - 15f * scale,
+                        cy - 14f * scale,
                         cx + 37f * scale,
-                        cy + 15f * scale,
+                        cy + 14f * scale,
                         paint
                     )
                     canvas.restore()
                 }
-
-                closeEye(
-                    leftX,
-                    leftY,
-                    sampleSkinColor(leftEye[0].toInt(), (leftEye[1] + 25f).toInt()),
-                    -7f
-                )
-                closeEye(
-                    rightX,
-                    rightY,
-                    sampleSkinColor(rightEye[0].toInt(), (rightEye[1] + 22f).toInt()),
-                    7f
-                )
+                closeEye(leftX, leftY, sampleSkinColor(470, 202), -7f)
+                closeEye(rightX, rightY, sampleSkinColor(547, 222), 7f)
                 return
             }
 
-            if (!cueVisible) return
-
-            // Eye-direction movement: only tiny pupil dots are added; there is
-            // no eyelid/lash line and no black flash.
-            val gaze = when ((SystemClock.uptimeMillis() / 1800L).toInt() % 5) {
-                1 -> -2.0f * scale
-                2 -> 2.0f * scale
-                3 -> 1.0f * scale
-                else -> 0f
-            }
-
+            // Natural gaze: smooth left/right/up/down motion with a short hold.
+            val gazeX = kotlin.math.sin(t * 2.0 * Math.PI / 4.2).toFloat() * 2.4f * scale
+            val gazeY = kotlin.math.sin(t * 2.0 * Math.PI / 5.7).toFloat() * 1.3f * scale
             paint.color = 0xCC4A2630.toInt()
-            canvas.drawCircle(leftX + gaze, leftY, max(1.0f, 2.5f * scale), paint)
-            canvas.drawCircle(rightX + gaze, rightY, max(1.0f, 2.5f * scale), paint)
-
-            // Subtle expression/talking animation at the actual mouth position.
-            val mouthX = mapX(mouth[0], scale, offsetX)
-            val mouthY = mapY(mouth[1], scale, offsetY)
-
-            paint.color = 0x889B3D61.toInt()
             paint.style = Paint.Style.FILL
+            canvas.drawCircle(leftX + gazeX, leftY + gazeY, max(1.0f, 2.1f * scale), paint)
+            canvas.drawCircle(rightX + gazeX, rightY + gazeY, max(1.0f, 2.1f * scale), paint)
 
-            when (expression) {
-                1 -> canvas.drawOval(
-                    mouthX - 11f * scale,
-                    mouthY - 2f * scale,
-                    mouthX + 11f * scale,
-                    mouthY + 4f * scale,
-                    paint
-                )
-                2 -> canvas.drawOval(
-                    mouthX - 9f * scale,
-                    mouthY - 1f * scale,
-                    mouthX + 9f * scale,
-                    mouthY + 3f * scale,
-                    paint
-                )
-                3 -> canvas.drawOval(
-                    mouthX - 6f * scale,
-                    mouthY - 5f * scale,
-                    mouthX + 6f * scale,
-                    mouthY + 7f * scale,
-                    paint
-                )
+            // Expression + talking animation. The original artwork remains the
+            // base layer; these are small, localized facial changes only.
+            val talkPulse = kotlin.math.sin(t * 2.0 * Math.PI / 0.34).toFloat()
+            val speaking = kotlin.math.sin(t * 2.0 * Math.PI / 0.9) > -0.2
+            val mouthW: Float
+            val mouthH: Float
+
+            when (poseIndex) {
+                0 -> { // neutral
+                    mouthW = 6f
+                    mouthH = 2.5f
+                }
+                1 -> { // happy
+                    mouthW = 10f
+                    mouthH = 4.5f
+                }
+                2 -> { // shy
+                    mouthW = 7f
+                    mouthH = 3.2f
+                }
+                3 -> { // thinking
+                    mouthW = 5f
+                    mouthH = 2.4f
+                }
+                4 -> { // surprised
+                    mouthW = 5.5f
+                    mouthH = 8f
+                }
+                else -> { // playful
+                    mouthW = 8f
+                    mouthH = 5f
+                }
             }
 
-            if (talking) {
-                paint.color = 0x669B3D61.toInt()
+            val dynamicH = if (speaking) mouthH + max(0f, talkPulse) * 2.5f else mouthH
+            paint.color = if (poseIndex == 1) 0xA86F294D.toInt() else 0x8A8E3558.toInt()
+            canvas.drawOval(
+                mouthX - mouthW * scale,
+                mouthY - dynamicH * 0.45f * scale,
+                mouthX + mouthW * scale,
+                mouthY + dynamicH * 0.55f * scale,
+                paint
+            )
+
+            // Soft cheek tint for happy/shy states; deliberately translucent.
+            if (poseIndex == 1 || poseIndex == 2) {
+                paint.color = 0x284F1830
                 canvas.drawOval(
-                    mouthX - 7f * scale,
-                    mouthY - 1f * scale,
-                    mouthX + 7f * scale,
-                    mouthY + 7f * scale,
+                    mouthX - 62f * scale,
+                    mouthY + 3f * scale,
+                    mouthX - 42f * scale,
+                    mouthY + 12f * scale,
+                    paint
+                )
+                canvas.drawOval(
+                    mouthX + 42f * scale,
+                    mouthY + 3f * scale,
+                    mouthX + 62f * scale,
+                    mouthY + 12f * scale,
                     paint
                 )
             }
+
+            // Keep the face animation alive at display cadence.
+            postInvalidateDelayed(33L)
         }
     }
 
