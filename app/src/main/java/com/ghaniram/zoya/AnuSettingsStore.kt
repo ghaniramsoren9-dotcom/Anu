@@ -73,7 +73,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("persona", value).apply(); notifyChanged() }
 
     var girlfriendMode: Boolean
-        get() = prefs.getBoolean("girlfriend_mode", false)
+        get() = prefs.getBoolean("girlfriend_mode", true)
         set(value) { prefs.edit().putBoolean("girlfriend_mode", value).apply(); notifyChanged() }
 
     var rememberOnHerOwn: Boolean
