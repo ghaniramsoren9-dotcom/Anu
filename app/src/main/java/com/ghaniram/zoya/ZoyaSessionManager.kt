@@ -161,7 +161,7 @@ object ZoyaSessionManager {
         val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val apiKey = settings?.customGeminiKey?.trim().orEmpty()
         if (apiKey.isBlank()) { _state.update { it.copy(error = "Gemini API key is not configured", connectionState = ConnectionState.DISCONNECTED, isAnuResponding = false) }; return }
         client?.disconnect(); audioEngine?.release(); modelSpeaking = false
-        _state.update { it.copy(connectionState = ConnectionState.CONNECTING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+        _state.update { it.copy(connectionState = ConnectionState.CONNECTING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
         audioEngine = AudioEngine(
             { chunk -> if (!modelSpeaking && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk) },
             { level -> if (connectionGeneration == generation) _state.update { it.copy(inputLevel = level) } },
