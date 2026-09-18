@@ -82,34 +82,34 @@ class ZoyaOverlayService : Service() {
             image.animate().cancel()
             when ((SystemClock.uptimeMillis() / 2400L).toInt() % 4) {
                 0 -> image.animate()
-                    .scaleX(1.012f).scaleY(1.012f)
+                    .scaleX(1.025f).scaleY(1.025f)
                     .setDuration(1100L)
                     .withEndAction {
                         image.animate().scaleX(1f).scaleY(1f).setDuration(1100L).start()
                     }.start()
 
                 1 -> image.animate()
-                    .translationY(-3.5f)
+                    .translationY(-6f)
                     .setDuration(850L)
                     .withEndAction {
                         image.animate().translationY(0f).setDuration(850L).start()
                     }.start()
 
                 2 -> image.animate()
-                    .rotation(0.7f)
+                    .rotation(1.0f)
                     .setDuration(650L)
                     .withEndAction {
-                        image.animate().rotation(-0.7f).setDuration(900L)
+                        image.animate().rotation(-1.0f).setDuration(900L)
                             .withEndAction {
                                 image.animate().rotation(0f).setDuration(650L).start()
                             }.start()
                     }.start()
 
                 else -> image.animate()
-                    .translationX(2.5f)
+                    .translationX(4.5f)
                     .setDuration(650L)
                     .withEndAction {
-                        image.animate().translationX(-2.5f).setDuration(900L)
+                        image.animate().translationX(-4.5f).setDuration(900L)
                             .withEndAction {
                                 image.animate().translationX(0f).setDuration(650L).start()
                             }.start()
@@ -456,12 +456,19 @@ class ZoyaOverlayService : Service() {
             visibility = VISIBLE
             alpha = 1f
             invalidate()
+
+            // Close -> hold -> open. The eyelids are drawn using a skin-toned
+            // filled mask over the real artwork, so the original eyes are
+            // actually hidden during the blink instead of a black line flashing.
             postDelayed({
-                blinking = false
-                cueVisible = false
-                visibility = INVISIBLE
                 invalidate()
-            }, 155L)
+                postDelayed({
+                    blinking = false
+                    cueVisible = false
+                    visibility = INVISIBLE
+                    invalidate()
+                }, 85L)
+            }, 75L)
         }
 
         fun animateFace() {
@@ -491,76 +498,131 @@ class ZoyaOverlayService : Service() {
 
             val w = width.toFloat()
             val h = height.toFloat()
-            // Coordinates are based on the supplied 1024x1536 full-body
-            // artwork: the eyes sit around 15.5% down from the top.
-            val eyeY = h * 0.157f
-            val eyeHalfWidth = w * 0.034f
-            val leftEyeX = w * 0.455f + w * eyeOffset
-            val rightEyeX = w * 0.555f + w * eyeOffset
+
+            // The ImageView uses FIT_CENTER for the 1024x1536 artwork inside
+            // this square overlay. Map real artwork coordinates into the
+            // displayed image so the eyelids/pupil cues land on the actual eyes.
+            val sourceW = 1024f
+            val sourceH = 1536f
+            val scale = minOf(w / sourceW, h / sourceH)
+            val offsetX = (w - sourceW * scale) * 0.5f
+            val offsetY = (h - sourceH * scale) * 0.5f
+
+            fun sx(x: Float): Float = offsetX + x * scale
+            fun sy(y: Float): Float = offsetY + y * scale
+
+            val leftEyeX = sx(476f)
+            val leftEyeY = sy(190f)
+            val rightEyeX = sx(550f)
+            val rightEyeY = sy(207f)
 
             if (blinking) {
-                path.reset()
-                path.moveTo(leftEyeX - eyeHalfWidth, eyeY)
-                path.quadTo(leftEyeX, eyeY + h * 0.012f, leftEyeX + eyeHalfWidth, eyeY)
-                canvas.drawPath(path, paint)
+                // Skin-toned closed-eye masks cover the original open eyes.
+                // A dark curved lash line remains visible on top, producing
+                // an actual closed-eye frame rather than a black flash.
+                val skinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = 0xFFF9C8BA.toInt()
+                }
+                val lashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = max(1.8f, w * 0.009f)
+                    color = 0xFF4A2630.toInt()
+                }
 
-                path.reset()
-                path.moveTo(rightEyeX - eyeHalfWidth, eyeY)
-                path.quadTo(rightEyeX, eyeY + h * 0.012f, rightEyeX + eyeHalfWidth, eyeY)
-                canvas.drawPath(path, paint)
+                fun closedEye(cx: Float, cy: Float) {
+                    canvas.drawOval(
+                        cx - w * 0.040f,
+                        cy - h * 0.017f,
+                        cx + w * 0.040f,
+                        cy + h * 0.019f,
+                        skinPaint
+                    )
+                    path.reset()
+                    path.moveTo(cx - w * 0.034f, cy + h * 0.003f)
+                    path.quadTo(
+                        cx,
+                        cy + h * 0.015f,
+                        cx + w * 0.034f,
+                        cy + h * 0.003f
+                    )
+                    canvas.drawPath(path, lashPaint)
+                }
+
+                closedEye(leftEyeX, leftEyeY)
+                closedEye(rightEyeX, rightEyeY)
                 return
             }
 
             if (!cueVisible) return
 
-            // Small eye-direction cue; it appears only during the eye-motion window.
+            // Tiny gaze cue over the existing irises. The movement is mapped
+            // to the real artwork coordinates instead of the overlay bounds.
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(leftEyeX + w * 0.008f, eyeY, w * 0.005f, paint)
-            canvas.drawCircle(rightEyeX + w * 0.008f, eyeY, w * 0.005f, paint)
+            val gazeX = when ((SystemClock.uptimeMillis() / 2200L).toInt() % 5) {
+                1 -> -w * 0.006f
+                2 -> w * 0.006f
+                3 -> w * 0.003f
+                else -> 0f
+            }
+            canvas.drawCircle(
+                leftEyeX + gazeX,
+                leftEyeY,
+                max(1.0f, w * 0.0045f),
+                paint
+            )
+            canvas.drawCircle(
+                rightEyeX + gazeX,
+                rightEyeY,
+                max(1.0f, w * 0.0045f),
+                paint
+            )
 
-            // Four subtle expression cues: neutral, happy, shy, surprised.
+            // Four subtle mouth expressions, positioned on the real artwork.
             paint.style = Paint.Style.STROKE
-            val mouthX = w * 0.5f
-            val mouthY = h * 0.225f
+            val mouthX = sx(513f)
+            val mouthY = sy(238f)
             path.reset()
             when (expression) {
                 1 -> {
-                    path.moveTo(mouthX - w * 0.025f, mouthY)
-                    path.quadTo(mouthX, mouthY + h * 0.012f, mouthX + w * 0.025f, mouthY)
+                    path.moveTo(mouthX - w * 0.026f, mouthY)
+                    path.quadTo(mouthX, mouthY + h * 0.012f, mouthX + w * 0.026f, mouthY)
                 }
                 2 -> {
-                    path.moveTo(mouthX - w * 0.020f, mouthY)
-                    path.quadTo(mouthX, mouthY + h * 0.006f, mouthX + w * 0.020f, mouthY)
+                    path.moveTo(mouthX - w * 0.021f, mouthY)
+                    path.quadTo(mouthX, mouthY + h * 0.007f, mouthX + w * 0.021f, mouthY)
                 }
                 3 -> {
                     path.addOval(
-                        mouthX - w * 0.012f, mouthY - h * 0.010f,
-                        mouthX + w * 0.012f, mouthY + h * 0.018f,
+                        mouthX - w * 0.013f,
+                        mouthY - h * 0.010f,
+                        mouthX + w * 0.013f,
+                        mouthY + h * 0.018f,
                         Path.Direction.CW
                     )
                 }
                 else -> {
-                    path.moveTo(mouthX - w * 0.018f, mouthY)
-                    path.lineTo(mouthX + w * 0.018f, mouthY)
+                    path.moveTo(mouthX - w * 0.019f, mouthY)
+                    path.lineTo(mouthX + w * 0.019f, mouthY)
                 }
             }
             canvas.drawPath(path, paint)
 
-            // Tiny talking pulse; it is deliberately subtle so it does not look
-            // like a separate UI element.
+            // Small talking pulse; real audio-linked lip-sync can be connected
+            // later to the assistant's speaking state without changing the 2D asset.
             if (talking) {
-                paint.strokeWidth = 2.4f
+                paint.strokeWidth = max(1.6f, w * 0.007f)
                 canvas.drawLine(
-                    mouthX - w * 0.012f,
+                    mouthX - w * 0.013f,
                     mouthY + h * 0.020f,
-                    mouthX + w * 0.012f,
+                    mouthX + w * 0.013f,
                     mouthY + h * 0.020f,
                     paint
                 )
             }
             paint.strokeWidth = 3.0f
-        }
-    }
+        }    }
 
     companion object {
         fun start(context: android.content.Context) {
