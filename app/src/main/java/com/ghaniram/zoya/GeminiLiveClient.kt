@@ -124,8 +124,15 @@ class GeminiLiveClient(
 
     private fun openWebSocketWithToken(token: String, systemInstruction: String, tools: JSONArray) {
         if (terminalErrorSent) return
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=$token"
-        webSocket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
+        // Ephemeral Live tokens are supported either as access_token query parameters or
+        // as an Authorization header. Use the header form to avoid URL/query parsing issues
+        // with token resource names on Android WebSocket clients.
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Token $token")
+            .build()
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 val setupConfig = JSONObject().apply {
                     put("model", model)
