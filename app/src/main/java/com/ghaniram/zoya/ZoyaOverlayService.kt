@@ -32,7 +32,7 @@ class ZoyaOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
-    private var blinkView: BlinkOverlayView? = null
+    private var blinkView: FaceAnimationView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
@@ -435,10 +435,14 @@ class ZoyaOverlayService : Service() {
             val mouthY = h * 0.245f
             path.reset()
             when (expression) {
-                1 -> path.moveTo(mouthX - w * 0.025f, mouthY)
-                    .also { path.quadTo(mouthX, mouthY + h * 0.012f, mouthX + w * 0.025f, mouthY) }
-                2 -> path.moveTo(mouthX - w * 0.020f, mouthY)
-                    .also { path.quadTo(mouthX, mouthY + h * 0.006f, mouthX + w * 0.020f, mouthY) }
+                1 -> {
+                    path.moveTo(mouthX - w * 0.025f, mouthY)
+                    path.quadTo(mouthX, mouthY + h * 0.012f, mouthX + w * 0.025f, mouthY)
+                }
+                2 -> {
+                    path.moveTo(mouthX - w * 0.020f, mouthY)
+                    path.quadTo(mouthX, mouthY + h * 0.006f, mouthX + w * 0.020f, mouthY)
+                }
                 3 -> {
                     path.addOval(
                         mouthX - w * 0.012f, mouthY - h * 0.010f,
