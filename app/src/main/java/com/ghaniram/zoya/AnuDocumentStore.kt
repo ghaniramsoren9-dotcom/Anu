@@ -133,7 +133,7 @@ object AnuDocumentStore {
     }.getOrDefault("document")
 
     private fun sanitize(name: String): String {
-        val cleaned = name.replace(Regex("[\\\\/:*?"<>|]"), "_").trim()
+        val cleaned = name.replace(Regex("""[\\/:*?"<>|]"""), "_").trim()
         return cleaned.ifBlank { "document_${System.currentTimeMillis()}" }.take(240)
     }
 }
