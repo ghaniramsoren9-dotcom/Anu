@@ -46,17 +46,8 @@ class GeminiLiveClient(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenVisionExecutor: ScheduledExecutorService? = null
     @Volatile private var lastScreenFrameHash: String? = null
-    private val setupTimeout = Runnable {
-        if (!setupComplete && webSocket != null) fail("Gemini Live setup timed out. Check API key, Live API access, model availability, and internet connection.")
-    }
     private var latestResumptionHandle: String? = null
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
-
+    // Let the Live API own session lifetime; do not terminate an idle socket with\n    // client-side ping/pong or connection/write/read timeouts.\n    private val client = OkHttpClient.Builder()\n        .connectTimeout(0, TimeUnit.MILLISECONDS)\n        .readTimeout(0, TimeUnit.MILLISECONDS)\n        .writeTimeout(0, TimeUnit.MILLISECONDS)\n        .pingInterval(0, TimeUnit.MILLISECONDS)\n        .build()\n
     fun connect(systemInstruction: String, tools: JSONArray) {
         disconnectSilently()
         if (apiKey.isBlank()) {
@@ -70,10 +61,29 @@ class GeminiLiveClient(
         // Mint a short-lived Live token first. This is the current client-to-server
         // authentication path intended for Live API apps and avoids direct AQ-key
         // WebSocket authentication compatibility problems.
+        // Keep Anu's persona in the constrained Live session setup instead of
+        // injecting it as a fake model turn after setup.
+        val tokenSetup = JSONObject().apply {
+            put("model", model)
+            put("generationConfig", JSONObject().apply {
+                put("responseModalities", JSONArray().put("AUDIO"))
+                put("speechConfig", JSONObject().apply {
+                    put("voiceConfig", JSONObject().apply {
+                        put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName))
+                    })
+                })
+            })
+            if (systemInstruction.isNotBlank()) {
+                put("systemInstruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                })
+            }
+        }
         val tokenRequestBody = JSONObject().apply {
             put("uses", 1)
             put("expireTime", java.time.Instant.now().plusSeconds(30 * 60L).toString())
             put("newSessionExpireTime", java.time.Instant.now().plusSeconds(120L).toString())
+            put("bidiGenerateContentSetup", tokenSetup)
         }.toString().toRequestBody("application/json".toMediaType())
         val tokenRequest = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
@@ -81,9 +91,9 @@ class GeminiLiveClient(
             .post(tokenRequestBody)
             .build()
         authTokenCall = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(0, TimeUnit.MILLISECONDS)
             .build()
             .newCall(tokenRequest)
         authTokenCall?.enqueue(object : okhttp3.Callback {
@@ -132,9 +142,8 @@ class GeminiLiveClient(
             .build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                        // Keep the first setup packet to the smallest documented shape.
-                // This isolates Live session negotiation from optional transcription/tools
-                // fields; those features are added only after setup succeeds.
+                        // The ephemeral token carries the constrained session configuration.
+                // Keep the WebSocket setup packet minimal and compatible.
                 val setupConfig = JSONObject().apply {
                     put("model", model)
                     put("generationConfig", JSONObject().apply {
@@ -151,18 +160,14 @@ class GeminiLiveClient(
                     fail("Could not send Gemini Live setup message.")
                     return
                 }
-                mainHandler.removeCallbacks(setupTimeout)
-                mainHandler.postDelayed(setupTimeout, 30_000L)
             }
             override fun onMessage(ws: WebSocket, text: String) { handleServerMessage(text, systemInstruction) }
             override fun onMessage(ws: WebSocket, bytes: ByteString) { val text = bytes.utf8(); if (text.trimStart().startsWith("{")) handleServerMessage(text, systemInstruction) }
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                mainHandler.removeCallbacks(setupTimeout)
                 val http = response?.let { " HTTP ${it.code}" } ?: ""
                 fail("Gemini Live WebSocket failed$http: ${t.message ?: "unknown network error"}")
             }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                mainHandler.removeCallbacks(setupTimeout)
                 val wasSetupComplete = setupComplete
                 setupComplete = false
                 stopScreenVision()
@@ -188,23 +193,10 @@ class GeminiLiveClient(
             return
         }
         if (json.has("setupComplete")) {
-            mainHandler.removeCallbacks(setupTimeout)
             setupComplete = true
             terminalErrorSent = false
             callbacks.onConnected()
-            // Seed the restored Anu persona as model context after the handshake.
-            // Keeping systemInstruction out of the initial constrained-token setup avoids
-            // the connection regression while Gemini Live is establishing the session.
-            if (systemInstruction.isNotBlank()) {
-                val personaSeed = JSONObject().put("clientContent", JSONObject().apply {
-                    put("turns", JSONArray().put(JSONObject().apply {
-                        put("role", "model")
-                        put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
-                    }))
-                    put("turnComplete", false)
-                })
-                webSocket?.send(personaSeed.toString())
-            }
+            // Anu persona is already applied by the constrained token setup.
             flushPendingMessages()
             if (isScreenVisionEnabled()) startScreenVision() else stopScreenVision()
             return
@@ -245,7 +237,6 @@ class GeminiLiveClient(
         setupComplete = false
         stopScreenVision()
         pendingMessages.clear()
-        mainHandler.removeCallbacks(setupTimeout)
         callbacks.onError(message)
         authTokenCall?.cancel()
         authTokenCall = null
@@ -345,7 +336,6 @@ class GeminiLiveClient(
     }
 
     fun disconnect() {
-        mainHandler.removeCallbacks(setupTimeout)
         setupComplete = false
         terminalErrorSent = false
         stopScreenVision()
