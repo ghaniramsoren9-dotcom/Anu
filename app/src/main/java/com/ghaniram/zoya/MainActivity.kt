@@ -370,12 +370,12 @@ fun AnuHomeScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = when (state.connectionState) {
-                        ConnectionState.LISTENING -> "Listening to you..."
-                        ConnectionState.SPEAKING -> "Anu is speaking..."
-                        ConnectionState.CONNECTING -> "Connecting..."
-                        ConnectionState.IDLE -> "Ready to help"
-                        ConnectionState.DISCONNECTED -> "Ready to help"
+                    text = when {
+                        state.error?.isNotBlank() == true -> state.error
+                        state.connectionState == ConnectionState.LISTENING -> "Listening to you..."
+                        state.connectionState == ConnectionState.SPEAKING -> "Anu is speaking..."
+                        state.connectionState == ConnectionState.CONNECTING -> "Connecting..."
+                        else -> "Ready to help"
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
