@@ -130,6 +130,8 @@ class ZoyaOverlayService : Service() {
         val image = ImageView(this).apply {
             setImageResource(R.drawable.anu_floating_companion)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setImageAlpha(255)
             contentDescription = "Anu floating companion"
             visibility = View.VISIBLE
             alpha = 1f
