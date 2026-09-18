@@ -126,9 +126,10 @@ class AccessibilityControlService : AccessibilityService() {
         repeat(3) { attempt ->
             val target = TargetResolver.resolve(rootInActiveWindow, text)
             if (target != null && target.node.isEnabled && target.node.isVisibleToUser) {
-                var acted = false
-                if (value.length > 60 || value.contains('\n')) acted = pasteTextToNode(target.node, value)
-                if (!acted) acted = setTextOnNode(target.node, value)
+                // Prefer ACTION_SET_TEXT so normal assistant typing never touches
+                // the system clipboard. Clipboard paste is only a compatibility
+                // fallback for apps that reject ACTION_SET_TEXT.
+                var acted = setTextOnNode(target.node, value)
                 if (!acted) acted = pasteTextToNode(target.node, value)
                 if (acted) {
                     waitForUiSettle(120L + attempt * 80L)
@@ -149,8 +150,10 @@ class AccessibilityControlService : AccessibilityService() {
             val target = focused ?: findEditable(root ?: return@repeat)
             if (target != null) {
                 if (!target.isFocused) runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
-                var acted = pasteTextToNode(target, value)
-                if (!acted) acted = setTextOnNode(target, value)
+                // Prefer direct accessibility text injection first. This avoids
+                // overwriting the user's clipboard during ordinary typing.
+                var acted = setTextOnNode(target, value)
+                if (!acted) acted = pasteTextToNode(target, value)
                 if (acted) {
                     waitForUiSettle(160L + attempt * 100L)
                     return true
