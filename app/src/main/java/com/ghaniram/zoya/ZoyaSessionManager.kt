@@ -97,8 +97,7 @@ object ZoyaSessionManager {
         client?.sendText(clean)
     }
 
-    fun addTask(title: String, time: String) { val task = AnuTask(UUID.randomUUID().toString(), title, time, false); val updated = _state.value.tasks + task; _state.update { it.copy(tasks = updated) }; saveTasks(updated); AnuTaskAlarmScheduler.schedule(app, task) }
-    fun toggleTask(id: String) { val task = _state.value.tasks.firstOrNull { it.id == id } ?: return; val updated = task.copy(isCompleted = !task.isCompleted); val updatedList = _state.value.tasks.map { if (it.id == id) updated else it }; _state.update { s -> s.copy(tasks = updatedList) }; saveTasks(updatedList); if (updated.isCompleted) AnuTaskAlarmScheduler.cancel(app, id) else AnuTaskAlarmScheduler.schedule(app, updated) }
+    fun addTask(title: String, time: String) { val task = AnuTask(UUID.randomUUID().toString(), title, time, false); val updated = _state.value.tasks + task; _state.update { it.copy(tasks = updated) }; saveTasks(updated); AnuTaskAlarmScheduler.schedule(app, task) }    fun toggleTask(id: String) { val task = _state.value.tasks.firstOrNull { it.id == id } ?: return; val updated = task.copy(isCompleted = !task.isCompleted); val updatedList = _state.value.tasks.map { if (it.id == id) updated else it }; _state.update { s -> s.copy(tasks = updatedList) }; saveTasks(updatedList); if (updated.isCompleted) AnuTaskAlarmScheduler.cancel(app, id) else AnuTaskAlarmScheduler.schedule(app, updated) }
     fun deleteTask(id: String) { val updatedList = _state.value.tasks.filterNot { it.id == id }; _state.update { s -> s.copy(tasks = updatedList) }; saveTasks(updatedList); AnuTaskAlarmScheduler.cancel(app, id) }
 
     private fun saveTasks(tasks: List<AnuTask>) {
@@ -185,7 +184,11 @@ object ZoyaSessionManager {
             }
             override fun onError(message: String) {
                 if (connectionGeneration != generation) return
-                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(error = message, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
+                modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback()
+                // Keep terminal Live API/auth/setup errors visible instead of immediately masking them with "Connecting…".
+                val retryable = message.startsWith("Gemini Live WebSocket failed") || message.startsWith("Gemini Live session is renewing")
+                _state.update { it.copy(error = message, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (retryable && prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }
+                if (retryable && prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
             override fun onAudioChunk(base64Pcm: String) { if (!isCurrentSession()) return; if (!modelSpeaking) { modelSpeaking = true; audioEngine?.stopRecording(); _state.update { it.copy(connectionState = ConnectionState.SPEAKING, outputLevel = 0f) } }; audioEngine?.playChunkBase64(base64Pcm) }
             override fun onUserText(text: String) {
@@ -198,7 +201,6 @@ object ZoyaSessionManager {
                 val clean = text.removePrefix("You:").removePrefix("You :").trim()
                     .replace("\u0000", "")
                     .let { java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) }
-
                 if (clean.isBlank()) return
                 val last = _state.value.chatMessages.lastOrNull()
                 if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
