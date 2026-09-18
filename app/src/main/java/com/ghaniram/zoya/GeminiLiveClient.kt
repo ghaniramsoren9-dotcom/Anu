@@ -70,10 +70,31 @@ class GeminiLiveClient(
         // unconstrained so the actual BidiGenerateContentSetup is sent in the first
         // WebSocket message below; this avoids the constrained-token setup silently
         // overriding/ignoring the connection setup.
+        // Lock the Live setup into the ephemeral token. This follows Google's
+        // constrained-token flow and prevents the connection handshake from being
+        // interpreted with a different/default configuration.
+        val tokenSetup = JSONObject().apply {
+            put("model", model)
+            put("generationConfig", JSONObject().apply {
+                put("responseModalities", JSONArray().put("AUDIO"))
+                put("speechConfig", JSONObject().apply {
+                    put("voiceConfig", JSONObject().apply {
+                        put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName))
+                    })
+                })
+            })
+            if (systemInstruction.isNotBlank()) {
+                put("systemInstruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                })
+            }
+            put("sessionResumption", JSONObject())
+        }
         val tokenRequestBody = JSONObject().apply {
             put("uses", 1)
             put("expireTime", java.time.Instant.now().plusSeconds(30 * 60L).toString())
             put("newSessionExpireTime", java.time.Instant.now().plusSeconds(10 * 60L).toString())
+            put("bidiGenerateContentSetup", tokenSetup)
         }.toString().toRequestBody("application/json".toMediaType())
         val tokenRequest = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
