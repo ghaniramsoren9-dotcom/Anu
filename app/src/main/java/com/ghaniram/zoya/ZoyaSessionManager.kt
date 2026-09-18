@@ -202,7 +202,7 @@ object ZoyaSessionManager {
                 val last = _state.value.chatMessages.lastOrNull()
                 if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
                     // Live text can split Unicode grapheme sequences across chunks. Do not insert spaces.
-                    val updated = last.copy(text = (last.text + clean).normalize(java.text.Normalizer.Form.NFC))
+                    val updated = last.copy(text = java.text.Normalizer.normalize(last.text + clean, java.text.Normalizer.Form.NFC))
                     _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }
                     scope.launch { repository.updateChatMessage(updated) }
                 } else {
