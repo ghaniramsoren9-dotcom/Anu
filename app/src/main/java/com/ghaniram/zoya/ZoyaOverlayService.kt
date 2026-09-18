@@ -62,6 +62,13 @@ class ZoyaOverlayService : Service() {
         }
     }
 
+    private val faceAnimationRunnable = object : Runnable {
+        override fun run() {
+            blinkView?.animateFace()
+            handler.postDelayed(this, 4200L)
+        }
+    }
+
     private val idleRunnable = object : Runnable {
         override fun run() {
             val view = companionView ?: return
@@ -116,24 +123,31 @@ class ZoyaOverlayService : Service() {
     private fun showCompanion() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        val root = FrameLayout(this)
+        val root = FrameLayout(this).apply {
+            visibility = View.VISIBLE
+            alpha = 1f
+        }
         val image = ImageView(this).apply {
             setImageResource(R.drawable.anu_floating_companion)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Anu floating companion"
+            visibility = View.VISIBLE
+            alpha = 1f
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        val faceOverlay = BlinkOverlayView(this).apply {
+        val faceOverlay = FaceAnimationView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             isClickable = false
             isFocusable = false
+            visibility = View.INVISIBLE
+            alpha = 1f
         }
 
         root.addView(image)
@@ -175,6 +189,10 @@ class ZoyaOverlayService : Service() {
 
         try {
             windowManager?.addView(root, layoutParams)
+            root.visibility = View.VISIBLE
+            root.alpha = 1f
+            image.visibility = View.VISIBLE
+            image.alpha = 1f
             companionView = root
             blinkView = faceOverlay
             params = layoutParams
@@ -183,6 +201,7 @@ class ZoyaOverlayService : Service() {
             handler.removeCallbacks(blinkRunnable)
             handler.postDelayed(idleRunnable, 900L)
             handler.postDelayed(blinkRunnable, 2600L)
+            handler.postDelayed(faceAnimationRunnable, 1200L)
         } catch (_: Exception) {
             stopSelf()
         }
@@ -337,66 +356,114 @@ class ZoyaOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private class BlinkOverlayView(context: android.content.Context) : View(context) {
+    private class FaceAnimationView(context: android.content.Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = 3.2f
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 3.0f
             color = 0xFF4A2630.toInt()
         }
         private val path = Path()
-        private var blinkProgress = 0f
+        private var blinking = false
+        private var eyeOffset = 0f
+        private var expression = 0
+        private var talking = false
 
         fun blink() {
-            if (blinkProgress > 0f || width <= 0 || height <= 0) return
+            if (blinking || width <= 0 || height <= 0) return
+            blinking = true
+            visibility = VISIBLE
+            alpha = 1f
+            invalidate()
+            postDelayed({
+                blinking = false
+                visibility = INVISIBLE
+                invalidate()
+            }, 145L)
+        }
 
-            animate().cancel()
-            blinkProgress = 0f
-            animate()
-                .setDuration(90L)
-                .alpha(1f)
-                .withStartAction { visibility = VISIBLE }
-                .withEndAction {
-                    animate()
-                        .setDuration(115L)
-                        .alpha(0f)
-                        .withEndAction {
-                            blinkProgress = 0f
-                            visibility = INVISIBLE
-                        }
-                        .start()
-                }
-                .start()
-
-            // The eyelid stroke is visible only during the short blink phase.
+        fun animateFace() {
+            // Very small eye movement and expression changes keep the 2D avatar alive
+            // without changing the underlying character artwork.
+            eyeOffset = when ((SystemClock.uptimeMillis() / 1800L).toInt() % 5) {
+                1 -> -0.012f
+                2 -> 0.012f
+                else -> 0f
+            }
+            expression = (SystemClock.uptimeMillis() / 4200L).toInt() % 4
+            talking = (SystemClock.uptimeMillis() / 260L).toInt() % 3 != 0
             visibility = VISIBLE
             invalidate()
+            postDelayed({
+                visibility = INVISIBLE
+            }, 120L)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (visibility != VISIBLE) return
+            if (width <= 0 || height <= 0) return
 
             val w = width.toFloat()
             val h = height.toFloat()
-
-            // Normalized face coordinates keep the effect aligned as the
-            // companion size changes. The marks are deliberately short and
-            // subtle so they read as a blink rather than a UI element.
             val eyeY = h * 0.205f
-            val eyeHalfWidth = w * 0.042f
-            val leftEyeX = w * 0.455f
-            val rightEyeX = w * 0.545f
+            val eyeHalfWidth = w * 0.038f
+            val leftEyeX = w * 0.455f + w * eyeOffset
+            val rightEyeX = w * 0.545f + w * eyeOffset
 
+            if (blinking) {
+                path.reset()
+                path.moveTo(leftEyeX - eyeHalfWidth, eyeY)
+                path.quadTo(leftEyeX, eyeY + h * 0.012f, leftEyeX + eyeHalfWidth, eyeY)
+                canvas.drawPath(path, paint)
+
+                path.reset()
+                path.moveTo(rightEyeX - eyeHalfWidth, eyeY)
+                path.quadTo(rightEyeX, eyeY + h * 0.012f, rightEyeX + eyeHalfWidth, eyeY)
+                canvas.drawPath(path, paint)
+                return
+            }
+
+            // Eye-direction cue.
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(leftEyeX + w * 0.010f, eyeY, w * 0.006f, paint)
+            canvas.drawCircle(rightEyeX + w * 0.010f, eyeY, w * 0.006f, paint)
+
+            // Four subtle expression cues: neutral, happy, shy, surprised.
+            paint.style = Paint.Style.STROKE
+            val mouthX = w * 0.5f
+            val mouthY = h * 0.245f
             path.reset()
-            path.moveTo(leftEyeX - eyeHalfWidth, eyeY)
-            path.quadTo(leftEyeX, eyeY + h * 0.010f, leftEyeX + eyeHalfWidth, eyeY)
+            when (expression) {
+                1 -> path.moveTo(mouthX - w * 0.025f, mouthY)
+                    .also { path.quadTo(mouthX, mouthY + h * 0.012f, mouthX + w * 0.025f, mouthY) }
+                2 -> path.moveTo(mouthX - w * 0.020f, mouthY)
+                    .also { path.quadTo(mouthX, mouthY + h * 0.006f, mouthX + w * 0.020f, mouthY) }
+                3 -> {
+                    path.addOval(
+                        mouthX - w * 0.012f, mouthY - h * 0.010f,
+                        mouthX + w * 0.012f, mouthY + h * 0.018f,
+                        Path.Direction.CW
+                    )
+                }
+                else -> path.moveTo(mouthX - w * 0.018f, mouthY)
+                    .lineTo(mouthX + w * 0.018f, mouthY)
+            }
             canvas.drawPath(path, paint)
 
-            path.reset()
-            path.moveTo(rightEyeX - eyeHalfWidth, eyeY)
-            path.quadTo(rightEyeX, eyeY + h * 0.010f, rightEyeX + eyeHalfWidth, eyeY)
-            canvas.drawPath(path, paint)
+            // Tiny talking pulse; it is deliberately subtle so it does not look
+            // like a separate UI element.
+            if (talking) {
+                paint.strokeWidth = 2.4f
+                canvas.drawLine(
+                    mouthX - w * 0.012f,
+                    mouthY + h * 0.020f,
+                    mouthX + w * 0.012f,
+                    mouthY + h * 0.020f,
+                    paint
+                )
+            }
+            paint.strokeWidth = 3.0f
         }
     }
 
