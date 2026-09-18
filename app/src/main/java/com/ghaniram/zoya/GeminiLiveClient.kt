@@ -97,10 +97,16 @@ class GeminiLiveClient(
             }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                 mainHandler.removeCallbacks(setupTimeout)
+                val wasSetupComplete = setupComplete
                 setupComplete = false
                 stopScreenVision()
                 if (webSocket === ws) webSocket = null
-                callbacks.onDisconnected()
+                if (!wasSetupComplete && !terminalErrorSent) {
+                    val detail = reason.trim().ifBlank { "no close reason supplied" }
+                    fail("Gemini Live WebSocket closed before setup completed (code $code): $detail")
+                } else {
+                    callbacks.onDisconnected()
+                }
             }
         })
     }
