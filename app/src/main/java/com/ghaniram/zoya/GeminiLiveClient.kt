@@ -170,7 +170,7 @@ class GeminiLiveClient(
                             put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
                         })
                     }
-                    if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
+                if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
                     return
                 }
