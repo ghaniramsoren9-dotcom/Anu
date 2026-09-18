@@ -2,7 +2,10 @@ package com.ghaniram.zoya
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Path
@@ -128,7 +131,10 @@ class ZoyaOverlayService : Service() {
             alpha = 1f
         }
         val image = ImageView(this).apply {
-            setImageResource(R.drawable.anu_floating_companion)
+            // The supplied Anu artwork has a black background. Convert only the
+            // edge-connected black background to transparency so the 2D character
+            // remains intact, including dark hair and outlines.
+            setImageBitmap(createTransparentAnuBitmap())
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             setImageAlpha(255)
@@ -207,6 +213,66 @@ class ZoyaOverlayService : Service() {
         } catch (_: Exception) {
             stopSelf()
         }
+    }
+
+    private fun createTransparentAnuBitmap(): Bitmap? {
+        val source = BitmapFactory.decodeResource(resources, R.drawable.anu_floating_companion)
+            ?: return null
+
+        if (source.config == Bitmap.Config.ALPHA_8) return source
+
+        val bitmap = source.copy(Bitmap.Config.ARGB_8888, true)
+        source.recycle()
+
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        val visited = BooleanArray(pixels.size)
+        val queue = IntArray(pixels.size)
+        var head = 0
+        var tail = 0
+
+        fun isBackground(index: Int): Boolean {
+            val color = pixels[index]
+            return Color.alpha(color) > 0 &&
+                Color.red(color) <= 45 &&
+                Color.green(color) <= 45 &&
+                Color.blue(color) <= 45
+        }
+
+        fun enqueue(index: Int) {
+            if (!visited[index] && isBackground(index)) {
+                visited[index] = true
+                queue[tail++] = index
+            }
+        }
+
+        for (x in 0 until width) {
+            enqueue(x)
+            enqueue((height - 1) * width + x)
+        }
+        for (y in 0 until height) {
+            enqueue(y * width)
+            enqueue(y * width + width - 1)
+        }
+
+        while (head < tail) {
+            val index = queue[head++]
+            pixels[index] = Color.TRANSPARENT
+
+            val x = index % width
+            val y = index / width
+
+            if (x > 0) enqueue(index - 1)
+            if (x < width - 1) enqueue(index + 1)
+            if (y > 0) enqueue(index - width)
+            if (y < height - 1) enqueue(index + width)
+        }
+
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        return bitmap
     }
 
     private fun handleTouch(view: View, event: MotionEvent): Boolean {
