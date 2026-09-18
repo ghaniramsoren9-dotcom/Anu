@@ -132,20 +132,12 @@ class GeminiLiveClient(
             .build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                        // Keep the first setup packet to the smallest documented shape.
+                // This isolates Live session negotiation from optional transcription/tools
+                // fields; those features are added only after setup succeeds.
                 val setupConfig = JSONObject().apply {
                     put("model", model)
-                    put("generationConfig", JSONObject().apply {
-                        put("responseModalities", JSONArray().put("AUDIO"))
-                        put("speechConfig", JSONObject().apply {
-                            put("voiceConfig", JSONObject().apply {
-                                put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName))
-                            })
-                        })
-                    })
-                    put("outputAudioTranscription", JSONObject())
-                    put("inputAudioTranscription", JSONObject())
-                    put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction + " You are Anu, a proactive personal assistant. You may speak freely and assist the user with any task."))))
-                    if (tools.length() > 0) put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
+                    put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
                 }
                 if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
