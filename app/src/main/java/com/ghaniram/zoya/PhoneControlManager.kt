@@ -110,10 +110,8 @@ class PhoneControlManager(private val app: Application) {
 
     fun writeNote(title: String, content: String, appName: String = "keep"): String {
         val fullText = if (title.isNotBlank()) "$title\n\n$content" else content
-        try {
-            val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText(title.ifBlank { "Note" }, fullText))
-        } catch (_: Exception) {}
+        // Do not place assistant speech/content into the system clipboard automatically.
+        // Clipboard changes should happen only after an explicit user copy/paste action.
         val service = AccessibilityControlService.instance
         if (service != null) {
             val typed = service.typeText(fullText)
@@ -127,25 +125,23 @@ class PhoneControlManager(private val app: Application) {
         }
         return try {
             app.startActivity(Intent.createChooser(intent, "Save Note with Anu").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
-            "Note copied to clipboard and sharing opened: '$title' (${fullText.length} characters)"
+            "Note sharing opened: '$title' (${fullText.length} characters)"
         } catch (_: Exception) {
-            "Note copied to clipboard (${fullText.length} characters): '$title'"
+            "Note could not be saved automatically: '$title' (${fullText.length} characters)"
         }
     }
 
     fun writeCode(code: String, filename: String = "", language: String = ""): String {
         val cleanCode = code.trim()
         if (cleanCode.isEmpty()) return "Code content is empty"
-        try {
-            val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText(filename.ifBlank { "Code" }, cleanCode))
-        } catch (_: Exception) {}
+        // Do not place generated code into the system clipboard automatically.
+        // Clipboard changes should happen only after an explicit user copy/paste action.
         val service = AccessibilityControlService.instance
         if (service != null) {
             val pasted = service.typeText(cleanCode)
             if (pasted) return "Code written into active editor (${cleanCode.length} characters)"
         }
-        return "Complete code generated and copied to clipboard (${cleanCode.length} characters)"
+        return "Complete code generated (${cleanCode.length} characters)"
     }
 
     fun githubAction(action: String, repo: String = "", path: String = "", content: String = "", message: String = ""): String {
