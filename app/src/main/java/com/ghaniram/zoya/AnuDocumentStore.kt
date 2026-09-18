@@ -41,7 +41,7 @@ object AnuDocumentStore {
         }.getOrDefault(-1L)
         if (size > MAX_FILE_BYTES) error("$name is larger than 250 MB.")
 
-        val dir = if (Environment.isExternalStorageManager()) {
+        val dir = if (android.os.Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Anu")
         } else {
             File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "Anu")
