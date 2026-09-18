@@ -29,7 +29,7 @@ object LiveConnectionWatchdog {
                 }
 
                 val state = ZoyaSessionManager.state.value.connectionState
-                if (state == ConnectionState.CONNECTING || state == ConnectionState.DISCONNECTED) {
+                if (state == ConnectionState.DISCONNECTED) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastReconnectAt >= RECONNECT_COOLDOWN_MS) {
                         lastReconnectAt = now
