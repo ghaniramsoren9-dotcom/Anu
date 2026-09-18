@@ -66,32 +66,14 @@ class GeminiLiveClient(
         setupComplete = false
         terminalErrorSent = false
         pendingMessages.clear()
-        // Mint a short-lived Live token first. This is the current client-to-server
-        // authentication path intended for Live API apps and avoids direct API-key
-        // WebSocket authentication compatibility problems.
-        // Keep Anu's persona in the constrained Live session setup instead of
-        // injecting it as a fake model turn after setup.
-        val tokenSetup = JSONObject().apply {
-            put("model", model)
-            put("generationConfig", JSONObject().apply {
-                put("responseModalities", JSONArray().put("AUDIO"))
-                put("speechConfig", JSONObject().apply {
-                    put("voiceConfig", JSONObject().apply {
-                        put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName))
-                    })
-                })
-            })
-            if (systemInstruction.isNotBlank()) {
-                put("systemInstruction", JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
-                })
-            }
-        }
+        // Mint a short-lived Live token for the WebSocket. Keep the token itself
+        // unconstrained so the actual BidiGenerateContentSetup is sent in the first
+        // WebSocket message below; this avoids the constrained-token setup silently
+        // overriding/ignoring the connection setup.
         val tokenRequestBody = JSONObject().apply {
             put("uses", 1)
             put("expireTime", java.time.Instant.now().plusSeconds(30 * 60L).toString())
             put("newSessionExpireTime", java.time.Instant.now().plusSeconds(120L).toString())
-            put("bidiGenerateContentSetup", tokenSetup)
         }.toString().toRequestBody("application/json".toMediaType())
         val tokenRequest = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
@@ -150,8 +132,8 @@ class GeminiLiveClient(
             .build()
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                        // The ephemeral token carries the constrained session configuration.
-                // Keep the WebSocket setup packet minimal and compatible.
+                        // Send the complete Live setup on the WebSocket. Google requires
+                // clients to wait for setupComplete before sending any other message.
                 val setupConfig = JSONObject().apply {
                     put("model", model)
                     put("generationConfig", JSONObject().apply {
@@ -162,7 +144,14 @@ class GeminiLiveClient(
                             })
                         })
                     })
-
+                    if (systemInstruction.isNotBlank()) {
+                        put("systemInstruction", JSONObject().apply {
+                            put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                        })
+                    }
+                    put("sessionResumption", JSONObject().apply {
+                        latestResumptionHandle?.takeIf { it.isNotBlank() }?.let { put("handle", it) }
+                    })
                 }
                 if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
