@@ -122,6 +122,19 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
+        // Restore the floating 2D Anu overlay after an app update/restart when
+        // the user has it enabled and overlay permission is already granted.
+        window.decorView.post {
+            runCatching {
+                val store = AnuSettingsStore.getInstance(this)
+                if (store.floatingOrbEnabled &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this))
+                ) {
+                    ZoyaOverlayService.start(this)
+                }
+            }
+        }
     }
 }
 
