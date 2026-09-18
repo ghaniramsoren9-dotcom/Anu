@@ -145,10 +145,7 @@ class GeminiLiveClient(
                             })
                         })
                     })
-                    // Restore Anu's persona/Girlfriend Mode instructions in the Live session.
-                    put("systemInstruction", JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
-                    })
+
                 }
                 if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
@@ -195,6 +192,19 @@ class GeminiLiveClient(
             setupComplete = true
             terminalErrorSent = false
             callbacks.onConnected()
+            // Seed the restored Anu persona as model context after the handshake.
+            // Keeping systemInstruction out of the initial constrained-token setup avoids
+            // the connection regression while Gemini Live is establishing the session.
+            if (systemInstruction.isNotBlank()) {
+                val personaSeed = JSONObject().put("clientContent", JSONObject().apply {
+                    put("turns", JSONArray().put(JSONObject().apply {
+                        put("role", "model")
+                        put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                    }))
+                    put("turnComplete", false)
+                })
+                webSocket?.send(personaSeed.toString())
+            }
             flushPendingMessages()
             if (isScreenVisionEnabled()) startScreenVision() else stopScreenVision()
             return
