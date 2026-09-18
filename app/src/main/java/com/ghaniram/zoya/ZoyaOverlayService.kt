@@ -450,8 +450,10 @@ class ZoyaOverlayService : Service() {
                         Path.Direction.CW
                     )
                 }
-                else -> path.moveTo(mouthX - w * 0.018f, mouthY)
-                    .lineTo(mouthX + w * 0.018f, mouthY)
+                else -> {
+                    path.moveTo(mouthX - w * 0.018f, mouthY)
+                    path.lineTo(mouthX + w * 0.018f, mouthY)
+                }
             }
             canvas.drawPath(path, paint)
 
