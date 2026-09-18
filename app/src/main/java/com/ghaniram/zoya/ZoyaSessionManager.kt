@@ -213,7 +213,6 @@ object ZoyaSessionManager {
                     scope.launch { repository.saveChatMessage(msg) }
                 }
             }
-            }
             override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) audioEngine?.startRecording(); _state.update { it.copy(connectionState = if (prefs.getBoolean("active", false)) ConnectionState.LISTENING else ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
             override fun onTurnComplete() {
                 if (!isCurrentSession()) return; currentUserId = null; currentAnuId = null; _state.update { it.copy(isAnuResponding = false) }
