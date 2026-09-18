@@ -714,6 +714,59 @@ private fun anuAttachmentName(context: android.content.Context, uri: Uri): Strin
     } ?: uri.lastPathSegment.orEmpty()
 }.getOrDefault("attachment")
 
+private fun anuSendAttachments(
+    context: android.content.Context,
+    attachments: List<AnuChatAttachment>,
+    prompt: String,
+    onSendMessage: (String) -> Unit
+) {
+    val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
+    val names = attachments.joinToString(", ") { it.name }
+    val promptText = prompt.trim()
+    attachments.forEach { attachment ->
+        AnuDocumentStore.persist(context, attachment.uri).onFailure { error ->
+            android.widget.Toast.makeText(
+                context,
+                "Could not save " + attachment.name + ": " + (error.message ?: "unknown error"),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+        AnuAttachmentProcessor.read(context, attachment.uri).onSuccess { payload ->
+            when {
+                !payload.text.isNullOrBlank() -> {
+                    val content = payload.text.chunked(14000).take(16).mapIndexed { i, part ->
+                        "\n\n===== " + payload.name + " PART " + (i + 1) + " =====\n" + part
+                    }.joinToString("")
+                    AnuDocumentContextStore.save(context, payload.name, content)
+                    ZoyaSessionManager.onDocumentContextUpdated()
+                    onSendMessage(
+                        "[Attached document: " + names + "]\n" +
+                            if (promptText.isBlank()) "Read " + payload.name + " and summarize the important points."
+                            else promptText
+                    )
+                }
+                payload.bytes != null -> GeminiVisionClient(key).analyze(
+                    payload.bytes,
+                    if (promptText.isBlank()) "Analyze this attachment (" + payload.name + ") and explain the important content." else promptText,
+                    object : GeminiVisionClient.Callback {
+                        override fun onSuccess(text: String) {
+                            onSendMessage("[Attachment: " + payload.name + "]\n" + text)
+                        }
+                        override fun onError(message: String) {
+                            onSendMessage("[Attachment: " + payload.name + "]\nCould not analyze: " + message)
+                        }
+                    }
+                )
+                else -> onSendMessage(
+                    "[Attachment: " + payload.name + "] " + payload.mimeType + " was selected, but this file type is not directly readable yet."
+                )
+            }
+        }.onFailure { error ->
+            onSendMessage("[Attachment: " + attachment.name + "] Could not open: " + (error.message ?: "unknown error"))
+        }
+    }
+}
+
 // -------------------------------------------------------------
 // 2. CHAT WITH ANU SCREEN
 // -------------------------------------------------------------
@@ -1199,8 +1252,9 @@ fun AnuChatScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
                                 if (messageText.isNotBlank()) {
-                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\n\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"
-                                    onSendMessage(messageText + attachmentNote)
+                                    val prompt = messageText.trim()
+                                    if (selectedAttachments.isEmpty()) onSendMessage(prompt)
+                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)
                                     messageText = ""
                                     selectedAttachments = emptyList()
                                 }
@@ -1231,8 +1285,9 @@ fun AnuChatScreen(
                             .background(AnuPrimary)
                             .clickable {
                                 if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
-                                    val attachmentNote = if (selectedAttachments.isEmpty()) "" else "\n\n[Attachments: ${selectedAttachments.joinToString(", ") { it.name }}]"
-                                    onSendMessage(messageText + attachmentNote)
+                                    val prompt = messageText.trim()
+                                    if (selectedAttachments.isEmpty()) onSendMessage(prompt)
+                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)
                                     messageText = ""
                                     selectedAttachments = emptyList()
                                 }

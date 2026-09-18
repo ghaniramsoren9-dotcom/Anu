@@ -194,9 +194,25 @@ object ZoyaSessionManager {
                 else { val id = UUID.randomUUID().toString(); currentUserId = id; val msg = ChatMessage(id, ChatRole.USER, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg) } }
             }
             override fun onModelText(text: String) {
-                if (!isCurrentSession()) return; val clean = text.removePrefix("You:").removePrefix("You :").trim(); if (clean.isBlank()) return; val last = _state.value.chatMessages.lastOrNull()
-                if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) { val updated = last.copy(text = (last.text + " " + clean).trim()); _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }; scope.launch { repository.updateChatMessage(updated) } }
-                else { val id = UUID.randomUUID().toString(); currentAnuId = id; val msg = ChatMessage(id, ChatRole.ANU, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg) } }
+                if (!isCurrentSession()) return
+                val clean = text.removePrefix("You:").removePrefix("You :").trim()
+                    .replace("\u0000", "")
+                    .normalize(java.text.Normalizer.Form.NFC)
+                if (clean.isBlank()) return
+                val last = _state.value.chatMessages.lastOrNull()
+                if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
+                    // Live text can split Unicode grapheme sequences across chunks. Do not insert spaces.
+                    val updated = last.copy(text = (last.text + clean).normalize(java.text.Normalizer.Form.NFC))
+                    _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }
+                    scope.launch { repository.updateChatMessage(updated) }
+                } else {
+                    val id = UUID.randomUUID().toString()
+                    currentAnuId = id
+                    val msg = ChatMessage(id, ChatRole.ANU, clean, System.currentTimeMillis())
+                    _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }
+                    scope.launch { repository.saveChatMessage(msg) }
+                }
+            }
             }
             override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) audioEngine?.startRecording(); _state.update { it.copy(connectionState = if (prefs.getBoolean("active", false)) ConnectionState.LISTENING else ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
             override fun onTurnComplete() {

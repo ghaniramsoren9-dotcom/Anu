@@ -136,7 +136,9 @@ class GeminiLiveClient(
             content.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
                 for (i in 0 until parts.length()) {
                     val part = parts.optJSONObject(i) ?: continue
-                    part.optString("text").takeIf { it.isNotBlank() }?.let { callbacks.onModelText(it) }
+                    // With AUDIO responses, outputTranscription below is the single authoritative
+                    // text stream. Do not also emit modelTurn text or the same response can be duplicated
+                    // and streamed in incompatible chunk boundaries.
                     part.optJSONObject("inlineData")?.optString("data")?.takeIf { it.isNotBlank() }?.let { callbacks.onAudioChunk(it) }
                 }
             }
