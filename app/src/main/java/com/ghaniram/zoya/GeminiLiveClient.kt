@@ -73,7 +73,7 @@ class GeminiLiveClient(
         val tokenRequestBody = JSONObject().apply {
             put("uses", 1)
             put("expireTime", java.time.Instant.now().plusSeconds(30 * 60L).toString())
-            put("newSessionExpireTime", java.time.Instant.now().plusSeconds(120L).toString())
+            put("newSessionExpireTime", java.time.Instant.now().plusSeconds(10 * 60L).toString())
         }.toString().toRequestBody("application/json".toMediaType())
         val tokenRequest = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
@@ -149,11 +149,7 @@ class GeminiLiveClient(
                             put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
                         })
                     }
-                    put("sessionResumption", JSONObject().apply {
-                        latestResumptionHandle?.takeIf { it.isNotBlank() }?.let { put("handle", it) }
-                    })
-                }
-                if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
+                    if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
                     fail("Could not send Gemini Live setup message.")
                     return
                 }
@@ -193,7 +189,6 @@ class GeminiLiveClient(
             setupComplete = true
             terminalErrorSent = false
             callbacks.onConnected()
-            // Anu persona is already applied by the constrained token setup.
             flushPendingMessages()
             if (isScreenVisionEnabled()) startScreenVision() else stopScreenVision()
             return
