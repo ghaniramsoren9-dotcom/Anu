@@ -36,6 +36,7 @@ class ZoyaOverlayService : Service() {
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var blinkView: FaceAnimationView? = null
+    private var companionImage: ImageView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
@@ -68,48 +69,54 @@ class ZoyaOverlayService : Service() {
     private val faceAnimationRunnable = object : Runnable {
         override fun run() {
             blinkView?.animateFace()
-            handler.postDelayed(this, 4200L)
+            handler.postDelayed(this, 2400L)
         }
     }
 
     private val idleRunnable = object : Runnable {
         override fun run() {
-            val view = companionView ?: return
+            val image = companionImage ?: return
 
-            // Lightweight idle motion: breathing + tiny sway. This is deliberately
-            // GPU-cheap and works independently of the face-animation layer.
-            view.animate().cancel()
-            when ((SystemClock.uptimeMillis() / 2500L).toInt() % 4) {
-                0 -> view.animate()
-                    .scaleX(1.018f).scaleY(1.018f)
-                    .setDuration(900L)
+            // Continuous, very small 2D idle motion. The image itself moves so
+            // dragging the overlay is never disturbed by the animation.
+            image.animate().cancel()
+            when ((SystemClock.uptimeMillis() / 2400L).toInt() % 4) {
+                0 -> image.animate()
+                    .scaleX(1.012f).scaleY(1.012f)
+                    .setDuration(1100L)
                     .withEndAction {
-                        view.animate().scaleX(1f).scaleY(1f).setDuration(900L).start()
+                        image.animate().scaleX(1f).scaleY(1f).setDuration(1100L).start()
                     }.start()
 
-                1 -> view.animate()
-                    .translationY(-4f)
-                    .setDuration(700L)
+                1 -> image.animate()
+                    .translationY(-3.5f)
+                    .setDuration(850L)
                     .withEndAction {
-                        view.animate().translationY(0f).setDuration(700L).start()
+                        image.animate().translationY(0f).setDuration(850L).start()
                     }.start()
 
-                2 -> view.animate()
-                    .rotationBy(1.2f)
-                    .setDuration(500L)
+                2 -> image.animate()
+                    .rotation(0.7f)
+                    .setDuration(650L)
                     .withEndAction {
-                        view.animate().rotation(0f).setDuration(500L).start()
+                        image.animate().rotation(-0.7f).setDuration(900L)
+                            .withEndAction {
+                                image.animate().rotation(0f).setDuration(650L).start()
+                            }.start()
                     }.start()
 
-                else -> view.animate()
-                    .alpha(0.94f)
-                    .setDuration(180L)
+                else -> image.animate()
+                    .translationX(2.5f)
+                    .setDuration(650L)
                     .withEndAction {
-                        view.animate().alpha(1f).setDuration(220L).start()
+                        image.animate().translationX(-2.5f).setDuration(900L)
+                            .withEndAction {
+                                image.animate().translationX(0f).setDuration(650L).start()
+                            }.start()
                     }.start()
             }
 
-            handler.postDelayed(this, 2800L)
+            handler.postDelayed(this, 2400L)
         }
     }
 
@@ -202,6 +209,7 @@ class ZoyaOverlayService : Service() {
             image.visibility = View.VISIBLE
             image.alpha = 1f
             companionView = root
+            companionImage = image
             blinkView = faceOverlay
             params = layoutParams
 
@@ -408,6 +416,7 @@ class ZoyaOverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        companionImage?.animate()?.cancel()
         companionView?.animate()?.cancel()
         companionView?.let {
             try {
@@ -416,6 +425,7 @@ class ZoyaOverlayService : Service() {
             }
         }
         blinkView = null
+        companionImage = null
         companionView = null
         params = null
         windowManager = null
@@ -437,35 +447,42 @@ class ZoyaOverlayService : Service() {
         private var eyeOffset = 0f
         private var expression = 0
         private var talking = false
+        private var cueVisible = false
 
         fun blink() {
             if (blinking || width <= 0 || height <= 0) return
             blinking = true
+            cueVisible = true
             visibility = VISIBLE
             alpha = 1f
             invalidate()
             postDelayed({
                 blinking = false
+                cueVisible = false
                 visibility = INVISIBLE
                 invalidate()
-            }, 145L)
+            }, 155L)
         }
 
         fun animateFace() {
-            // Very small eye movement and expression changes keep the 2D avatar alive
-            // without changing the underlying character artwork.
-            eyeOffset = when ((SystemClock.uptimeMillis() / 1800L).toInt() % 5) {
-                1 -> -0.012f
-                2 -> 0.012f
+            // Keep the face cues visible long enough to be perceptible, while the
+            // underlying character remains a single untouched 2D image.
+            eyeOffset = when ((SystemClock.uptimeMillis() / 2200L).toInt() % 5) {
+                1 -> -0.010f
+                2 -> 0.010f
+                3 -> 0.006f
                 else -> 0f
             }
-            expression = (SystemClock.uptimeMillis() / 4200L).toInt() % 4
-            talking = (SystemClock.uptimeMillis() / 260L).toInt() % 3 != 0
+            expression = (SystemClock.uptimeMillis() / 5200L).toInt() % 4
+            talking = (SystemClock.uptimeMillis() / 320L).toInt() % 4 != 0
+            cueVisible = true
             visibility = VISIBLE
             invalidate()
             postDelayed({
+                cueVisible = false
                 visibility = INVISIBLE
-            }, 120L)
+                invalidate()
+            }, 900L)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -474,10 +491,12 @@ class ZoyaOverlayService : Service() {
 
             val w = width.toFloat()
             val h = height.toFloat()
-            val eyeY = h * 0.205f
-            val eyeHalfWidth = w * 0.038f
+            // Coordinates are based on the supplied 1024x1536 full-body
+            // artwork: the eyes sit around 15.5% down from the top.
+            val eyeY = h * 0.157f
+            val eyeHalfWidth = w * 0.034f
             val leftEyeX = w * 0.455f + w * eyeOffset
-            val rightEyeX = w * 0.545f + w * eyeOffset
+            val rightEyeX = w * 0.555f + w * eyeOffset
 
             if (blinking) {
                 path.reset()
@@ -492,15 +511,17 @@ class ZoyaOverlayService : Service() {
                 return
             }
 
-            // Eye-direction cue.
+            if (!cueVisible) return
+
+            // Small eye-direction cue; it appears only during the eye-motion window.
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(leftEyeX + w * 0.010f, eyeY, w * 0.006f, paint)
-            canvas.drawCircle(rightEyeX + w * 0.010f, eyeY, w * 0.006f, paint)
+            canvas.drawCircle(leftEyeX + w * 0.008f, eyeY, w * 0.005f, paint)
+            canvas.drawCircle(rightEyeX + w * 0.008f, eyeY, w * 0.005f, paint)
 
             // Four subtle expression cues: neutral, happy, shy, surprised.
             paint.style = Paint.Style.STROKE
             val mouthX = w * 0.5f
-            val mouthY = h * 0.245f
+            val mouthY = h * 0.225f
             path.reset()
             when (expression) {
                 1 -> {
