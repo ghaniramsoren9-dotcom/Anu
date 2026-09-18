@@ -2,7 +2,10 @@ package com.ghaniram.zoya
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -13,21 +16,23 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.random.Random
 
 /**
  * Full-size 2D Anu companion overlay.
  *
- * The overlay is intentionally kept as a single transparent image for now.
- * The asset can later be replaced by the layered Live2D/animation-ready
- * character without changing the window/gesture implementation.
+ * The character remains a single 2D transparent asset. Face animation is
+ * layered on top of that asset; no 3D/GLB/GLTF system is used.
  */
 class ZoyaOverlayService : Service() {
     private var windowManager: WindowManager? = null
-    private var companionView: ImageView? = null
+    private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var blinkView: BlinkOverlayView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
@@ -46,12 +51,23 @@ class ZoyaOverlayService : Service() {
         }
     }
 
+    private val blinkRunnable = object : Runnable {
+        override fun run() {
+            val overlay = blinkView ?: return
+            if (!moved && !longPressTriggered) {
+                overlay.blink()
+            }
+            // Natural-looking, deliberately irregular blink interval.
+            handler.postDelayed(this, (2800L..5600L).random())
+        }
+    }
+
     private val idleRunnable = object : Runnable {
         override fun run() {
             val view = companionView ?: return
 
             // Lightweight idle motion: breathing + tiny sway. This is deliberately
-            // GPU-cheap and works even before layered face animation is added.
+            // GPU-cheap and works independently of the face-animation layer.
             view.animate().cancel()
             when ((SystemClock.uptimeMillis() / 2500L).toInt() % 4) {
                 0 -> view.animate()
@@ -100,15 +116,32 @@ class ZoyaOverlayService : Service() {
     private fun showCompanion() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
+        val root = FrameLayout(this)
         val image = ImageView(this).apply {
             setImageResource(R.drawable.anu_floating_companion)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            isClickable = true
-            isFocusable = false
             contentDescription = "Anu floating companion"
-            setOnLongClickListener { true }
-            setOnTouchListener(::handleTouch)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
+
+        val faceOverlay = BlinkOverlayView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isClickable = false
+            isFocusable = false
+        }
+
+        root.addView(image)
+        root.addView(faceOverlay)
+        root.isClickable = true
+        root.isFocusable = false
+        root.setOnLongClickListener { true }
+        root.setOnTouchListener(::handleTouch)
 
         val density = resources.displayMetrics.density
         val configuredDp = runCatching {
@@ -141,11 +174,15 @@ class ZoyaOverlayService : Service() {
         }
 
         try {
-            windowManager?.addView(image, layoutParams)
-            companionView = image
+            windowManager?.addView(root, layoutParams)
+            companionView = root
+            blinkView = faceOverlay
             params = layoutParams
+
             handler.removeCallbacks(idleRunnable)
+            handler.removeCallbacks(blinkRunnable)
             handler.postDelayed(idleRunnable, 900L)
+            handler.postDelayed(blinkRunnable, 2600L)
         } catch (_: Exception) {
             stopSelf()
         }
@@ -199,7 +236,6 @@ class ZoyaOverlayService : Service() {
                         openAnu()
                     } else {
                         lastTapAt = now
-                        // Single tap activates Anu immediately.
                         openAnu()
                     }
                 } else if (moved) {
@@ -292,6 +328,7 @@ class ZoyaOverlayService : Service() {
             } catch (_: Exception) {
             }
         }
+        blinkView = null
         companionView = null
         params = null
         windowManager = null
@@ -299,6 +336,69 @@ class ZoyaOverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private class BlinkOverlayView(context: android.content.Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 3.2f
+            color = 0xFF4A2630.toInt()
+        }
+        private val path = Path()
+        private var blinkProgress = 0f
+
+        fun blink() {
+            if (blinkProgress > 0f || width <= 0 || height <= 0) return
+
+            animate().cancel()
+            blinkProgress = 0f
+            animate()
+                .setDuration(90L)
+                .alpha(1f)
+                .withStartAction { visibility = VISIBLE }
+                .withEndAction {
+                    animate()
+                        .setDuration(115L)
+                        .alpha(0f)
+                        .withEndAction {
+                            blinkProgress = 0f
+                            visibility = INVISIBLE
+                        }
+                        .start()
+                }
+                .start()
+
+            // The eyelid stroke is visible only during the short blink phase.
+            visibility = VISIBLE
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (visibility != VISIBLE) return
+
+            val w = width.toFloat()
+            val h = height.toFloat()
+
+            // Normalized face coordinates keep the effect aligned as the
+            // companion size changes. The marks are deliberately short and
+            // subtle so they read as a blink rather than a UI element.
+            val eyeY = h * 0.205f
+            val eyeHalfWidth = w * 0.042f
+            val leftEyeX = w * 0.455f
+            val rightEyeX = w * 0.545f
+
+            path.reset()
+            path.moveTo(leftEyeX - eyeHalfWidth, eyeY)
+            path.quadTo(leftEyeX, eyeY + h * 0.010f, leftEyeX + eyeHalfWidth, eyeY)
+            canvas.drawPath(path, paint)
+
+            path.reset()
+            path.moveTo(rightEyeX - eyeHalfWidth, eyeY)
+            path.quadTo(rightEyeX, eyeY + h * 0.010f, rightEyeX + eyeHalfWidth, eyeY)
+            canvas.drawPath(path, paint)
+        }
+    }
 
     companion object {
         fun start(context: android.content.Context) {
