@@ -47,7 +47,15 @@ class GeminiLiveClient(
     private var screenVisionExecutor: ScheduledExecutorService? = null
     @Volatile private var lastScreenFrameHash: String? = null
     private var latestResumptionHandle: String? = null
-    // Let the Live API own session lifetime; do not terminate an idle socket with\n    // client-side ping/pong or connection/write/read timeouts.\n    private val client = OkHttpClient.Builder()\n        .connectTimeout(0, TimeUnit.MILLISECONDS)\n        .readTimeout(0, TimeUnit.MILLISECONDS)\n        .writeTimeout(0, TimeUnit.MILLISECONDS)\n        .pingInterval(0, TimeUnit.MILLISECONDS)\n        .build()\n
+    // Let the Live API own session lifetime; do not terminate an idle socket with
+    // client-side ping/pong or connection/write/read timeouts.
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(0, TimeUnit.MILLISECONDS)
+        .build()
+
     fun connect(systemInstruction: String, tools: JSONArray) {
         disconnectSilently()
         if (apiKey.isBlank()) {
@@ -59,7 +67,7 @@ class GeminiLiveClient(
         terminalErrorSent = false
         pendingMessages.clear()
         // Mint a short-lived Live token first. This is the current client-to-server
-        // authentication path intended for Live API apps and avoids direct AQ-key
+        // authentication path intended for Live API apps and avoids direct API-key
         // WebSocket authentication compatibility problems.
         // Keep Anu's persona in the constrained Live session setup instead of
         // injecting it as a fake model turn after setup.
