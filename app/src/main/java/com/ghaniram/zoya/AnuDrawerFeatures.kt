@@ -231,7 +231,7 @@ internal object AnuDocumentContextStore {
         val name = prefs.getString(NAME_KEY, "")?.trim().orEmpty()
         val content = prefs.getString(CONTENT_KEY, "")?.trim().orEmpty()
         if (content.isBlank()) return ""
-        return "Document name: ${name.ifBlank { "Uploaded document" }}\nDocument text:\n$content"
+        return "Document name: " + name.ifBlank { "Uploaded document" } + "\nDocument text:\n" + content
     }
 
     fun clear(context: Context) {
@@ -245,34 +245,116 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var documents by remember { mutableStateOf(AnuDocumentStore.list(context)) }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
-            name = displayName(context, uri)
+            status = "Saving document…"
+            val result = withContext(Dispatchers.IO) { AnuDocumentStore.persist(context, uri) }
+            if (result.isFailure) {
+                status = result.exceptionOrNull()?.message ?: "Could not save document."
+                busy = false
+                return@launch
+            }
+            val record = result.getOrThrow()
             status = "Reading document…"
-            val result = withContext(Dispatchers.IO) { AnuDocumentReader.read(context, uri) }
-            if (result.isFailure) { status = result.exceptionOrNull()?.message ?: "Could not read document."; busy = false; return@launch }
-            val text = result.getOrThrow()
+            val textResult = withContext(Dispatchers.IO) { AnuDocumentReader.read(context, uri) }
+            if (textResult.isFailure) {
+                status = textResult.exceptionOrNull()?.message ?: "Could not read document."
+                documents = AnuDocumentStore.list(context)
+                busy = false
+                return@launch
+            }
+            val text = textResult.getOrThrow()
             val parts = text.chunked(14000).take(16)
-            val content = parts.mapIndexed { index, part -> "\n\n===== DOCUMENT PART ${index + 1} OF ${parts.size} =====\n$part" }.joinToString("")
-            AnuDocumentContextStore.save(context, name, content)
+            val content = parts.mapIndexed { index, part ->
+                "\n\n===== DOCUMENT PART " + (index + 1) + " OF " + parts.size + " =====\n" + part
+            }.joinToString("")
+            AnuDocumentContextStore.save(context, record.name, content)
             viewModel.onDocumentContextUpdated()
-            status = "Document saved privately. Ask Anu a question about it in Chat."
+            documents = AnuDocumentStore.list(context)
+            status = "Document saved. Ask Anu about it in Chat."
             busy = false
         }
     }
+
     Dialog(onDismissRequest = { if (!busy) onClose() }) {
-        Surface(shape = RoundedCornerShape(28.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
-            Column(Modifier.padding(22.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Documents", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary); IconButton(onClick = onClose, enabled = !busy) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) } }
-                Text("Upload up to 250 MB. Anu extracts readable content and analyzes it in Chat.", color = colors.textSecondary)
-                if (name.isNotBlank()) Text(name, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = colors.cardBackground,
+            border = BorderStroke(1.dp, colors.cardBorder)
+        ) {
+            Column(
+                Modifier.padding(22.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Documents", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    IconButton(onClick = onClose, enabled = !busy) {
+                        Icon(Icons.Default.Close, "Close", tint = colors.textSecondary)
+                    }
+                }
+                Text(
+                    "Upload up to 250 MB. Anu saves the original file in Documents/Anu and extracts readable content for Chat.",
+                    color = colors.textSecondary
+                )
                 if (status.isNotBlank()) Text(status, color = colors.textSecondary)
-                Button(onClick = { picker.launch(arrayOf("text/*", "application/pdf", "application/json", "application/xml", "application/zip", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(8.dp)); Text(if (busy) "Analyzing…" else "Choose document") }
-                OutlinedButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                if (documents.isEmpty()) {
+                    Text("No documents saved yet.", color = colors.textSecondary)
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        documents.forEach { doc ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.cardBackground,
+                                border = BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Outlined.InsertDriveFile, null, tint = colors.accentPrimary, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            doc.name,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            doc.mimeType + " • " + (doc.size / 1024L).coerceAtLeast(1L) + " KB",
+                                            color = colors.textSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.UploadFile, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (busy) "Saving…" else "Choose document")
+                }
+                OutlinedButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Close")
+                }
             }
         }
     }
