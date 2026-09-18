@@ -136,7 +136,10 @@ class ZoyaOverlayService : Service() {
                         image.rotation = wave * 1.35f
                     }
                 }
-                face.setAnimationClock(time)
+                val speaking = runCatching {
+                    ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
+                }.getOrDefault(false)
+                face.setAnimationClock(time, speaking)
             }
             handler.postDelayed(this, 33L)
         }
@@ -471,14 +474,16 @@ class ZoyaOverlayService : Service() {
         private var blinking = false
         private var animationClock = SystemClock.uptimeMillis()
         private var blinkVersion = 0L
+        private var isSpeaking = false
 
         // Actual facial landmarks measured from the supplied 1024x1536 artwork.
         private val leftEye = floatArrayOf(470f, 175f)
         private val rightEye = floatArrayOf(547f, 200f)
         private val mouth = floatArrayOf(513f, 232f)
 
-        fun setAnimationClock(time: Long) {
+        fun setAnimationClock(time: Long, speaking: Boolean) {
             animationClock = time
+            isSpeaking = speaking
             if (visibility != VISIBLE) visibility = VISIBLE
             invalidate()
         }
@@ -591,7 +596,7 @@ class ZoyaOverlayService : Service() {
             // Expression + talking animation. The original artwork remains the
             // base layer; these are small, localized facial changes only.
             val talkPulse = kotlin.math.sin(t * 2.0 * Math.PI / 0.34).toFloat()
-            val speaking = kotlin.math.sin(t * 2.0 * Math.PI / 0.9) > -0.2
+            val speaking = isSpeaking
             val mouthW: Float
             val mouthH: Float
 
