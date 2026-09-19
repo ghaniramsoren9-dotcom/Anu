@@ -167,11 +167,6 @@ object ZoyaSessionManager {
             { level -> if (connectionGeneration == generation) _state.update { it.copy(inputLevel = level) } },
             { level -> if (connectionGeneration == generation) _state.update { s -> s.copy(outputLevel = level, connectionState = if (level > 0.03f) ConnectionState.SPEAKING else s.connectionState) } }
         )
-        // Warm the microphone immediately. AudioEngine captures locally while the
-        // WebSocket performs setup, but GeminiLiveClient drops audio until setupComplete.
-        if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) {
-            audioEngine?.startRecording()
-        }
         val voice = settings?.selectedVoiceSpeaker?.takeIf { it.isNotBlank() } ?: "Kore"
         client = GeminiLiveClient(apiKey = apiKey, voiceName = voice, callbacks = object : GeminiLiveClient.Callbacks {
             private var currentUserId: String? = null
@@ -180,7 +175,7 @@ object ZoyaSessionManager {
             override fun onConnected() {
                 if (!isCurrentSession()) return
                 audioEngine?.startPlayback(); modelSpeaking = false
-                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) { _state.update { it.copy(connectionState = ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
+                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) { audioEngine?.startRecording(); _state.update { it.copy(connectionState = ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
                 else _state.update { it.copy(connectionState = ConnectionState.SPEAKING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
                 sessionRenewalJob?.cancel(); sessionRenewalJob = scope.launch { delay(8 * 60 * 1000L); if (isCurrentSession()) { _state.update { it.copy(error = "Refreshing Anu's Live session…") }; reconnect() } }
             }
@@ -220,31 +215,8 @@ object ZoyaSessionManager {
             }
             override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) audioEngine?.startRecording(); _state.update { it.copy(connectionState = if (prefs.getBoolean("active", false)) ConnectionState.LISTENING else ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
             override fun onTurnComplete() {
-                if (!isCurrentSession()) return
-                currentUserId = null
-                currentAnuId = null
-                _state.update { it.copy(isAnuResponding = false) }
-
-                if (proactivePlaybackOnly) {
-                    audioEngine?.whenPlaybackDrained {
-                        if (isCurrentSession()) {
-                            proactivePlaybackOnly = false
-                            disconnect()
-                        }
-                    }
-                    return
-                }
-
-                if (isCurrentSession() && prefs.getBoolean("active", false)) {
-                    // Do not wait for local AudioTrack drain before reopening
-                    // the mic. That old guard could leave Anu deaf for seconds.
-                    modelSpeaking = false
-                    audioEngine?.startRecording()
-                    _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f) }
-                    audioEngine?.whenPlaybackDrained {
-                        if (isCurrentSession()) _state.update { it.copy(outputLevel = 0f) }
-                    }
-                }
+                if (!isCurrentSession()) return; currentUserId = null; currentAnuId = null; _state.update { it.copy(isAnuResponding = false) }
+                audioEngine?.whenPlaybackDrained { if (proactivePlaybackOnly) { proactivePlaybackOnly = false; disconnect() } else if (isCurrentSession()) { modelSpeaking = false; audioEngine?.startRecording(); _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) } } }
             }
             override fun onToolCall(name: String, args: JSONObject, id: String) {
                 if (!isCurrentSession()) return
