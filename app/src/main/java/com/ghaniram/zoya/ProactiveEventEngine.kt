@@ -29,6 +29,11 @@ object ProactiveEventEngine {
     @Volatile private var currentTransport = -1
 
     fun dispatch(context: Context, event: String, key: String = event) {
+        // Accessibility foreground/screen events must never take over an active
+        // Gemini Live conversation or resurrect a session after the user turned
+        // the microphone off. Explicit reminders use dispatchReminder() instead.
+        val sessionPrefs = context.applicationContext.getSharedPreferences("anu_session", Context.MODE_PRIVATE)
+        if (sessionPrefs.getBoolean("active", false) || sessionPrefs.getBoolean("manual_mic_off", false)) return
         val now = SystemClock.elapsedRealtime()
         val stamp = lastDispatch.getOrPut(key) { AtomicLong(0L) }
         val previous = stamp.get()
