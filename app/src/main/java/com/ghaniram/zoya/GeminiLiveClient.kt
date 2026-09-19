@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 /** Direct Gemini Live API WebSocket client with long-session resumption and robust turn completions. */
 class GeminiLiveClient(
     private val apiKey: String,
-    private val model: String = "models/gemini-3.8-live",
+    private val model: String = "models/gemini-3.1-flash-live-preview",
     private val voiceName: String = "Kore",
     private val callbacks: Callbacks
 ) {
