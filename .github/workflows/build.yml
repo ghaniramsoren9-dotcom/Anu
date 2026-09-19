@@ -2,7 +2,7 @@ name: Build Anu APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, anu-2d-rig-complete ]
   workflow_dispatch:
 
 permissions:
