@@ -40,7 +40,7 @@ class AudioEngine(
         if (recordJob != null) return
         val minBuf = AudioRecord.getMinBufferSize(INPUT_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) { onInputLevel(0f); return }
-        val bufferSize = maxOf(minBuf * 2, 4096)
+        val bufferSize = maxOf(minBuf, (INPUT_SAMPLE_RATE * 2 * 40) / 1000)
         val record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, INPUT_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
         audioRecord = record
         try { record.startRecording() } catch (_: Exception) { record.release(); audioRecord = null; onInputLevel(0f); return }
@@ -69,7 +69,7 @@ class AudioEngine(
         if (audioTrack != null) return
         val minBuf = AudioTrack.getMinBufferSize(OUTPUT_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) return
-        val bufferSize = maxOf(minBuf * 2, 16384)
+        val bufferSize = maxOf(minBuf, 8192)
         val track = AudioTrack(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
             AudioFormat.Builder().setSampleRate(OUTPUT_SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
@@ -102,8 +102,15 @@ class AudioEngine(
         try {
             val bytes = Base64.decode(b64, Base64.NO_WRAP)
             if (bytes.isNotEmpty() && audioTrack != null) {
+                // The Live API can deliver generated PCM faster than realtime.
+                // Keep only a small playback lead so network bursts do not turn
+                // into a large audible delay.
+                val maxQueuedBytes = OUTPUT_SAMPLE_RATE * 2 / 5 // ~400 ms
+                if (pendingPlaybackBytes.get() + bytes.size > maxQueuedBytes) {
+                    return
+                }
                 pendingPlaybackBytes.addAndGet(bytes.size.toLong())
-                playbackQueue.put(bytes)
+                playbackQueue.offer(bytes)
             }
         } catch (_: Exception) {}
     }
