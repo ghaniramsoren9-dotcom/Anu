@@ -78,8 +78,8 @@ class GeminiLiveClient(
                     })
                     // Keep reconnects fast and preserve the live session context when the
                     // server gives us a resumable handle.
-                    latestResumptionHandle?.takeIf { it.isNotBlank() }?.let { handle ->
-                        put("sessionResumption", JSONObject().put("handle", handle))
+                    if (latestResumptionHandle?.isNotBlank() == true) {
+                        put("sessionResumption", JSONObject().put("handle", latestResumptionHandle))
                     } else {
                         put("sessionResumption", JSONObject())
                     }
