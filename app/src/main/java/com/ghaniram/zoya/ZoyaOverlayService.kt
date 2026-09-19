@@ -36,7 +36,7 @@ class ZoyaOverlayService : Service() {
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var blinkView: FaceAnimationView? = null
-    private var companionImage: View? = null
+    private var companionImage: AnuRigView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
