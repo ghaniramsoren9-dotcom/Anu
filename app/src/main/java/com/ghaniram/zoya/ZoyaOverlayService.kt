@@ -7,8 +7,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -28,15 +26,16 @@ import kotlin.random.Random
 /**
  * Full-size 2D Anu companion overlay.
  *
- * The character remains a single 2D transparent asset. Face animation is
- * layered on top of that asset; no 3D/GLB/GLTF system is used.
+ * The original transparent 2D artwork is rendered directly as one bitmap.
+ * No runtime body masking/rig is used here, so the complete character stays
+ * visually intact. Face animation is layered on top.
  */
 class ZoyaOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var blinkView: FaceAnimationView? = null
-    private var companionImage: AnuRigView? = null
+    private var companionImage: ImageView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
@@ -58,25 +57,19 @@ class ZoyaOverlayService : Service() {
     private val blinkRunnable = object : Runnable {
         override fun run() {
             val overlay = blinkView ?: return
-            if (!moved && !longPressTriggered) {
-                overlay.blink()
-            }
-            // Natural-looking, deliberately irregular blink interval.
+            if (!moved && !longPressTriggered) overlay.blink()
             handler.postDelayed(this, (2800L..5600L).random())
         }
     }
 
     private val animationFrameRunnable = object : Runnable {
         override fun run() {
-            val rig = companionImage
             val face = blinkView
-            if (rig != null && face != null) {
+            if (face != null) {
                 val time = SystemClock.uptimeMillis()
                 val speaking = runCatching {
                     ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
                 }.getOrDefault(false)
-
-                rig.setAnimationClock(time)
                 face.setAnimationClock(time, speaking)
             }
             handler.postDelayed(this, 33L)
@@ -88,27 +81,28 @@ class ZoyaOverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-
         if (companionView == null) showCompanion()
         return START_STICKY
     }
 
     private fun showCompanion() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-
         val root = FrameLayout(this).apply {
             visibility = View.VISIBLE
             alpha = 1f
         }
+
         val anuBitmap = createTransparentAnuBitmap()
-        val rigView = AnuRigView(this, anuBitmap).apply {
+        val characterView = ImageView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(anuBitmap)
             visibility = View.VISIBLE
             alpha = 1f
-            contentDescription = "Anu 2D rigged floating companion"
+            contentDescription = "Anu 2D floating companion"
         }
 
         val faceOverlay = FaceAnimationView(this, anuBitmap).apply {
@@ -122,7 +116,7 @@ class ZoyaOverlayService : Service() {
             alpha = 1f
         }
 
-        root.addView(rigView)
+        root.addView(characterView)
         root.addView(faceOverlay)
         root.isClickable = true
         root.isFocusable = false
@@ -133,9 +127,6 @@ class ZoyaOverlayService : Service() {
         val configuredDp = runCatching {
             AnuSettingsStore.getInstance(applicationContext).orbSizeDp
         }.getOrDefault(190f)
-
-        // 140–320dp keeps the full-body character usable without creating
-        // an oversized overlay on smaller screens.
         val sizeDp = configuredDp.coerceIn(140f, 320f)
         val sizePx = (sizeDp * density).toInt()
 
@@ -152,7 +143,7 @@ class ZoyaOverlayService : Service() {
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
+            android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 10
@@ -163,13 +154,12 @@ class ZoyaOverlayService : Service() {
             windowManager?.addView(root, layoutParams)
             root.visibility = View.VISIBLE
             root.alpha = 1f
-            rigView.visibility = View.VISIBLE
-            rigView.alpha = 1f
+            characterView.visibility = View.VISIBLE
+            characterView.alpha = 1f
             companionView = root
-            companionImage = rigView
+            companionImage = characterView
             blinkView = faceOverlay
             params = layoutParams
-
             handler.removeCallbacks(animationFrameRunnable)
             handler.removeCallbacks(blinkRunnable)
             handler.post(animationFrameRunnable)
@@ -182,9 +172,7 @@ class ZoyaOverlayService : Service() {
     private fun createTransparentAnuBitmap(): Bitmap? {
         val source = BitmapFactory.decodeResource(resources, R.drawable.anu_floating_companion)
             ?: return null
-
         if (source.config == Bitmap.Config.ALPHA_8) return source
-
         val bitmap = source.copy(Bitmap.Config.ARGB_8888, true)
         source.recycle()
 
@@ -192,7 +180,6 @@ class ZoyaOverlayService : Service() {
         val height = bitmap.height
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
         val visited = BooleanArray(pixels.size)
         val queue = IntArray(pixels.size)
         var head = 0
@@ -205,14 +192,12 @@ class ZoyaOverlayService : Service() {
                 Color.green(color) <= 45 &&
                 Color.blue(color) <= 45
         }
-
         fun enqueue(index: Int) {
             if (!visited[index] && isBackground(index)) {
                 visited[index] = true
                 queue[tail++] = index
             }
         }
-
         for (x in 0 until width) {
             enqueue(x)
             enqueue((height - 1) * width + x)
@@ -221,20 +206,16 @@ class ZoyaOverlayService : Service() {
             enqueue(y * width)
             enqueue(y * width + width - 1)
         }
-
         while (head < tail) {
             val index = queue[head++]
             pixels[index] = Color.TRANSPARENT
-
             val x = index % width
             val y = index / width
-
             if (x > 0) enqueue(index - 1)
             if (x < width - 1) enqueue(index + 1)
             if (y > 0) enqueue(index - width)
             if (y < height - 1) enqueue(index + width)
         }
-
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return bitmap
     }
@@ -242,7 +223,6 @@ class ZoyaOverlayService : Service() {
     private fun handleTouch(view: View, event: MotionEvent): Boolean {
         val wm = windowManager ?: return false
         val lp = params ?: return false
-
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
@@ -255,19 +235,15 @@ class ZoyaOverlayService : Service() {
                 handler.postDelayed(longPressRunnable, 650L)
                 return true
             }
-
             MotionEvent.ACTION_MOVE -> {
                 val dx = (event.rawX - downRawX).toInt()
                 val dy = (event.rawY - downRawY).toInt()
-
                 if (abs(dx) > 6 || abs(dy) > 6) {
                     moved = true
                     handler.removeCallbacks(longPressRunnable)
                 }
-
                 lp.x = downX + dx
                 lp.y = downY + dy
-
                 try {
                     wm.updateViewLayout(view, lp)
                 } catch (_: Exception) {
@@ -275,13 +251,10 @@ class ZoyaOverlayService : Service() {
                 }
                 return true
             }
-
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
-
                 if (!moved && !longPressTriggered) {
                     val now = SystemClock.uptimeMillis()
-
                     if (now - lastTapAt < 320L) {
                         lastTapAt = 0L
                         openAnu()
@@ -292,16 +265,13 @@ class ZoyaOverlayService : Service() {
                 } else if (moved) {
                     snapToEdge()
                 }
-
                 return true
             }
-
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
                 return true
             }
         }
-
         return false
     }
 
@@ -309,62 +279,47 @@ class ZoyaOverlayService : Service() {
         val wm = windowManager ?: return
         val lp = params ?: return
         val view = companionView ?: return
-
         val displayWidth = resources.displayMetrics.widthPixels
-        val targetX = if (lp.x + view.width / 2 < displayWidth / 2) {
-            10
-        } else {
-            max(10, displayWidth - view.width - 10)
-        }
-
+        val targetX = if (lp.x + view.width / 2 < displayWidth / 2) 10
+        else max(10, displayWidth - view.width - 10)
         val startX = lp.x
         val distance = abs(targetX - startX)
         val duration = (180L + distance * 2L).coerceAtMost(520L)
         val startTime = SystemClock.uptimeMillis()
-
         val snapRunnable = object : Runnable {
             override fun run() {
                 val elapsed = SystemClock.uptimeMillis() - startTime
                 val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
                 val eased = 1f - (1f - t) * (1f - t)
-
                 lp.x = (startX + (targetX - startX) * eased).toInt()
-
                 try {
                     wm.updateViewLayout(view, lp)
                 } catch (_: Exception) {
                     return
                 }
-
                 if (t < 1f) handler.postDelayed(this, 16L)
             }
         }
-
         handler.post(snapRunnable)
     }
 
     private fun openAnu() {
         try {
-            startActivity(
-                Intent(this, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    )
-                }
-            )
-        } catch (_: Exception) {
-        }
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            })
+        } catch (_: Exception) {}
     }
 
     private fun openControlCenter() {
         try {
-            startActivity(
-                Intent(this, ZoyaControlCenterActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
+            startActivity(Intent(this, ZoyaControlCenterActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
         } catch (_: Exception) {
             openAnu()
         }
@@ -372,14 +327,10 @@ class ZoyaOverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        handler.removeCallbacks(animationFrameRunnable)
         companionImage?.animate()?.cancel()
         companionView?.animate()?.cancel()
         companionView?.let {
-            try {
-                windowManager?.removeView(it)
-            } catch (_: Exception) {
-            }
+            try { windowManager?.removeView(it) } catch (_: Exception) {}
         }
         blinkView = null
         companionImage = null
@@ -390,229 +341,6 @@ class ZoyaOverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    /**
-     * True 2D cut-out rig built from the supplied Anu artwork.
-     *
-     * The original character is still one transparent bitmap, but it is
-     * separated at runtime into head, left/right arm and left/right leg
-     * layers. Each layer has its own pivot and transform, so the body parts
-     * can move independently without any 3D/GLB/GLTF system.
-     */
-    private class AnuRigView(
-        context: android.content.Context,
-        source: Bitmap?
-    ) : View(context) {
-
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-        }
-
-        private val base: Bitmap?
-        private val head: Bitmap?
-        private val leftArm: Bitmap?
-        private val rightArm: Bitmap?
-        private val leftLeg: Bitmap?
-        private val rightLeg: Bitmap?
-
-        private val headRect = intArrayOf(245, 0, 690, 380)
-        private val leftArmRect = intArrayOf(235, 285, 420, 665)
-        private val rightArmRect = intArrayOf(565, 250, 800, 595)
-        private val leftLegRect = intArrayOf(400, 760, 590, 1535)
-        private val rightLegRect = intArrayOf(505, 760, 735, 1535)
-
-        // Joint/pivot coordinates in the original 1024x1536 artwork.
-        private val headPivot = floatArrayOf(515f, 275f)
-        private val leftShoulder = floatArrayOf(365f, 365f)
-        private val rightShoulder = floatArrayOf(610f, 345f)
-        private val leftHip = floatArrayOf(485f, 790f)
-        private val rightHip = floatArrayOf(570f, 790f)
-
-        private var animationClock = SystemClock.uptimeMillis()
-
-        init {
-            val src = source
-            if (src == null) {
-                base = null
-                head = null
-                leftArm = null
-                rightArm = null
-                leftLeg = null
-                rightLeg = null
-            } else {
-                val masks = listOf(
-                polygon(
-                    270f, 0f, 650f, 0f, 690f, 120f, 675f, 285f,
-                    625f, 365f, 560f, 380f, 455f, 370f, 365f, 345f,
-                    280f, 300f, 245f, 170f
-                ),
-                polygon(
-                    290f, 300f, 390f, 315f, 415f, 405f, 385f, 500f,
-                    365f, 585f, 325f, 665f, 255f, 625f, 245f, 535f,
-                    275f, 430f
-                ),
-                polygon(
-                    565f, 250f, 675f, 265f, 750f, 345f, 800f, 430f,
-                    770f, 535f, 705f, 595f, 640f, 545f, 600f, 465f,
-                    575f, 390f
-                ),
-                polygon(
-                    405f, 760f, 535f, 755f, 570f, 900f, 545f, 1060f,
-                    510f, 1190f, 485f, 1320f, 470f, 1450f, 420f, 1535f,
-                    400f, 1410f, 420f, 1280f, 455f, 1130f, 480f, 1020f,
-                    445f, 900f
-                ),
-                polygon(
-                    515f, 760f, 625f, 760f, 690f, 900f, 675f, 1060f,
-                    650f, 1210f, 635f, 1360f, 620f, 1490f, 580f, 1535f,
-                    525f, 1490f, 540f, 1350f, 560f, 1200f, 575f, 1060f,
-                    555f, 930f
-                )
-            )
-
-            base = src.copy(Bitmap.Config.ARGB_8888, true)
-            masks.forEach { clearPolygon(base, it) }
-
-            head = extract(src, headRect, masks[0])
-            leftArm = extract(src, leftArmRect, masks[1])
-            rightArm = extract(src, rightArmRect, masks[2])
-            leftLeg = extract(src, leftLegRect, masks[3])
-                rightLeg = extract(src, rightLegRect, masks[4])
-            }
-        }
-
-        private fun polygon(vararg values: Float): Path {
-            val path = Path()
-            if (values.size >= 4) {
-                path.moveTo(values[0], values[1])
-                var i = 2
-                while (i + 1 < values.size) {
-                    path.lineTo(values[i], values[i + 1])
-                    i += 2
-                }
-                path.close()
-            }
-            return path
-        }
-
-        private fun clearPolygon(bitmap: Bitmap?, path: Path) {
-            if (bitmap == null) return
-            val canvas = Canvas(bitmap)
-            canvas.drawPath(path, clearPaint)
-        }
-
-        private fun extract(source: Bitmap, rect: IntArray, mask: Path): Bitmap {
-            val l = rect[0]
-            val t = rect[1]
-            val r = rect[2]
-            val b = rect[3]
-            val out = Bitmap.createBitmap(
-                (r - l).coerceAtLeast(1),
-                (b - t).coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
-            )
-            val canvas = Canvas(out)
-            val local = Path(mask)
-            local.offset(-l.toFloat(), -t.toFloat())
-            canvas.save()
-            canvas.clipPath(local)
-            canvas.drawBitmap(source, -l.toFloat(), -t.toFloat(), paint)
-            canvas.restore()
-            return out
-        }
-
-        fun setAnimationClock(time: Long) {
-            animationClock = time
-            invalidate()
-        }
-
-        private fun drawLayer(
-            canvas: Canvas,
-            bitmap: Bitmap?,
-            rect: IntArray,
-            pivotX: Float,
-            pivotY: Float,
-            scale: Float,
-            rotation: Float,
-            dx: Float,
-            dy: Float,
-            drawScale: Float
-        ) {
-            if (bitmap == null) return
-            val sx = scale * drawScale
-            val sy = scale * drawScale
-            canvas.save()
-            canvas.translate(dx, dy)
-            canvas.rotate(rotation, pivotX * drawScale, pivotY * drawScale)
-            canvas.scale(sx, sy, pivotX * drawScale, pivotY * drawScale)
-            val left = rect[0] * drawScale
-            val top = rect[1] * drawScale
-            canvas.drawBitmap(bitmap, left, top, paint)
-            canvas.restore()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val source = base ?: return
-            if (width <= 0 || height <= 0) return
-
-            val scale = minOf(width / 1024f, height / 1536f)
-            val offsetX = (width - 1024f * scale) * 0.5f
-            val offsetY = (height - 1536f * scale) * 0.5f
-
-            canvas.save()
-            canvas.translate(offsetX, offsetY)
-            canvas.scale(scale, scale)
-
-            // Base torso/skirt/hair layer.
-            canvas.drawBitmap(source, 0f, 0f, paint)
-
-            val t = animationClock / 1000f
-
-            // Independent head motion: subtle nod + side tilt.
-            val headBob = kotlin.math.sin(t * 2.0 * Math.PI / 3.1).toFloat() * 3.0f
-            val headTilt = kotlin.math.sin(t * 2.0 * Math.PI / 4.0).toFloat() * 2.2f
-            drawLayer(
-                canvas, head, headRect,
-                headPivot[0], headPivot[1],
-                1f, headTilt, 0f, headBob, 1f
-            )
-
-            // Left arm + hand: gentle natural swing.
-            val leftSwing = kotlin.math.sin(t * 2.0 * Math.PI / 2.9).toFloat() * 8.0f
-            drawLayer(
-                canvas, leftArm, leftArmRect,
-                leftShoulder[0], leftShoulder[1],
-                1f, leftSwing, 0f, 0f, 1f
-            )
-
-            // Right arm + hand: alternating movement so both sides are not synchronized.
-            val rightSwing = kotlin.math.sin(t * 2.0 * Math.PI / 3.7 + 1.2).toFloat() * 10.0f
-            drawLayer(
-                canvas, rightArm, rightArmRect,
-                rightShoulder[0], rightShoulder[1],
-                1f, rightSwing, 0f, 0f, 1f
-            )
-
-            // Legs: small alternating hip rotations keep the pose believable.
-            val leftLegSwing = kotlin.math.sin(t * 2.0 * Math.PI / 4.4).toFloat() * 3.0f
-            val rightLegSwing = kotlin.math.sin(t * 2.0 * Math.PI / 4.4 + Math.PI).toFloat() * 3.0f
-            drawLayer(
-                canvas, leftLeg, leftLegRect,
-                leftHip[0], leftHip[1],
-                1f, leftLegSwing, 0f, 0f, 1f
-            )
-            drawLayer(
-                canvas, rightLeg, rightLegRect,
-                rightHip[0], rightHip[1],
-                1f, rightLegSwing, 0f, 0f, 1f
-            )
-
-            canvas.restore()
-            postInvalidateDelayed(33L)
-        }
-    }
 
     private class FaceAnimationView(
         context: android.content.Context,
