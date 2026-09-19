@@ -522,7 +522,10 @@ class ZoyaOverlayService : Service() {
         }
 
         fun release() {
-            if (!sourceBitmap.isRecycled) sourceBitmap.recycle()
+            // MeshAnuView and FaceAnimationView share the same bitmap.
+            // Do not recycle it here: the sibling face view can still hold
+            // a reference during overlay removal. Let the bitmap become
+            // unreachable and be reclaimed safely by the GC instead.
         }
     }
 
