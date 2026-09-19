@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -78,34 +79,31 @@ class ZoyaOverlayService : Service() {
         }
     }
 
-    private val animationFrameRunnable = object : Runnable {
-        override fun run() {
+    private val animationFrameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
             val rig = rigView
             val face = faceView
-            if (rig != null && face != null) {
+            if (rig != null && face != null && companionView != null) {
                 val time = SystemClock.uptimeMillis()
                 val speaking = runCatching {
                     ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
                 }.getOrDefault(false)
-
-                // Keep Anu's torso/body fixed. Only the individual 2D bones
-                // (head, arms/hands and legs) are animated inside the rig.
                 rig.translationX = 0f
                 rig.translationY = 0f
                 rig.rotation = 0f
                 rig.scaleX = 1f
                 rig.scaleY = 1f
-
                 face.translationX = 0f
                 face.translationY = 0f
                 face.rotation = 0f
                 face.scaleX = 1f
                 face.scaleY = 1f
-
-                rig.setAnimationClock(time)
+                rig.setAnimationClock(time, speaking)
                 face.setAnimationClock(time, speaking, rig.headDx, rig.headDy, rig.headRotation)
             }
-            handler.postDelayed(this, 33L)
+            if (rigView != null && companionView != null) {
+                Choreographer.getInstance().postFrameCallback(this)
+            }
         }
     }
 
@@ -206,9 +204,9 @@ class ZoyaOverlayService : Service() {
             rigView = rig
             faceView = face
             params = layoutParams
-            handler.removeCallbacks(animationFrameRunnable)
+            Choreographer.getInstance().removeFrameCallback(animationFrameCallback)
             handler.removeCallbacks(blinkRunnable)
-            handler.post(animationFrameRunnable)
+            Choreographer.getInstance().postFrameCallback(animationFrameCallback)
             handler.postDelayed(blinkRunnable, 2600L)
         } catch (_: Exception) {
             stopSelf()
@@ -356,7 +354,7 @@ class ZoyaOverlayService : Service() {
     }
 
     private fun hideCompanion() {
-        handler.removeCallbacks(animationFrameRunnable)
+        Choreographer.getInstance().removeFrameCallback(animationFrameCallback)
         handler.removeCallbacks(blinkRunnable)
         handler.removeCallbacks(longPressRunnable)
 
@@ -452,19 +450,27 @@ class ZoyaOverlayService : Service() {
             return Pair(dx * co - dy * s - dx, dx * s + dy * co - dy)
         }
 
-        fun setAnimationClock(time: Long) {
+        fun setAnimationClock(time: Long, speaking: Boolean) {
             val t = time / 1000f
             // Deliberately visible idle motion. The torso stays fixed; only
             // localized head/arm/leg regions receive displacement.
-            val headX = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 22f
-            val headY = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 12f
-            val headAngle = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 5.5f
-            val leftArmX = sin(t * 2.0 * Math.PI / 2.8).toFloat() * 62f
-            val leftArmY = sin(t * 2.0 * Math.PI / 3.1 + 0.8f).toFloat() * 24f
-            val rightArmX = sin(t * 2.0 * Math.PI / 3.0 + 1.7f).toFloat() * 62f
-            val rightArmY = sin(t * 2.0 * Math.PI / 3.4 + 2.2f).toFloat() * 24f
-            val leftLegX = sin(t * 2.0 * Math.PI / 3.8 + 0.3f).toFloat() * 34f
-            val rightLegX = sin(t * 2.0 * Math.PI / 4.1 + 2.0f).toFloat() * 34f
+            val headX = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 30f
+            val headY = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 16f
+            val headAngle = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 7f
+            val leftArmX = sin(t * 2.0 * Math.PI / 2.8).toFloat() * 105f
+            val leftArmY = sin(t * 2.0 * Math.PI / 3.1 + 0.8f).toFloat() * 38f
+            val leftArmAngle = sin(t * 2.0 * Math.PI / 3.0 + 0.6f).toFloat() * 11f
+            val rightArmX = sin(t * 2.0 * Math.PI / 3.0 + 1.7f).toFloat() * 105f
+            val rightArmY = sin(t * 2.0 * Math.PI / 3.4 + 2.2f).toFloat() * 38f
+            val rightArmAngle = sin(t * 2.0 * Math.PI / 3.2 + 1.4f).toFloat() * 12f
+            val leftLegX = sin(t * 2.0 * Math.PI / 3.8 + 0.3f).toFloat() * 48f
+            val leftLegY = sin(t * 2.0 * Math.PI / 4.4 + 1.1f).toFloat() * 8f
+            val leftLegAngle = sin(t * 2.0 * Math.PI / 4.0 + 0.3f).toFloat() * 5f
+            val rightLegX = sin(t * 2.0 * Math.PI / 4.1 + 2.0f).toFloat() * 48f
+            val rightLegY = sin(t * 2.0 * Math.PI / 4.6 + 2.4f).toFloat() * 8f
+            val rightLegAngle = sin(t * 2.0 * Math.PI / 4.3 + 2.0f).toFloat() * 5f
+            val breathe = sin(t * 2.0 * Math.PI / 3.6).toFloat()
+            val bodySway = sin(t * 2.0 * Math.PI / 7.0 + 0.7f).toFloat() * 7f
 
             headDx = headX
             headDy = headY
@@ -476,31 +482,47 @@ class ZoyaOverlayService : Service() {
                 var dx = 0f
                 var dy = 0f
 
-                // Head: keep the neck/torso anchored by fading the influence
-                // toward the lower edge of the head region.
+                val rootWeight = influence(x, y, 515f, 760f, 360f, 700f)
+                dx += bodySway * rootWeight
+                dy += breathe * 4.5f * rootWeight
+
                 val hw = influence(x, y, 510f, 250f, 255f, 225f)
                 val headFade = (1f - ((y - 240f) / 260f).coerceIn(0f, 1f))
                 dx += headX * hw * headFade
                 dy += headY * hw * headFade
+                val hd = rotateDelta(x, y, 510f, 285f, headAngle)
+                dx += hd.first * hw * headFade
+                dy += hd.second * hw * headFade
 
-                // Arms: localized horizontal/vertical displacement gives a
-                // clearly visible pose change without creating duplicate layers.
-                val lw = influence(x, y, 360f, 610f, 150f, 300f)
+                val lw = influence(x, y, 360f, 610f, 165f, 315f)
                 dx += leftArmX * lw
                 dy += leftArmY * lw
+                val ld = rotateDelta(x, y, 375f, 440f, leftArmAngle)
+                dx += ld.first * lw
+                dy += ld.second * lw
 
-                val rw = influence(x, y, 665f, 560f, 155f, 300f)
+                val rw = influence(x, y, 665f, 560f, 170f, 320f)
                 dx += rightArmX * rw
                 dy += rightArmY * rw
+                val rd = rotateDelta(x, y, 625f, 435f, rightArmAngle)
+                dx += rd.first * rw
+                dy += rd.second * rw
 
-                // Legs: lower-body-only movement; hips remain substantially fixed.
-                val llw = influence(x, y, 455f, 1210f, 125f, 290f)
-                val llFade = ((y - 930f) / 280f).coerceIn(0f, 1f)
+                val llw = influence(x, y, 455f, 1210f, 135f, 300f)
+                val llFade = ((y - 900f) / 170f).coerceIn(0f, 1f)
                 dx += leftLegX * llw * llFade
+                dy += leftLegY * llw * llFade
+                val lld = rotateDelta(x, y, 455f, 900f, leftLegAngle)
+                dx += lld.first * llw * llFade
+                dy += lld.second * llw * llFade
 
-                val rlw = influence(x, y, 570f, 1210f, 125f, 300f)
-                val rlFade = ((y - 930f) / 290f).coerceIn(0f, 1f)
+                val rlw = influence(x, y, 570f, 1210f, 135f, 305f)
+                val rlFade = ((y - 900f) / 170f).coerceIn(0f, 1f)
                 dx += rightLegX * rlw * rlFade
+                dy += rightLegY * rlw * rlFade
+                val rld = rotateDelta(x, y, 570f, 900f, rightLegAngle)
+                dx += rld.first * rlw * rlFade
+                dy += rld.second * rlw * rlFade
 
                 animatedVerts[i] = x + dx
                 animatedVerts[i + 1] = y + dy
