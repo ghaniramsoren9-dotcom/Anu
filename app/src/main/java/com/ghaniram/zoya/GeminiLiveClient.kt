@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 /** Direct Gemini Live API WebSocket client with long-session resumption and robust turn completions. */
 class GeminiLiveClient(
     private val apiKey: String,
-    private val model: String = "models/gemini-3.1-flash-live-preview",
+    private val model: String = "models/gemini-3.8-live",
     private val voiceName: String = "Kore",
     private val callbacks: Callbacks
 ) {
@@ -76,6 +76,16 @@ class GeminiLiveClient(
                             })
                         })
                     })
+                    // Keep reconnects fast and preserve the live session context when the
+                    // server gives us a resumable handle.
+                    latestResumptionHandle?.takeIf { it.isNotBlank() }?.let { handle ->
+                        put("sessionResumption", JSONObject().put("handle", handle))
+                    } else {
+                        put("sessionResumption", JSONObject())
+                    }
+                    // Keep long-running audio sessions from accumulating an ever-growing
+                    // context. The system instruction is retained by the Live API.
+                    put("contextWindowCompression", JSONObject().put("triggerTokens", 32000))
                     put("outputAudioTranscription", JSONObject())
                     put("inputAudioTranscription", JSONObject())
                     put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction + " You are Anu, a proactive personal assistant. You may speak freely and assist the user with any task."))))
