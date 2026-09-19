@@ -105,7 +105,7 @@ class AudioEngine(
                 // The Live API can deliver generated PCM faster than realtime.
                 // Keep only a small playback lead so network bursts do not turn
                 // into a large audible delay.
-                val maxQueuedBytes = OUTPUT_SAMPLE_RATE * 2 / 5 // ~400 ms
+                val maxQueuedBytes = OUTPUT_SAMPLE_RATE * 2 * 2 / 5 // ~400 ms
                 if (pendingPlaybackBytes.get() + bytes.size > maxQueuedBytes) {
                     return
                 }
