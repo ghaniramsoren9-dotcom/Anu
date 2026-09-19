@@ -1,8 +1,10 @@
 package com.ghaniram.zoya
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -43,6 +45,14 @@ class ZoyaOverlayService : Service() {
     private var rigView: MeshAnuView? = null
     private var faceView: FaceAnimationView? = null
     private val handler = Handler(Looper.getMainLooper())
+
+    private val hideReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_HIDE) {
+                hideCompanion()
+            }
+        }
+    }
 
     private var lastTapAt = 0L
     private var downRawX = 0f
@@ -96,6 +106,16 @@ class ZoyaOverlayService : Service() {
             }
             handler.postDelayed(this, 33L)
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ContextCompat.registerReceiver(
+            this,
+            hideReceiver,
+            IntentFilter(ACTION_HIDE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -367,10 +387,10 @@ class ZoyaOverlayService : Service() {
             context.startService(Intent(context, ZoyaOverlayService::class.java))
         }
         fun stop(context: Context) {
-            // Hide the overlay without stopping the app/service lifecycle.
-            context.startService(Intent(context, ZoyaOverlayService::class.java).apply {
-                action = ACTION_HIDE
-            })
+            // The service is already running while the overlay is visible.
+            // Deliver the hide command directly so Android does not need to
+            // start/restart a background service just to turn the overlay off.
+            context.sendBroadcast(Intent(ACTION_HIDE).setPackage(context.packageName))
         }
     }
 
@@ -427,14 +447,20 @@ class ZoyaOverlayService : Service() {
 
         fun setAnimationClock(time: Long) {
             val t = time / 1000f
-            val headAngle = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 3.5f
-            val leftArmAngle = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 11f
-            val rightArmAngle = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 11f
-            val leftLegAngle = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 8f
-            val rightLegAngle = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 8f
+            // Deliberately visible idle motion. The torso stays fixed; only
+            // localized head/arm/leg regions receive displacement.
+            val headX = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 22f
+            val headY = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 12f
+            val headAngle = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 5.5f
+            val leftArmX = sin(t * 2.0 * Math.PI / 2.8).toFloat() * 62f
+            val leftArmY = sin(t * 2.0 * Math.PI / 3.1 + 0.8f).toFloat() * 24f
+            val rightArmX = sin(t * 2.0 * Math.PI / 3.0 + 1.7f).toFloat() * 62f
+            val rightArmY = sin(t * 2.0 * Math.PI / 3.4 + 2.2f).toFloat() * 24f
+            val leftLegX = sin(t * 2.0 * Math.PI / 3.8 + 0.3f).toFloat() * 34f
+            val rightLegX = sin(t * 2.0 * Math.PI / 4.1 + 2.0f).toFloat() * 34f
 
-            headDx = sin(t * 2.0 * Math.PI / 5.8).toFloat() * 7f
-            headDy = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 4f
+            headDx = headX
+            headDy = headY
             headRotation = headAngle
 
             for (i in originalVerts.indices step 2) {
@@ -443,30 +469,31 @@ class ZoyaOverlayService : Service() {
                 var dx = 0f
                 var dy = 0f
 
-                val hw = influence(x, y, 510f, 285f, 285f, 300f)
-                val hd = rotateDelta(x, y, 515f, 330f, headAngle)
-                dx += hd.first * hw + headDx * hw
-                dy += hd.second * hw + headDy * hw
+                // Head: keep the neck/torso anchored by fading the influence
+                // toward the lower edge of the head region.
+                val hw = influence(x, y, 510f, 250f, 255f, 225f)
+                val headFade = (1f - ((y - 240f) / 260f).coerceIn(0f, 1f))
+                dx += headX * hw * headFade
+                dy += headY * hw * headFade
 
-                val lw = influence(x, y, 350f, 635f, 145f, 250f)
-                val ld = rotateDelta(x, y, 385f, 470f, leftArmAngle)
-                dx += ld.first * lw
-                dy += ld.second * lw
+                // Arms: localized horizontal/vertical displacement gives a
+                // clearly visible pose change without creating duplicate layers.
+                val lw = influence(x, y, 360f, 610f, 150f, 300f)
+                dx += leftArmX * lw
+                dy += leftArmY * lw
 
-                val rw = influence(x, y, 670f, 500f, 150f, 260f)
-                val rd = rotateDelta(x, y, 640f, 410f, rightArmAngle)
-                dx += rd.first * rw
-                dy += rd.second * rw
+                val rw = influence(x, y, 665f, 560f, 155f, 300f)
+                dx += rightArmX * rw
+                dy += rightArmY * rw
 
-                val llw = influence(x, y, 455f, 1170f, 120f, 300f)
-                val lld = rotateDelta(x, y, 475f, 1010f, leftLegAngle)
-                dx += lld.first * llw
-                dy += lld.second * llw
+                // Legs: lower-body-only movement; hips remain substantially fixed.
+                val llw = influence(x, y, 455f, 1210f, 125f, 290f)
+                val llFade = ((y - 930f) / 280f).coerceIn(0f, 1f)
+                dx += leftLegX * llw * llFade
 
-                val rlw = influence(x, y, 570f, 1180f, 120f, 310f)
-                val rld = rotateDelta(x, y, 570f, 1010f, rightLegAngle)
-                dx += rld.first * rlw
-                dy += rld.second * rlw
+                val rlw = influence(x, y, 570f, 1210f, 125f, 300f)
+                val rlFade = ((y - 930f) / 290f).coerceIn(0f, 1f)
+                dx += rightLegX * rlw * rlFade
 
                 animatedVerts[i] = x + dx
                 animatedVerts[i + 1] = y + dy
