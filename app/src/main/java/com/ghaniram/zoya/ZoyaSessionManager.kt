@@ -55,11 +55,11 @@ object ZoyaSessionManager {
     }
 
     fun setLanguage(lang: ZoyaLanguage) { ensureInitialized(); prefs.edit().putString("language", lang.name).apply(); _state.update { it.copy(language = lang, quote = idleQuotes[lang]?.random().orEmpty()) } }
-    fun connect() { ensureInitialized(); prefs.edit().putBoolean("active", true).apply(); startForegroundService(); connectInternal() }
+    fun connect() { ensureInitialized(); prefs.edit().putBoolean("active", true).putBoolean("manual_mic_off", false).apply(); startForegroundService(); connectInternal() }
     fun connectForProactive(prompt: String) { ensureInitialized(); val wasDisconnected = _state.value.connectionState == ConnectionState.DISCONNECTED; if (wasDisconnected) { proactivePlaybackOnly = true; connectInternal() }; sendText(prompt) }
 
     fun disconnect() {
-        ensureInitialized(); prefs.edit().putBoolean("active", false).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
+        ensureInitialized(); prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
         proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; stopForegroundService()
         _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
     }
