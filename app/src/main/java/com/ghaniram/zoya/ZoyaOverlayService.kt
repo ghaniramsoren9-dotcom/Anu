@@ -359,6 +359,12 @@ class ZoyaOverlayService : Service() {
         handler.removeCallbacks(animationFrameRunnable)
         handler.removeCallbacks(blinkRunnable)
         handler.removeCallbacks(longPressRunnable)
+
+        // Stop the face view before releasing the shared bitmap. The face
+        // view previously scheduled delayed invalidations, so it could draw
+        // once more after the overlay was removed/released.
+        faceView?.visibility = View.GONE
+
         companionView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         rigView?.release()
         faceView = null
@@ -654,7 +660,6 @@ class ZoyaOverlayService : Service() {
                 }
             }
             canvas.restore()
-            postInvalidateDelayed(33L)
         }
     }
 }
