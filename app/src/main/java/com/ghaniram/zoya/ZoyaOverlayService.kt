@@ -440,9 +440,8 @@ class ZoyaOverlayService : Service() {
                 rightArm = null
                 leftLeg = null
                 rightLeg = null
-                return@init
-            }
-            val masks = listOf(
+            } else {
+                val masks = listOf(
                 polygon(
                     270f, 0f, 650f, 0f, 690f, 120f, 675f, 285f,
                     625f, 365f, 560f, 380f, 455f, 370f, 365f, 345f,
@@ -479,7 +478,8 @@ class ZoyaOverlayService : Service() {
             leftArm = extract(src, leftArmRect, masks[1])
             rightArm = extract(src, rightArmRect, masks[2])
             leftLeg = extract(src, leftLegRect, masks[3])
-            rightLeg = extract(src, rightLegRect, masks[4])
+                rightLeg = extract(src, rightLegRect, masks[4])
+            }
         }
 
         private fun polygon(vararg values: Float): Path {
