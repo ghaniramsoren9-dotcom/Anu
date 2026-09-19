@@ -11,7 +11,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.BlurMaskFilter
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -381,7 +380,7 @@ class ZoyaOverlayService : Service() {
         private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             isAntiAlias = true
-            maskFilter = BlurMaskFilter(3.5f, BlurMaskFilter.Blur.NORMAL)
+            style = Paint.Style.FILL
         }
         private val sourceBitmap = source.copy(Bitmap.Config.ARGB_8888, true)
         private val baseBitmap: Bitmap
@@ -494,11 +493,15 @@ class ZoyaOverlayService : Service() {
             val result = Bitmap.createBitmap(sourceBitmap.width, sourceBitmap.height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(result)
             canvas.drawBitmap(sourceBitmap, 0f, 0f, paint)
-            drawMask(canvas, headCutPath(), PorterDuff.Mode.DST_OUT)
-            drawMask(canvas, leftArmCutPath(), PorterDuff.Mode.DST_OUT)
-            drawMask(canvas, rightArmCutPath(), PorterDuff.Mode.DST_OUT)
-            drawMask(canvas, leftLegCutPath(), PorterDuff.Mode.DST_OUT)
-            drawMask(canvas, rightLegCutPath(), PorterDuff.Mode.DST_OUT)
+            // Remove exactly the same regions that are rebuilt as moving
+            // layers below. The previous narrow cut masks left the original
+            // artwork visible underneath the wider motion layers, producing
+            // duplicate/ghost body parts.
+            drawMask(canvas, headPartPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, leftArmPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, rightArmPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, leftLegPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, rightLegPath(), PorterDuff.Mode.DST_OUT)
             return result
         }
 
@@ -541,14 +544,15 @@ class ZoyaOverlayService : Service() {
 
         fun setAnimationClock(time: Long) {
             val t = time / 1000f
-            headDx = sin(t * 2.0 * Math.PI / 5.8).toFloat() * 5.0f
-            headDy = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 3.0f
-            headRotation = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 2.2f
+            headDx = sin(t * 2.0 * Math.PI / 5.8).toFloat() * 7.0f
+            headDy = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 4.0f
+            headRotation = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 3.0f
 
-            leftArmAngle = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 5.0f
-            rightArmAngle = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 5.0f
-            leftLegAngle = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 5.0f
-            rightLegAngle = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 5.0f
+            // Deliberately visible motion; the torso itself remains fixed.
+            leftArmAngle = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 9.0f
+            rightArmAngle = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 9.0f
+            leftLegAngle = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 7.0f
+            rightLegAngle = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 7.0f
             invalidate()
         }
 
