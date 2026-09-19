@@ -36,7 +36,7 @@ class ZoyaOverlayService : Service() {
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var blinkView: FaceAnimationView? = null
-    private var companionImage: ImageView? = null
+    private var companionImage: View? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var lastTapAt = 0L
@@ -432,7 +432,16 @@ class ZoyaOverlayService : Service() {
         private var animationClock = SystemClock.uptimeMillis()
 
         init {
-            val src = source ?: return
+            val src = source
+            if (src == null) {
+                base = null
+                head = null
+                leftArm = null
+                rightArm = null
+                leftLeg = null
+                rightLeg = null
+                return@init
+            }
             val masks = listOf(
                 polygon(
                     270f, 0f, 650f, 0f, 690f, 120f, 675f, 285f,
