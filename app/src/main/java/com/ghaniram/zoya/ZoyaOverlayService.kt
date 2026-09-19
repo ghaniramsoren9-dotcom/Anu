@@ -436,19 +436,19 @@ class ZoyaOverlayService : Service() {
         fun setAnimationClock(time: Long) {
             val t = time / 1000f
 
-            headDx = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 5.5f
-            headDy = sin(t * 2.0 * Math.PI / 3.9).toFloat() * 3.5f
-            headRotation = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 6.0f
+            headDx = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 12.0f
+            headDy = sin(t * 2.0 * Math.PI / 3.6).toFloat() * 8.0f
+            headRotation = sin(t * 2.0 * Math.PI / 4.4).toFloat() * 12.0f
 
-            val leftUpper = sin(t * 2.0 * Math.PI / 3.8).toFloat() * 9.0f
-            val leftForearm = sin(t * 2.0 * Math.PI / 2.9 + 0.8f).toFloat() * 12.0f
-            val rightUpper = sin(t * 2.0 * Math.PI / 4.1 + 1.4f).toFloat() * 8.0f
-            val rightForearm = sin(t * 2.0 * Math.PI / 3.0 + 2.1f).toFloat() * 11.0f
+            val leftUpper = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 18.0f
+            val leftForearm = sin(t * 2.0 * Math.PI / 2.7 + 0.8f).toFloat() * 24.0f
+            val rightUpper = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 16.0f
+            val rightForearm = sin(t * 2.0 * Math.PI / 2.8 + 2.1f).toFloat() * 22.0f
 
-            val leftThigh = sin(t * 2.0 * Math.PI / 4.8 + 0.4f).toFloat() * 4.0f
-            val leftShin = sin(t * 2.0 * Math.PI / 3.7 + 1.2f).toFloat() * 5.5f
-            val rightThigh = sin(t * 2.0 * Math.PI / 5.2 + 2.0f).toFloat() * 4.0f
-            val rightShin = sin(t * 2.0 * Math.PI / 4.0 + 2.7f).toFloat() * 5.5f
+            val leftThigh = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 9.0f
+            val leftShin = sin(t * 2.0 * Math.PI / 3.4 + 1.2f).toFloat() * 12.0f
+            val rightThigh = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 9.0f
+            val rightShin = sin(t * 2.0 * Math.PI / 3.6 + 2.7f).toFloat() * 12.0f
 
             buildMesh(
                 leftUpper, leftForearm,
