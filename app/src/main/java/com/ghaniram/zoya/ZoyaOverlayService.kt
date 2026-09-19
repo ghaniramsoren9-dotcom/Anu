@@ -334,6 +334,18 @@ class ZoyaOverlayService : Service() {
         }
     }
 
+    private fun hideCompanion() {
+        handler.removeCallbacks(animationFrameRunnable)
+        handler.removeCallbacks(blinkRunnable)
+        handler.removeCallbacks(longPressRunnable)
+        companionView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        rigView?.release()
+        faceView = null
+        rigView = null
+        companionView = null
+        params = null
+    }
+
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         companionView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
