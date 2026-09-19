@@ -401,16 +401,27 @@ class ZoyaOverlayService : Service() {
         }
     }
 
-    /** Single-bitmap 2D deformation rig: no duplicated cut-out layers. */
+    /**
+     * Proper 2D skeletal-style rig using a weighted bitmap mesh.
+     *
+     * The artwork remains one transparent 2D texture. A set of logical bones
+     * (root, head, both arms and both legs) drives weighted vertices. This
+     * avoids the old duplicated-layer/polygon-mask approach and keeps the
+     * character as one coherent image while allowing localized joint motion.
+     */
     private class MeshAnuView(
         context: Context,
         private val sourceBitmap: Bitmap
     ) : View(context) {
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { isFilterBitmap = true }
-        private val meshWidth = 16
-        private val meshHeight = 24
-        private val originalVerts = FloatArray((meshWidth + 1) * (meshHeight + 1) * 2)
-        private val animatedVerts = originalVerts.copyOf()
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            isFilterBitmap = true
+        }
+
+        private val meshWidth = 24
+        private val meshHeight = 36
+        private val vertexCount = (meshWidth + 1) * (meshHeight + 1)
+        private val originalVerts = FloatArray(vertexCount * 2)
+        private val animatedVerts = FloatArray(vertexCount * 2)
 
         var headDx = 0f
             private set
@@ -427,105 +438,264 @@ class ZoyaOverlayService : Service() {
                     val i = (row * (meshWidth + 1) + col) * 2
                     originalVerts[i] = x
                     originalVerts[i + 1] = y
+                    animatedVerts[i] = x
+                    animatedVerts[i + 1] = y
                 }
             }
         }
 
-        private fun smooth(v: Float): Float {
+        private data class Bone(
+            val pivotX: Float,
+            val pivotY: Float,
+            val radiusX: Float,
+            val radiusY: Float,
+            val maxRotation: Float,
+            val maxX: Float,
+            val maxY: Float,
+            val phase: Float
+        )
+
+        private val headBone = Bone(
+            pivotX = 515f, pivotY = 285f,
+            radiusX = 255f, radiusY = 220f,
+            maxRotation = 4.5f, maxX = 13f, maxY = 7f,
+            phase = 0f
+        )
+
+        private val leftArmBone = Bone(
+            pivotX = 375f, pivotY = 430f,
+            radiusX = 190f, radiusY = 330f,
+            maxRotation = 7f, maxX = 34f, maxY = 13f,
+            phase = 1.7f
+        )
+
+        private val rightArmBone = Bone(
+            pivotX = 620f, pivotY = 425f,
+            radiusX = 205f, radiusY = 340f,
+            maxRotation = 8f, maxX = 38f, maxY = 14f,
+            phase = 3.1f
+        )
+
+        private val leftLegBone = Bone(
+            pivotX = 470f, pivotY = 810f,
+            radiusX = 155f, radiusY = 560f,
+            maxRotation = 4.5f, maxX = 22f, maxY = 3f,
+            phase = 0.9f
+        )
+
+        private val rightLegBone = Bone(
+            pivotX = 575f, pivotY = 810f,
+            radiusX = 165f, radiusY = 570f,
+            maxRotation = 4.5f, maxX = 22f, maxY = 3f,
+            phase = 3.8f
+        )
+
+        private fun smoothStep(v: Float): Float {
             val t = v.coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
 
-        private fun influence(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float): Float {
+        private fun ellipseWeight(
+            x: Float,
+            y: Float,
+            cx: Float,
+            cy: Float,
+            rx: Float,
+            ry: Float
+        ): Float {
             val dx = (x - cx) / rx
             val dy = (y - cy) / ry
-            val d = dx * dx + dy * dy
-            return if (d >= 1f) 0f else smooth(1f - d)
+            val d2 = dx * dx + dy * dy
+            if (d2 >= 1f) return 0f
+            return smoothStep(1f - d2)
         }
 
-        private fun rotateDelta(x: Float, y: Float, px: Float, py: Float, angleDeg: Float): Pair<Float, Float> {
-            val a = Math.toRadians(angleDeg.toDouble())
-            val s = kotlin.math.sin(a).toFloat()
-            val co = kotlin.math.cos(a).toFloat()
-            val dx = x - px
-            val dy = y - py
-            return Pair(dx * co - dy * s - dx, dx * s + dy * co - dy)
+        private fun boneWeight(x: Float, y: Float, bone: Bone): Float {
+            var weight = ellipseWeight(
+                x, y,
+                bone.pivotX, bone.pivotY,
+                bone.radiusX, bone.radiusY
+            )
+
+            // Keep the torso/root stable. Each limb/head influence fades near
+            // its joint instead of cutting a hard polygon through the artwork.
+            when (bone) {
+                headBone -> {
+                    val lowerFade = 1f - ((y - 300f) / 190f).coerceIn(0f, 1f)
+                    weight *= lowerFade
+                }
+                leftArmBone -> {
+                    val shoulderFade = ((y - 330f) / 150f).coerceIn(0f, 1f)
+                    weight *= 0.25f + 0.75f * shoulderFade
+                    if (x > 470f) weight *= 0.35f
+                }
+                rightArmBone -> {
+                    val shoulderFade = ((y - 330f) / 150f).coerceIn(0f, 1f)
+                    weight *= 0.25f + 0.75f * shoulderFade
+                    if (x < 490f) weight *= 0.35f
+                }
+                leftLegBone, rightLegBone -> {
+                    val hipFade = ((y - 760f) / 150f).coerceIn(0f, 1f)
+                    weight *= 0.18f + 0.82f * hipFade
+                }
+            }
+            return weight.coerceIn(0f, 1f)
+        }
+
+        private fun transformedDelta(
+            x: Float,
+            y: Float,
+            bone: Bone,
+            timeSeconds: Float
+        ): Pair<Float, Float> {
+            val rotation = kotlin.math.sin(
+                timeSeconds * (2.0 * Math.PI / when (bone) {
+                    headBone -> 5.4
+                    leftArmBone -> 3.1
+                    rightArmBone -> 3.4
+                    leftLegBone -> 4.6
+                    else -> 4.9
+                }) + bone.phase
+            ).toFloat() * bone.maxRotation
+
+            val tx = kotlin.math.sin(
+                timeSeconds * (2.0 * Math.PI / when (bone) {
+                    headBone -> 5.8
+                    leftArmBone -> 3.8
+                    rightArmBone -> 4.1
+                    leftLegBone -> 4.8
+                    else -> 5.1
+                }) + bone.phase
+            ).toFloat() * bone.maxX
+
+            val ty = kotlin.math.sin(
+                timeSeconds * (2.0 * Math.PI / when (bone) {
+                    headBone -> 6.2
+                    leftArmBone -> 4.2
+                    rightArmBone -> 4.4
+                    leftLegBone -> 5.2
+                    else -> 5.5
+                }) + bone.phase + 0.8f
+            ).toFloat() * bone.maxY
+
+            val radians = Math.toRadians(rotation.toDouble())
+            val s = kotlin.math.sin(radians).toFloat()
+            val c = kotlin.math.cos(radians).toFloat()
+            val dx = x - bone.pivotX
+            val dy = y - bone.pivotY
+            val rotatedX = dx * c - dy * s
+            val rotatedY = dx * s + dy * c
+
+            return Pair(
+                rotatedX - dx + tx,
+                rotatedY - dy + ty
+            )
         }
 
         fun setAnimationClock(time: Long) {
             val t = time / 1000f
-            // Deliberately visible idle motion. The torso stays fixed; only
-            // localized head/arm/leg regions receive displacement.
-            val headX = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 22f
-            val headY = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 12f
-            val headAngle = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 5.5f
-            val leftArmX = sin(t * 2.0 * Math.PI / 2.8).toFloat() * 62f
-            val leftArmY = sin(t * 2.0 * Math.PI / 3.1 + 0.8f).toFloat() * 24f
-            val rightArmX = sin(t * 2.0 * Math.PI / 3.0 + 1.7f).toFloat() * 62f
-            val rightArmY = sin(t * 2.0 * Math.PI / 3.4 + 2.2f).toFloat() * 24f
-            val leftLegX = sin(t * 2.0 * Math.PI / 3.8 + 0.3f).toFloat() * 34f
-            val rightLegX = sin(t * 2.0 * Math.PI / 4.1 + 2.0f).toFloat() * 34f
 
-            headDx = headX
-            headDy = headY
-            headRotation = headAngle
+            // Public head state is shared with the facial animation layer so
+            // eyes/mouth stay locked to the moving head.
+            headDx = kotlin.math.sin(t * 2.0 * Math.PI / 5.8).toFloat() * headBone.maxX
+            headDy = kotlin.math.sin(t * 2.0 * Math.PI / 6.2 + 0.8f).toFloat() * headBone.maxY
+            headRotation = kotlin.math.sin(t * 2.0 * Math.PI / 5.4).toFloat() * headBone.maxRotation
 
             for (i in originalVerts.indices step 2) {
                 val x = originalVerts[i]
                 val y = originalVerts[i + 1]
+
+                var wHead = boneWeight(x, y, headBone)
+                var wLeftArm = boneWeight(x, y, leftArmBone)
+                var wRightArm = boneWeight(x, y, rightArmBone)
+                var wLeftLeg = boneWeight(x, y, leftLegBone)
+                var wRightLeg = boneWeight(x, y, rightLegBone)
+
+                // Legs begin below the skirt so the waist/skirt remains stable.
+                val legGate = smoothStep(((y - 790f) / 170f).coerceIn(0f, 1f))
+                wLeftLeg *= legGate
+                wRightLeg *= legGate
+
+                // The upper head influence must not deform the chest.
+                val headGate = 1f - smoothStep(((y - 345f) / 130f).coerceIn(0f, 1f))
+                wHead *= headGate
+
+                val total = wHead + wLeftArm + wRightArm + wLeftLeg + wRightLeg
+                if (total > 1f) {
+                    val inv = 1f / total
+                    wHead *= inv
+                    wLeftArm *= inv
+                    wRightArm *= inv
+                    wLeftLeg *= inv
+                    wRightLeg *= inv
+                }
+
                 var dx = 0f
                 var dy = 0f
 
-                // Head: keep the neck/torso anchored by fading the influence
-                // toward the lower edge of the head region.
-                val hw = influence(x, y, 510f, 250f, 255f, 225f)
-                val headFade = (1f - ((y - 240f) / 260f).coerceIn(0f, 1f))
-                dx += headX * hw * headFade
-                dy += headY * hw * headFade
-
-                // Arms: localized horizontal/vertical displacement gives a
-                // clearly visible pose change without creating duplicate layers.
-                val lw = influence(x, y, 360f, 610f, 150f, 300f)
-                dx += leftArmX * lw
-                dy += leftArmY * lw
-
-                val rw = influence(x, y, 665f, 560f, 155f, 300f)
-                dx += rightArmX * rw
-                dy += rightArmY * rw
-
-                // Legs: lower-body-only movement; hips remain substantially fixed.
-                val llw = influence(x, y, 455f, 1210f, 125f, 290f)
-                val llFade = ((y - 930f) / 280f).coerceIn(0f, 1f)
-                dx += leftLegX * llw * llFade
-
-                val rlw = influence(x, y, 570f, 1210f, 125f, 300f)
-                val rlFade = ((y - 930f) / 290f).coerceIn(0f, 1f)
-                dx += rightLegX * rlw * rlFade
+                if (wHead > 0f) {
+                    val d = transformedDelta(x, y, headBone, t)
+                    dx += d.first * wHead
+                    dy += d.second * wHead
+                }
+                if (wLeftArm > 0f) {
+                    val d = transformedDelta(x, y, leftArmBone, t)
+                    dx += d.first * wLeftArm
+                    dy += d.second * wLeftArm
+                }
+                if (wRightArm > 0f) {
+                    val d = transformedDelta(x, y, rightArmBone, t)
+                    dx += d.first * wRightArm
+                    dy += d.second * wRightArm
+                }
+                if (wLeftLeg > 0f) {
+                    val d = transformedDelta(x, y, leftLegBone, t)
+                    dx += d.first * wLeftLeg
+                    dy += d.second * wLeftLeg
+                }
+                if (wRightLeg > 0f) {
+                    val d = transformedDelta(x, y, rightLegBone, t)
+                    dx += d.first * wRightLeg
+                    dy += d.second * wRightLeg
+                }
 
                 animatedVerts[i] = x + dx
                 animatedVerts[i + 1] = y + dy
             }
+
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (width <= 0 || height <= 0) return
-            val scale = minOf(width.toFloat() / sourceBitmap.width, height.toFloat() / sourceBitmap.height)
+
+            val scale = minOf(
+                width.toFloat() / sourceBitmap.width,
+                height.toFloat() / sourceBitmap.height
+            )
             val ox = (width - sourceBitmap.width * scale) * 0.5f
             val oy = (height - sourceBitmap.height * scale) * 0.5f
+
             canvas.save()
             canvas.translate(ox, oy)
             canvas.scale(scale, scale)
-            canvas.drawBitmapMesh(sourceBitmap, meshWidth, meshHeight, animatedVerts, 0, null, 0, paint)
+            canvas.drawBitmapMesh(
+                sourceBitmap,
+                meshWidth,
+                meshHeight,
+                animatedVerts,
+                0,
+                null,
+                0,
+                paint
+            )
             canvas.restore()
         }
 
         fun release() {
-            // MeshAnuView and FaceAnimationView share the same bitmap.
-            // Do not recycle it here: the sibling face view can still hold
-            // a reference during overlay removal. Let the bitmap become
-            // unreachable and be reclaimed safely by the GC instead.
+            // The bitmap is shared with FaceAnimationView. Do not recycle it
+            // here; the owner becomes unreachable after overlay removal.
         }
     }
 
