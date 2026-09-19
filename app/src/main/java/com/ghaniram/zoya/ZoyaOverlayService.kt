@@ -8,6 +8,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.BlurMaskFilter
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -36,7 +41,7 @@ class ZoyaOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
-    private var rigView: AnuRigView? = null
+    private var rigView: LayeredAnuView? = null
     private var faceView: FaceAnimationView? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -115,7 +120,7 @@ class ZoyaOverlayService : Service() {
             return
         }
 
-        val rig = AnuRigView(this, anuBitmap).apply {
+        val rig = LayeredAnuView(this, anuBitmap).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -324,6 +329,7 @@ class ZoyaOverlayService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         companionView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        rigView?.release()
         faceView = null
         rigView = null
         companionView = null
@@ -357,22 +363,33 @@ class ZoyaOverlayService : Service() {
      * This avoids the vertical-slice/clipping failure caused by the previous
      * polygon-mask experiment.
      */
-    private class AnuRigView(
+    /**
+     * Real layered 2D cut-out rig.
+     *
+     * The original transparent artwork is split once at startup into a fixed
+     * torso/base layer plus five alpha-masked motion layers. Each motion layer
+     * is transformed with Canvas around a real joint. The torso never moves.
+     * No mesh warping, 3D, GLB or GLTF is involved.
+     */
+    private class LayeredAnuView(
         context: Context,
-        private val bitmap: Bitmap
+        source: Bitmap
     ) : View(context) {
-        private val meshCols = 17
-        private val meshRows = 29
-        private val vertices = FloatArray(meshCols * meshRows * 2)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             isFilterBitmap = true
         }
-
-        init {
-            // BitmapMesh deformation is rendered in software for predictable
-            // per-vertex movement on the overlay across Android GPU paths.
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            isAntiAlias = true
+            maskFilter = BlurMaskFilter(3.5f, BlurMaskFilter.Blur.NORMAL)
         }
+        private val sourceBitmap = source.copy(Bitmap.Config.ARGB_8888, true)
+        private val baseBitmap: Bitmap
+        private val headLayer: Layer
+        private val leftArmLayer: Layer
+        private val rightArmLayer: Layer
+        private val leftLegLayer: Layer
+        private val rightLegLayer: Layer
 
         var headDx = 0f
             private set
@@ -381,199 +398,202 @@ class ZoyaOverlayService : Service() {
         var headRotation = 0f
             private set
 
-        private fun smoothstep(value: Float): Float {
-            val v = value.coerceIn(0f, 1f)
-            return v * v * (3f - 2f * v)
+        private data class Layer(val bitmap: Bitmap, val left: Int, val top: Int)
+
+        init {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            baseBitmap = buildBase()
+            headLayer = buildLayer(headPartPath())
+            leftArmLayer = buildLayer(leftArmPath())
+            rightArmLayer = buildLayer(rightArmPath())
+            leftLegLayer = buildLayer(leftLegPath())
+            rightLegLayer = buildLayer(rightLegPath())
         }
 
-        private fun ellipseInfluence(
-            x: Float,
-            y: Float,
-            cx: Float,
-            cy: Float,
-            radiusX: Float,
-            radiusY: Float
-        ): Float {
-            val dx = (x - cx) / radiusX
-            val dy = (y - cy) / radiusY
-            val d = dx * dx + dy * dy
-            return if (d >= 1f) 0f else smoothstep(1f - d)
+        private fun pathOf(points: Array<FloatArray>): Path {
+            return Path().apply {
+                moveTo(points[0][0], points[0][1])
+                for (i in 1 until points.size) lineTo(points[i][0], points[i][1])
+                close()
+            }
         }
 
-        private fun sideInfluence(x: Float, edge: Float, direction: Float): Float {
-            val amount = ((edge - x) / 180f) * direction
-            return smoothstep(amount)
+        private fun headPartPath() = pathOf(arrayOf(
+            floatArrayOf(285f, 0f), floatArrayOf(430f, 0f), floatArrayOf(560f, 10f),
+            floatArrayOf(635f, 80f), floatArrayOf(665f, 180f), floatArrayOf(660f, 300f),
+            floatArrayOf(630f, 390f), floatArrayOf(600f, 470f), floatArrayOf(550f, 520f),
+            floatArrayOf(480f, 530f), floatArrayOf(410f, 500f), floatArrayOf(350f, 450f),
+            floatArrayOf(300f, 380f), floatArrayOf(270f, 280f), floatArrayOf(275f, 140f)
+        ))
+
+        private fun headCutPath() = pathOf(arrayOf(
+            floatArrayOf(300f, 0f), floatArrayOf(420f, 0f), floatArrayOf(555f, 15f),
+            floatArrayOf(630f, 80f), floatArrayOf(650f, 180f), floatArrayOf(645f, 290f),
+            floatArrayOf(620f, 360f), floatArrayOf(590f, 420f), floatArrayOf(540f, 470f),
+            floatArrayOf(480f, 485f), floatArrayOf(420f, 460f), floatArrayOf(360f, 420f),
+            floatArrayOf(320f, 360f), floatArrayOf(295f, 280f), floatArrayOf(295f, 150f)
+        ))
+
+        private fun leftArmPath() = pathOf(arrayOf(
+            floatArrayOf(340f, 430f), floatArrayOf(425f, 430f), floatArrayOf(445f, 520f),
+            floatArrayOf(430f, 650f), floatArrayOf(395f, 790f), floatArrayOf(350f, 830f),
+            floatArrayOf(305f, 790f), floatArrayOf(290f, 700f), floatArrayOf(300f, 580f),
+            floatArrayOf(320f, 480f)
+        ))
+
+        private fun leftArmCutPath() = pathOf(arrayOf(
+            floatArrayOf(360f, 500f), floatArrayOf(425f, 500f), floatArrayOf(435f, 580f),
+            floatArrayOf(420f, 680f), floatArrayOf(390f, 790f), floatArrayOf(350f, 820f),
+            floatArrayOf(320f, 780f), floatArrayOf(310f, 700f), floatArrayOf(320f, 600f),
+            floatArrayOf(340f, 530f)
+        ))
+
+        private fun rightArmPath() = pathOf(arrayOf(
+            floatArrayOf(600f, 350f), floatArrayOf(680f, 330f), floatArrayOf(740f, 380f),
+            floatArrayOf(770f, 470f), floatArrayOf(755f, 580f), floatArrayOf(720f, 680f),
+            floatArrayOf(675f, 710f), floatArrayOf(635f, 650f), floatArrayOf(610f, 560f)
+        ))
+
+        private fun rightArmCutPath() = pathOf(arrayOf(
+            floatArrayOf(620f, 410f), floatArrayOf(680f, 400f), floatArrayOf(730f, 440f),
+            floatArrayOf(750f, 500f), floatArrayOf(735f, 580f), floatArrayOf(705f, 650f),
+            floatArrayOf(675f, 670f), floatArrayOf(645f, 620f), floatArrayOf(625f, 550f)
+        ))
+
+        private fun leftLegPath() = pathOf(arrayOf(
+            floatArrayOf(425f, 960f), floatArrayOf(530f, 950f), floatArrayOf(545f, 1030f),
+            floatArrayOf(515f, 1160f), floatArrayOf(480f, 1290f), floatArrayOf(450f, 1330f),
+            floatArrayOf(410f, 1310f), floatArrayOf(400f, 1200f), floatArrayOf(415f, 1080f)
+        ))
+
+        private fun leftLegCutPath() = pathOf(arrayOf(
+            floatArrayOf(440f, 1020f), floatArrayOf(515f, 1010f), floatArrayOf(525f, 1060f),
+            floatArrayOf(505f, 1150f), floatArrayOf(475f, 1270f), floatArrayOf(450f, 1310f),
+            floatArrayOf(420f, 1290f), floatArrayOf(415f, 1200f), floatArrayOf(430f, 1090f)
+        ))
+
+        private fun rightLegPath() = pathOf(arrayOf(
+            floatArrayOf(515f, 960f), floatArrayOf(610f, 960f), floatArrayOf(635f, 1040f),
+            floatArrayOf(625f, 1160f), floatArrayOf(605f, 1290f), floatArrayOf(590f, 1360f),
+            floatArrayOf(535f, 1350f), floatArrayOf(515f, 1230f), floatArrayOf(525f, 1080f)
+        ))
+
+        private fun rightLegCutPath() = pathOf(arrayOf(
+            floatArrayOf(535f, 1020f), floatArrayOf(600f, 1015f), floatArrayOf(615f, 1060f),
+            floatArrayOf(610f, 1150f), floatArrayOf(595f, 1270f), floatArrayOf(580f, 1340f),
+            floatArrayOf(545f, 1330f), floatArrayOf(530f, 1220f), floatArrayOf(540f, 1090f)
+        ))
+
+        private fun drawMask(canvas: Canvas, path: Path, mode: PorterDuff.Mode) {
+            maskPaint.xfermode = PorterDuffXfermode(mode)
+            canvas.drawPath(path, maskPaint)
+            maskPaint.xfermode = null
         }
 
-        private fun rotatePoint(
-            x: Float,
-            y: Float,
-            px: Float,
-            py: Float,
-            degrees: Float
-        ): FloatArray {
-            val r = Math.toRadians(degrees.toDouble())
-            val c = kotlin.math.cos(r).toFloat()
-            val s = kotlin.math.sin(r).toFloat()
-            val dx = x - px
-            val dy = y - py
-            return floatArrayOf(
-                px + dx * c - dy * s,
-                py + dx * s + dy * c
-            )
+        private fun buildBase(): Bitmap {
+            val result = Bitmap.createBitmap(sourceBitmap.width, sourceBitmap.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            canvas.drawBitmap(sourceBitmap, 0f, 0f, paint)
+            drawMask(canvas, headCutPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, leftArmCutPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, rightArmCutPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, leftLegCutPath(), PorterDuff.Mode.DST_OUT)
+            drawMask(canvas, rightLegCutPath(), PorterDuff.Mode.DST_OUT)
+            return result
         }
 
-        private fun applyRotation(
-            x: Float,
-            y: Float,
-            px: Float,
-            py: Float,
-            degrees: Float,
-            influence: Float
-        ): FloatArray {
-            if (influence <= 0f) return floatArrayOf(x, y)
-            val p = rotatePoint(x, y, px, py, degrees)
-            return floatArrayOf(
-                x + (p[0] - x) * influence,
-                y + (p[1] - y) * influence
-            )
+        private fun buildLayer(path: Path): Layer {
+            val full = Bitmap.createBitmap(sourceBitmap.width, sourceBitmap.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(full)
+            canvas.drawBitmap(sourceBitmap, 0f, 0f, paint)
+            drawMask(canvas, path, PorterDuff.Mode.DST_IN)
+
+            val bounds = alphaBounds(full)
+            if (bounds.isEmpty) {
+                full.recycle()
+                return Layer(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), 0, 0)
+            }
+            val cropped = Bitmap.createBitmap(full, bounds.left, bounds.top, bounds.width(), bounds.height())
+            full.recycle()
+            return Layer(cropped, bounds.left, bounds.top)
+        }
+
+        private fun alphaBounds(bitmap: Bitmap): Rect {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            var left = bitmap.width
+            var top = bitmap.height
+            var right = -1
+            var bottom = -1
+            for (y in 0 until bitmap.height) {
+                val row = y * bitmap.width
+                for (x in 0 until bitmap.width) {
+                    if (Color.alpha(pixels[row + x]) > 8) {
+                        if (x < left) left = x
+                        if (x > right) right = x
+                        if (y < top) top = y
+                        if (y > bottom) bottom = y
+                    }
+                }
+            }
+            return if (right < left || bottom < top) Rect() else Rect(left, top, right + 1, bottom + 1)
         }
 
         fun setAnimationClock(time: Long) {
             val t = time / 1000f
+            headDx = sin(t * 2.0 * Math.PI / 5.8).toFloat() * 5.0f
+            headDy = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 3.0f
+            headRotation = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 2.2f
 
-            headDx = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 42.0f
-            headDy = sin(t * 2.0 * Math.PI / 3.6).toFloat() * 28.0f
-            headRotation = sin(t * 2.0 * Math.PI / 4.4).toFloat() * 28.0f
-
-            val leftUpper = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 42.0f
-            val leftForearm = sin(t * 2.0 * Math.PI / 2.7 + 0.8f).toFloat() * 55.0f
-            val rightUpper = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 38.0f
-            val rightForearm = sin(t * 2.0 * Math.PI / 2.8 + 2.1f).toFloat() * 52.0f
-
-            val leftThigh = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 24.0f
-            val leftShin = sin(t * 2.0 * Math.PI / 3.4 + 1.2f).toFloat() * 30.0f
-            val rightThigh = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 24.0f
-            val rightShin = sin(t * 2.0 * Math.PI / 3.6 + 2.7f).toFloat() * 30.0f
-
-            buildMesh(
-                leftUpper, leftForearm,
-                rightUpper, rightForearm,
-                leftThigh, leftShin,
-                rightThigh, rightShin
-            )
+            leftArmAngle = sin(t * 2.0 * Math.PI / 3.4).toFloat() * 5.0f
+            rightArmAngle = sin(t * 2.0 * Math.PI / 3.7 + 1.4f).toFloat() * 5.0f
+            leftLegAngle = sin(t * 2.0 * Math.PI / 4.2 + 0.4f).toFloat() * 5.0f
+            rightLegAngle = sin(t * 2.0 * Math.PI / 4.6 + 2.0f).toFloat() * 5.0f
             invalidate()
         }
 
-        private fun buildMesh(
-            leftUpper: Float,
-            leftForearm: Float,
-            rightUpper: Float,
-            rightForearm: Float,
-            leftThigh: Float,
-            leftShin: Float,
-            rightThigh: Float,
-            rightShin: Float
-        ) {
-            val w = bitmap.width.toFloat()
-            val h = bitmap.height.toFloat()
-            val viewW = width.toFloat().coerceAtLeast(1f)
-            val viewH = height.toFloat().coerceAtLeast(1f)
-            val scale = minOf(viewW / w, viewH / h)
-            val ox = (viewW - w * scale) * 0.5f
-            val oy = (viewH - h * scale) * 0.5f
+        private var leftArmAngle = 0f
+        private var rightArmAngle = 0f
+        private var leftLegAngle = 0f
+        private var rightLegAngle = 0f
 
-            var p = 0
-            for (row in 0 until meshRows) {
-                val sy = h * row / (meshRows - 1)
-                for (col in 0 until meshCols) {
-                    val sx = w * col / (meshCols - 1)
-                    var x = sx
-                    var y = sy
-
-                    val head = ellipseInfluence(sx, sy, 515f, 205f, 300f, 260f)
-                    if (head > 0f) {
-                        val hp = applyRotation(x, y, 515f, 325f, headRotation, head)
-                        x = hp[0] + headDx * head
-                        y = hp[1] + headDy * head
-                    }
-
-                    val leftSide = sideInfluence(sx, 430f, 1f)
-                    val leftUpperRegion =
-                        ellipseInfluence(sx, sy, 315f, 525f, 190f, 280f) * leftSide
-                    val lu = applyRotation(x, y, 355f, 420f, leftUpper, leftUpperRegion)
-                    x = lu[0]
-                    y = lu[1]
-
-                    val leftForeRegion =
-                        ellipseInfluence(sx, sy, 285f, 720f, 155f, 250f) * leftSide
-                    val lf = applyRotation(x, y, 300f, 650f, leftForearm, leftForeRegion)
-                    x = lf[0]
-                    y = lf[1]
-
-                    val rightSide = smoothstep((sx - 594f) / 180f)
-                    val rightUpperRegion =
-                        ellipseInfluence(sx, sy, 680f, 410f, 205f, 230f) * rightSide
-                    val ru = applyRotation(x, y, 650f, 390f, rightUpper, rightUpperRegion)
-                    x = ru[0]
-                    y = ru[1]
-
-                    val rightForeRegion =
-                        ellipseInfluence(sx, sy, 735f, 535f, 175f, 210f) * rightSide
-                    val rf = applyRotation(x, y, 690f, 545f, rightForearm, rightForeRegion)
-                    x = rf[0]
-                    y = rf[1]
-
-                    val leftLegSide = smoothstep((555f - sx) / 130f)
-                    val rightLegSide = smoothstep((sx - 500f) / 130f)
-
-                    val leftThighRegion =
-                        ellipseInfluence(sx, sy, 465f, 960f, 135f, 280f) * leftLegSide
-                    val lt = applyRotation(x, y, 485f, 835f, leftThigh, leftThighRegion)
-                    x = lt[0]
-                    y = lt[1]
-
-                    val leftShinRegion =
-                        ellipseInfluence(sx, sy, 445f, 1210f, 115f, 330f) * leftLegSide
-                    val ls = applyRotation(x, y, 450f, 1120f, leftShin, leftShinRegion)
-                    x = ls[0]
-                    y = ls[1]
-
-                    val rightThighRegion =
-                        ellipseInfluence(sx, sy, 575f, 955f, 135f, 285f) * rightLegSide
-                    val rt = applyRotation(x, y, 555f, 835f, rightThigh, rightThighRegion)
-                    x = rt[0]
-                    y = rt[1]
-
-                    val rightShinRegion =
-                        ellipseInfluence(sx, sy, 585f, 1220f, 120f, 325f) * rightLegSide
-                    val rs = applyRotation(x, y, 575f, 1125f, rightShin, rightShinRegion)
-                    x = rs[0]
-                    y = rs[1]
-
-                    vertices[p++] = ox + x * scale
-                    vertices[p++] = oy + y * scale
-                }
-            }
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            buildMesh(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        private fun drawLayer(canvas: Canvas, layer: Layer, angle: Float, pivotX: Float, pivotY: Float, scale: Float, ox: Float, oy: Float) {
+            canvas.save()
+            canvas.translate(ox, oy)
+            canvas.scale(scale, scale)
+            canvas.rotate(angle, pivotX, pivotY)
+            canvas.drawBitmap(layer.bitmap, layer.left.toFloat(), layer.top.toFloat(), paint)
+            canvas.restore()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            canvas.drawBitmapMesh(
-                bitmap,
-                meshCols - 1,
-                meshRows - 1,
-                vertices,
-                0,
-                null,
-                0,
-                paint
-            )
+            if (width <= 0 || height <= 0) return
+            val scale = minOf(width.toFloat() / sourceBitmap.width, height.toFloat() / sourceBitmap.height)
+            val ox = (width - sourceBitmap.width * scale) * 0.5f
+            val oy = (height - sourceBitmap.height * scale) * 0.5f
+
+            canvas.save()
+            canvas.translate(ox, oy)
+            canvas.scale(scale, scale)
+            canvas.drawBitmap(baseBitmap, 0f, 0f, paint)
+            canvas.restore()
+
+            // Joint motion is intentionally small enough to preserve the artwork
+            // while remaining visibly different from the old frozen/mesh result.
+            drawLayer(canvas, headLayer, headRotation, 515f, 320f, scale, ox + headDx * scale, oy + headDy * scale)
+            drawLayer(canvas, leftArmLayer, leftArmAngle, 385f, 470f, scale, ox, oy)
+            drawLayer(canvas, rightArmLayer, rightArmAngle, 640f, 410f, scale, ox, oy)
+            drawLayer(canvas, leftLegLayer, leftLegAngle, 475f, 1020f, scale, ox, oy)
+            drawLayer(canvas, rightLegLayer, rightLegAngle, 570f, 1020f, scale, ox, oy)
+        }
+
+        fun release() {
+            if (!baseBitmap.isRecycled) baseBitmap.recycle()
+            if (!sourceBitmap.isRecycled) sourceBitmap.recycle()
+            listOf(headLayer, leftArmLayer, rightArmLayer, leftLegLayer, rightLegLayer).forEach {
+                if (!it.bitmap.isRecycled) it.bitmap.recycle()
+            }
         }
     }
 
