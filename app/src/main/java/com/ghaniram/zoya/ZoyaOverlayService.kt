@@ -73,24 +73,19 @@ class ZoyaOverlayService : Service() {
                     ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
                 }.getOrDefault(false)
 
-                val t = time / 1000f
-                val bob = sin(t * 2.0 * Math.PI / 2.8).toFloat()
-                val sway = sin(t * 2.0 * Math.PI / 4.2).toFloat()
-                val breathe = 1f + sin(t * 2.0 * Math.PI / 3.6).toFloat() * 0.012f
-                val bodyRotation = sway * 1.8f
+                // Keep Anu's torso/body fixed. Only the individual 2D bones
+                // (head, arms/hands and legs) are animated inside the rig.
+                rig.translationX = 0f
+                rig.translationY = 0f
+                rig.rotation = 0f
+                rig.scaleX = 1f
+                rig.scaleY = 1f
 
-                // Whole-character idle motion.
-                rig.translationX = sway * 3f
-                rig.translationY = bob * 4f
-                rig.rotation = bodyRotation
-                rig.scaleX = breathe
-                rig.scaleY = breathe
-
-                face.translationX = sway * 3f
-                face.translationY = bob * 4f
-                face.rotation = bodyRotation
-                face.scaleX = breathe
-                face.scaleY = breathe
+                face.translationX = 0f
+                face.translationY = 0f
+                face.rotation = 0f
+                face.scaleX = 1f
+                face.scaleY = 1f
 
                 rig.setAnimationClock(time)
                 face.setAnimationClock(time, speaking, rig.headDx, rig.headDy, rig.headRotation)
@@ -366,8 +361,8 @@ class ZoyaOverlayService : Service() {
         context: Context,
         private val bitmap: Bitmap
     ) : View(context) {
-        private val meshCols = 9
-        private val meshRows = 17
+        private val meshCols = 17
+        private val meshRows = 29
         private val vertices = FloatArray(meshCols * meshRows * 2)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             isFilterBitmap = true
@@ -380,23 +375,28 @@ class ZoyaOverlayService : Service() {
         var headRotation = 0f
             private set
 
-        private var clock = SystemClock.uptimeMillis()
+        private fun smoothstep(value: Float): Float {
+            val v = value.coerceIn(0f, 1f)
+            return v * v * (3f - 2f * v)
+        }
 
-        fun setAnimationClock(time: Long) {
-            clock = time
-            val t = time / 1000f
+        private fun ellipseInfluence(
+            x: Float,
+            y: Float,
+            cx: Float,
+            cy: Float,
+            radiusX: Float,
+            radiusY: Float
+        ): Float {
+            val dx = (x - cx) / radiusX
+            val dy = (y - cy) / radiusY
+            val d = dx * dx + dy * dy
+            return if (d >= 1f) 0f else smoothstep(1f - d)
+        }
 
-            // Head: slow nod + small side tilt.
-            headDx = sin(t * 2.0 * Math.PI / 5.2).toFloat() * 4.5f
-            headDy = sin(t * 2.0 * Math.PI / 3.8).toFloat() * 3.5f
-            headRotation = sin(t * 2.0 * Math.PI / 4.8).toFloat() * 5.0f
-
-            val armLeft = sin(t * 2.0 * Math.PI / 3.1).toFloat() * 8.0f
-            val armRight = sin(t * 2.0 * Math.PI / 3.7 + 1.2f).toFloat() * 10.0f
-            val legLeft = sin(t * 2.0 * Math.PI / 4.4 + 0.8f).toFloat() * 4.5f
-            val legRight = sin(t * 2.0 * Math.PI / 4.9 + 2.0f).toFloat() * 4.5f
-            buildMesh(armLeft, armRight, legLeft, legRight)
-            invalidate()
+        private fun sideInfluence(x: Float, edge: Float, direction: Float): Float {
+            val amount = ((edge - x) / 180f) * direction
+            return smoothstep(amount)
         }
 
         private fun rotatePoint(
@@ -417,18 +417,57 @@ class ZoyaOverlayService : Service() {
             )
         }
 
-        private fun influence(y: Float, start: Float, end: Float): Float {
-            if (y <= start || y >= end) return 0f
-            val a = ((y - start) / 100f).coerceIn(0f, 1f)
-            val b = ((end - y) / 120f).coerceIn(0f, 1f)
-            return minOf(1f, a, b)
+        private fun applyRotation(
+            x: Float,
+            y: Float,
+            px: Float,
+            py: Float,
+            degrees: Float,
+            influence: Float
+        ): FloatArray {
+            if (influence <= 0f) return floatArrayOf(x, y)
+            val p = rotatePoint(x, y, px, py, degrees)
+            return floatArrayOf(
+                x + (p[0] - x) * influence,
+                y + (p[1] - y) * influence
+            )
+        }
+
+        fun setAnimationClock(time: Long) {
+            val t = time / 1000f
+
+            headDx = sin(t * 2.0 * Math.PI / 5.4).toFloat() * 5.5f
+            headDy = sin(t * 2.0 * Math.PI / 3.9).toFloat() * 3.5f
+            headRotation = sin(t * 2.0 * Math.PI / 4.7).toFloat() * 6.0f
+
+            val leftUpper = sin(t * 2.0 * Math.PI / 3.8).toFloat() * 9.0f
+            val leftForearm = sin(t * 2.0 * Math.PI / 2.9 + 0.8f).toFloat() * 12.0f
+            val rightUpper = sin(t * 2.0 * Math.PI / 4.1 + 1.4f).toFloat() * 8.0f
+            val rightForearm = sin(t * 2.0 * Math.PI / 3.0 + 2.1f).toFloat() * 11.0f
+
+            val leftThigh = sin(t * 2.0 * Math.PI / 4.8 + 0.4f).toFloat() * 4.0f
+            val leftShin = sin(t * 2.0 * Math.PI / 3.7 + 1.2f).toFloat() * 5.5f
+            val rightThigh = sin(t * 2.0 * Math.PI / 5.2 + 2.0f).toFloat() * 4.0f
+            val rightShin = sin(t * 2.0 * Math.PI / 4.0 + 2.7f).toFloat() * 5.5f
+
+            buildMesh(
+                leftUpper, leftForearm,
+                rightUpper, rightForearm,
+                leftThigh, leftShin,
+                rightThigh, rightShin
+            )
+            invalidate()
         }
 
         private fun buildMesh(
-            armLeft: Float,
-            armRight: Float,
-            legLeft: Float,
-            legRight: Float
+            leftUpper: Float,
+            leftForearm: Float,
+            rightUpper: Float,
+            rightForearm: Float,
+            leftThigh: Float,
+            leftShin: Float,
+            rightThigh: Float,
+            rightShin: Float
         ) {
             val w = bitmap.width.toFloat()
             val h = bitmap.height.toFloat()
@@ -446,43 +485,65 @@ class ZoyaOverlayService : Service() {
                     var x = sx
                     var y = sy
 
-                    // Head/hair region.
-                    val headInfluence = ((360f - sy) / 330f).coerceIn(0f, 1f)
-                    if (headInfluence > 0f && sx > 220f && sx < 780f) {
-                        val hp = rotatePoint(x, y, 515f, 285f, headRotation * headInfluence)
-                        x = hp[0] + headDx * headInfluence
-                        y = hp[1] + headDy * headInfluence
+                    val head = ellipseInfluence(sx, sy, 515f, 205f, 300f, 260f)
+                    if (head > 0f) {
+                        val hp = applyRotation(x, y, 515f, 325f, headRotation, head)
+                        x = hp[0] + headDx * head
+                        y = hp[1] + headDy * head
                     }
 
-                    // Viewer-left arm and hand.
-                    val li = influence(sy, 330f, 910f)
-                    if (li > 0f && sx < 455f) {
-                        val lp = rotatePoint(x, y, 360f, 455f, armLeft * li)
-                        x = x * (1f - li) + lp[0] * li
-                        y = y * (1f - li) + lp[1] * li
-                    }
+                    val leftSide = sideInfluence(sx, 430f, 1f)
+                    val leftUpperRegion =
+                        ellipseInfluence(sx, sy, 315f, 525f, 190f, 280f) * leftSide
+                    val lu = applyRotation(x, y, 355f, 420f, leftUpper, leftUpperRegion)
+                    x = lu[0]
+                    y = lu[1]
 
-                    // Viewer-right arm and hand.
-                    val ri = influence(sy, 270f, 760f)
-                    if (ri > 0f && sx > 555f) {
-                        val rp = rotatePoint(x, y, 610f, 365f, armRight * ri)
-                        x = x * (1f - ri) + rp[0] * ri
-                        y = y * (1f - ri) + rp[1] * ri
-                    }
+                    val leftForeRegion =
+                        ellipseInfluence(sx, sy, 285f, 720f, 155f, 250f) * leftSide
+                    val lf = applyRotation(x, y, 300f, 650f, leftForearm, leftForeRegion)
+                    x = lf[0]
+                    y = lf[1]
 
-                    // Crossing legs, separated around their natural hip lines.
-                    val legStart = ((sy - 760f) / 620f).coerceIn(0f, 1f)
-                    if (legStart > 0f) {
-                        if (sx < 535f) {
-                            val lp = rotatePoint(x, y, 500f, 800f, legLeft * legStart)
-                            x = x * (1f - legStart) + lp[0] * legStart
-                            y = y * (1f - legStart) + lp[1] * legStart
-                        } else {
-                            val rp = rotatePoint(x, y, 575f, 800f, legRight * legStart)
-                            x = x * (1f - legStart) + rp[0] * legStart
-                            y = y * (1f - legStart) + rp[1] * legStart
-                        }
-                    }
+                    val rightSide = sideInfluence(594f, sx, 1f)
+                    val rightUpperRegion =
+                        ellipseInfluence(sx, sy, 680f, 410f, 205f, 230f) * rightSide
+                    val ru = applyRotation(x, y, 650f, 390f, rightUpper, rightUpperRegion)
+                    x = ru[0]
+                    y = ru[1]
+
+                    val rightForeRegion =
+                        ellipseInfluence(sx, sy, 735f, 535f, 175f, 210f) * rightSide
+                    val rf = applyRotation(x, y, 690f, 545f, rightForearm, rightForeRegion)
+                    x = rf[0]
+                    y = rf[1]
+
+                    val leftLegSide = smoothstep((555f - sx) / 130f)
+                    val rightLegSide = smoothstep((sx - 500f) / 130f)
+
+                    val leftThighRegion =
+                        ellipseInfluence(sx, sy, 465f, 960f, 135f, 280f) * leftLegSide
+                    val lt = applyRotation(x, y, 485f, 835f, leftThigh, leftThighRegion)
+                    x = lt[0]
+                    y = lt[1]
+
+                    val leftShinRegion =
+                        ellipseInfluence(sx, sy, 445f, 1210f, 115f, 330f) * leftLegSide
+                    val ls = applyRotation(x, y, 450f, 1120f, leftShin, leftShinRegion)
+                    x = ls[0]
+                    y = ls[1]
+
+                    val rightThighRegion =
+                        ellipseInfluence(sx, sy, 575f, 955f, 135f, 285f) * rightLegSide
+                    val rt = applyRotation(x, y, 555f, 835f, rightThigh, rightThighRegion)
+                    x = rt[0]
+                    y = rt[1]
+
+                    val rightShinRegion =
+                        ellipseInfluence(sx, sy, 585f, 1220f, 120f, 325f) * rightLegSide
+                    val rs = applyRotation(x, y, 575f, 1125f, rightShin, rightShinRegion)
+                    x = rs[0]
+                    y = rs[1]
 
                     vertices[p++] = ox + x * scale
                     vertices[p++] = oy + y * scale
@@ -492,7 +553,7 @@ class ZoyaOverlayService : Service() {
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            buildMesh(0f, 0f, 0f, 0f)
+            buildMesh(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -507,7 +568,6 @@ class ZoyaOverlayService : Service() {
                 0,
                 paint
             )
-            postInvalidateDelayed(33L)
         }
     }
 
