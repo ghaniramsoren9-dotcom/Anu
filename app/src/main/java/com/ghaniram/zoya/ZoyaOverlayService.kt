@@ -68,70 +68,15 @@ class ZoyaOverlayService : Service() {
 
     private val animationFrameRunnable = object : Runnable {
         override fun run() {
-            val image = companionImage
+            val rig = companionImage
             val face = blinkView
-            if (image != null && face != null) {
+            if (rig != null && face != null) {
                 val time = SystemClock.uptimeMillis()
-                val t = time / 1000f
-                val poseIndex = ((time / 7000L) % 6L).toInt()
-                val breathing = kotlin.math.sin(t * 2.0 * Math.PI / 3.2).toFloat()
-                val sway = kotlin.math.sin(t * 2.0 * Math.PI / 4.8).toFloat()
-                val bob = kotlin.math.sin(t * 2.0 * Math.PI / 3.6).toFloat()
-
-                // Six lightweight 2D full-body poses. The artwork itself stays
-                // untouched; only the whole transparent character is transformed.
-                when (poseIndex) {
-                    0 -> { // relaxed idle
-                        image.scaleX = 1f + breathing * 0.012f
-                        image.scaleY = 1f + breathing * 0.016f
-                        image.translationX = sway * 2.5f
-                        image.translationY = bob * 3.5f
-                        image.rotation = sway * 0.55f
-                    }
-                    1 -> { // happy bounce
-                        val bounce = kotlin.math.sin(t * 2.0 * Math.PI / 1.15).toFloat()
-                        image.scaleX = 1f + breathing * 0.010f
-                        image.scaleY = 1f + breathing * 0.014f + max(0f, bounce) * 0.018f
-                        image.translationX = sway * 3.0f
-                        image.translationY = -abs(bounce) * 7f + bob * 1.5f
-                        image.rotation = sway * 0.8f
-                    }
-                    2 -> { // shy sway
-                        val shy = kotlin.math.sin(t * 2.0 * Math.PI / 2.4).toFloat()
-                        image.scaleX = 1f + breathing * 0.010f
-                        image.scaleY = 1f + breathing * 0.014f
-                        image.translationX = shy * 5.5f
-                        image.translationY = bob * 2f
-                        image.rotation = shy * 1.25f
-                    }
-                    3 -> { // thinking lean
-                        val lean = kotlin.math.sin(t * 2.0 * Math.PI / 3.0).toFloat()
-                        image.scaleX = 1f + breathing * 0.010f
-                        image.scaleY = 1f + breathing * 0.014f
-                        image.translationX = 3f + lean * 2.5f
-                        image.translationY = -2f + bob * 2f
-                        image.rotation = -2.0f + lean * 1.0f
-                    }
-                    4 -> { // surprised pose
-                        val pulse = max(0f, kotlin.math.sin(t * 2.0 * Math.PI / 1.5).toFloat())
-                        image.scaleX = 1f + pulse * 0.028f
-                        image.scaleY = 1f + pulse * 0.040f
-                        image.translationX = sway * 1.5f
-                        image.translationY = -pulse * 5f
-                        image.rotation = sway * 0.35f
-                    }
-                    else -> { // playful wave-like pose
-                        val wave = kotlin.math.sin(t * 2.0 * Math.PI / 1.8).toFloat()
-                        image.scaleX = 1f + breathing * 0.010f
-                        image.scaleY = 1f + breathing * 0.014f
-                        image.translationX = wave * 4.0f
-                        image.translationY = bob * 2.5f
-                        image.rotation = wave * 1.35f
-                    }
-                }
                 val speaking = runCatching {
                     ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
                 }.getOrDefault(false)
+
+                rig.setAnimationClock(time)
                 face.setAnimationClock(time, speaking)
             }
             handler.postDelayed(this, 33L)
@@ -156,21 +101,14 @@ class ZoyaOverlayService : Service() {
             alpha = 1f
         }
         val anuBitmap = createTransparentAnuBitmap()
-        val image = ImageView(this).apply {
-            // The supplied Anu artwork has a black background. Convert only the
-            // edge-connected black background to transparency so the 2D character
-            // remains intact, including dark hair and outlines.
-            setImageBitmap(anuBitmap)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            setImageAlpha(255)
-            contentDescription = "Anu floating companion"
-            visibility = View.VISIBLE
-            alpha = 1f
+        val rigView = AnuRigView(this, anuBitmap).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            visibility = View.VISIBLE
+            alpha = 1f
+            contentDescription = "Anu 2D rigged floating companion"
         }
 
         val faceOverlay = FaceAnimationView(this, anuBitmap).apply {
@@ -184,7 +122,7 @@ class ZoyaOverlayService : Service() {
             alpha = 1f
         }
 
-        root.addView(image)
+        root.addView(rigView)
         root.addView(faceOverlay)
         root.isClickable = true
         root.isFocusable = false
@@ -225,10 +163,10 @@ class ZoyaOverlayService : Service() {
             windowManager?.addView(root, layoutParams)
             root.visibility = View.VISIBLE
             root.alpha = 1f
-            image.visibility = View.VISIBLE
-            image.alpha = 1f
+            rigView.visibility = View.VISIBLE
+            rigView.alpha = 1f
             companionView = root
-            companionImage = image
+            companionImage = rigView
             blinkView = faceOverlay
             params = layoutParams
 
@@ -453,6 +391,220 @@ class ZoyaOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * True 2D cut-out rig built from the supplied Anu artwork.
+     *
+     * The original character is still one transparent bitmap, but it is
+     * separated at runtime into head, left/right arm and left/right leg
+     * layers. Each layer has its own pivot and transform, so the body parts
+     * can move independently without any 3D/GLB/GLTF system.
+     */
+    private class AnuRigView(
+        context: android.content.Context,
+        source: Bitmap?
+    ) : View(context) {
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+        }
+
+        private val base: Bitmap?
+        private val head: Bitmap?
+        private val leftArm: Bitmap?
+        private val rightArm: Bitmap?
+        private val leftLeg: Bitmap?
+        private val rightLeg: Bitmap?
+
+        private val headRect = intArrayOf(245, 0, 690, 380)
+        private val leftArmRect = intArrayOf(235, 285, 420, 665)
+        private val rightArmRect = intArrayOf(565, 250, 800, 595)
+        private val leftLegRect = intArrayOf(400, 760, 590, 1535)
+        private val rightLegRect = intArrayOf(505, 760, 735, 1535)
+
+        // Joint/pivot coordinates in the original 1024x1536 artwork.
+        private val headPivot = floatArrayOf(515f, 275f)
+        private val leftShoulder = floatArrayOf(365f, 365f)
+        private val rightShoulder = floatArrayOf(610f, 345f)
+        private val leftHip = floatArrayOf(485f, 790f)
+        private val rightHip = floatArrayOf(570f, 790f)
+
+        private var animationClock = SystemClock.uptimeMillis()
+
+        init {
+            val src = source ?: return
+            val masks = listOf(
+                polygon(
+                    270f, 0f, 650f, 0f, 690f, 120f, 675f, 285f,
+                    625f, 365f, 560f, 380f, 455f, 370f, 365f, 345f,
+                    280f, 300f, 245f, 170f
+                ),
+                polygon(
+                    290f, 300f, 390f, 315f, 415f, 405f, 385f, 500f,
+                    365f, 585f, 325f, 665f, 255f, 625f, 245f, 535f,
+                    275f, 430f
+                ),
+                polygon(
+                    565f, 250f, 675f, 265f, 750f, 345f, 800f, 430f,
+                    770f, 535f, 705f, 595f, 640f, 545f, 600f, 465f,
+                    575f, 390f
+                ),
+                polygon(
+                    405f, 760f, 535f, 755f, 570f, 900f, 545f, 1060f,
+                    510f, 1190f, 485f, 1320f, 470f, 1450f, 420f, 1535f,
+                    400f, 1410f, 420f, 1280f, 455f, 1130f, 480f, 1020f,
+                    445f, 900f
+                ),
+                polygon(
+                    515f, 760f, 625f, 760f, 690f, 900f, 675f, 1060f,
+                    650f, 1210f, 635f, 1360f, 620f, 1490f, 580f, 1535f,
+                    525f, 1490f, 540f, 1350f, 560f, 1200f, 575f, 1060f,
+                    555f, 930f
+                )
+            )
+
+            base = src.copy(Bitmap.Config.ARGB_8888, true)
+            masks.forEach { clearPolygon(base, it) }
+
+            head = extract(src, headRect, masks[0])
+            leftArm = extract(src, leftArmRect, masks[1])
+            rightArm = extract(src, rightArmRect, masks[2])
+            leftLeg = extract(src, leftLegRect, masks[3])
+            rightLeg = extract(src, rightLegRect, masks[4])
+        }
+
+        private fun polygon(vararg values: Float): Path {
+            val path = Path()
+            if (values.size >= 4) {
+                path.moveTo(values[0], values[1])
+                var i = 2
+                while (i + 1 < values.size) {
+                    path.lineTo(values[i], values[i + 1])
+                    i += 2
+                }
+                path.close()
+            }
+            return path
+        }
+
+        private fun clearPolygon(bitmap: Bitmap?, path: Path) {
+            if (bitmap == null) return
+            val canvas = Canvas(bitmap)
+            canvas.drawPath(path, clearPaint)
+        }
+
+        private fun extract(source: Bitmap, rect: IntArray, mask: Path): Bitmap {
+            val l = rect[0]
+            val t = rect[1]
+            val r = rect[2]
+            val b = rect[3]
+            val out = Bitmap.createBitmap(
+                (r - l).coerceAtLeast(1),
+                (b - t).coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(out)
+            val local = Path(mask)
+            local.offset(-l.toFloat(), -t.toFloat())
+            canvas.save()
+            canvas.clipPath(local)
+            canvas.drawBitmap(source, -l.toFloat(), -t.toFloat(), paint)
+            canvas.restore()
+            return out
+        }
+
+        fun setAnimationClock(time: Long) {
+            animationClock = time
+            invalidate()
+        }
+
+        private fun drawLayer(
+            canvas: Canvas,
+            bitmap: Bitmap?,
+            rect: IntArray,
+            pivotX: Float,
+            pivotY: Float,
+            scale: Float,
+            rotation: Float,
+            dx: Float,
+            dy: Float,
+            drawScale: Float
+        ) {
+            if (bitmap == null) return
+            val sx = scale * drawScale
+            val sy = scale * drawScale
+            canvas.save()
+            canvas.translate(dx, dy)
+            canvas.rotate(rotation, pivotX * drawScale, pivotY * drawScale)
+            canvas.scale(sx, sy, pivotX * drawScale, pivotY * drawScale)
+            val left = rect[0] * drawScale
+            val top = rect[1] * drawScale
+            canvas.drawBitmap(bitmap, left, top, paint)
+            canvas.restore()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val source = base ?: return
+            if (width <= 0 || height <= 0) return
+
+            val scale = minOf(width / 1024f, height / 1536f)
+            val offsetX = (width - 1024f * scale) * 0.5f
+            val offsetY = (height - 1536f * scale) * 0.5f
+
+            canvas.save()
+            canvas.translate(offsetX, offsetY)
+            canvas.scale(scale, scale)
+
+            // Base torso/skirt/hair layer.
+            canvas.drawBitmap(source, 0f, 0f, paint)
+
+            val t = animationClock / 1000f
+
+            // Independent head motion: subtle nod + side tilt.
+            val headBob = kotlin.math.sin(t * 2.0 * Math.PI / 3.1).toFloat() * 3.0f
+            val headTilt = kotlin.math.sin(t * 2.0 * Math.PI / 4.0).toFloat() * 2.2f
+            drawLayer(
+                canvas, head, headRect,
+                headPivot[0], headPivot[1],
+                1f, headTilt, 0f, headBob, 1f
+            )
+
+            // Left arm + hand: gentle natural swing.
+            val leftSwing = kotlin.math.sin(t * 2.0 * Math.PI / 2.9).toFloat() * 8.0f
+            drawLayer(
+                canvas, leftArm, leftArmRect,
+                leftShoulder[0], leftShoulder[1],
+                1f, leftSwing, 0f, 0f, 1f
+            )
+
+            // Right arm + hand: alternating movement so both sides are not synchronized.
+            val rightSwing = kotlin.math.sin(t * 2.0 * Math.PI / 3.7 + 1.2).toFloat() * 10.0f
+            drawLayer(
+                canvas, rightArm, rightArmRect,
+                rightShoulder[0], rightShoulder[1],
+                1f, rightSwing, 0f, 0f, 1f
+            )
+
+            // Legs: small alternating hip rotations keep the pose believable.
+            val leftLegSwing = kotlin.math.sin(t * 2.0 * Math.PI / 4.4).toFloat() * 3.0f
+            val rightLegSwing = kotlin.math.sin(t * 2.0 * Math.PI / 4.4 + Math.PI).toFloat() * 3.0f
+            drawLayer(
+                canvas, leftLeg, leftLegRect,
+                leftHip[0], leftHip[1],
+                1f, leftLegSwing, 0f, 0f, 1f
+            )
+            drawLayer(
+                canvas, rightLeg, rightLegRect,
+                rightHip[0], rightHip[1],
+                1f, rightLegSwing, 0f, 0f, 1f
+            )
+
+            canvas.restore()
+            postInvalidateDelayed(33L)
+        }
+    }
+
     private class FaceAnimationView(
         context: android.content.Context,
         private val sourceBitmap: Bitmap?
@@ -468,6 +620,9 @@ class ZoyaOverlayService : Service() {
         private var animationClock = SystemClock.uptimeMillis()
         private var blinkVersion = 0L
         private var isSpeaking = false
+        private var headDx = 0f
+        private var headDy = 0f
+        private var headRotation = 0f
 
         // Actual facial landmarks measured from the supplied 1024x1536 artwork.
         private val leftEye = floatArrayOf(470f, 175f)
@@ -477,6 +632,10 @@ class ZoyaOverlayService : Service() {
         fun setAnimationClock(time: Long, speaking: Boolean) {
             animationClock = time
             isSpeaking = speaking
+            val t = time / 1000f
+            headDx = 0f
+            headDy = kotlin.math.sin(t * 2.0 * Math.PI / 3.1).toFloat() * 3.0f
+            headRotation = kotlin.math.sin(t * 2.0 * Math.PI / 4.0).toFloat() * 2.2f
             if (visibility != VISIBLE) visibility = VISIBLE
             invalidate()
         }
@@ -546,6 +705,12 @@ class ZoyaOverlayService : Service() {
             val scale = minOf(w / sourceW, h / sourceH)
             val offsetX = (w - sourceW * scale) * 0.5f
             val offsetY = (h - sourceH * scale) * 0.5f
+
+            val headPivotX = offsetX + 515f * scale
+            val headPivotY = offsetY + 275f * scale
+            canvas.save()
+            canvas.translate(headDx * scale, headDy * scale)
+            canvas.rotate(headRotation, headPivotX, headPivotY)
 
             val leftX = mapX(leftEye[0], scale, offsetX)
             val leftY = mapY(leftEye[1], scale, offsetY)
@@ -648,6 +813,8 @@ class ZoyaOverlayService : Service() {
                     paint
                 )
             }
+
+            canvas.restore()
 
             // Keep the face animation alive at display cadence.
             postInvalidateDelayed(33L)
