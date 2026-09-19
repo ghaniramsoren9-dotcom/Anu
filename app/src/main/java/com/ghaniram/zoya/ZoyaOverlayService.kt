@@ -471,6 +471,7 @@ class ZoyaOverlayService : Service() {
             val rightLegAngle = sin(t * 2.0 * Math.PI / 4.3 + 2.0f).toFloat() * 5f
             val breathe = sin(t * 2.0 * Math.PI / 3.6).toFloat()
             val bodySway = sin(t * 2.0 * Math.PI / 7.0 + 0.7f).toFloat() * 7f
+            val speakingBounce = if (speaking) abs(sin(t * 2.0 * Math.PI / 0.55)).toFloat() * 5f else 0f
 
             headDx = headX
             headDy = headY
@@ -484,7 +485,7 @@ class ZoyaOverlayService : Service() {
 
                 val rootWeight = influence(x, y, 515f, 760f, 360f, 700f)
                 dx += bodySway * rootWeight
-                dy += breathe * 4.5f * rootWeight
+                dy += (breathe * 4.5f + speakingBounce) * rootWeight
 
                 val hw = influence(x, y, 510f, 250f, 255f, 225f)
                 val headFade = (1f - ((y - 240f) / 260f).coerceIn(0f, 1f))
