@@ -86,6 +86,15 @@ class GeminiLiveClient(
                     // Keep long-running audio sessions from accumulating an ever-growing
                     // context. The system instruction is retained by the Live API.
                     put("contextWindowCompression", JSONObject().put("triggerTokens", 32000))
+                    // Fast automatic VAD: preserve a small speech prefix and finalize
+                    // quickly after the user stops speaking.
+                    put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", JSONObject().apply {
+                        put("disabled", false)
+                        put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
+                        put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+                        put("prefixPaddingMs", 20)
+                        put("silenceDurationMs", 100)
+                    }))
                     put("outputAudioTranscription", JSONObject())
                     put("inputAudioTranscription", JSONObject())
                     put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction + " You are Anu, a proactive personal assistant. You may speak freely and assist the user with any task."))))
