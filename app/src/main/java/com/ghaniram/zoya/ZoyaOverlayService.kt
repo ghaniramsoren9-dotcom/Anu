@@ -405,8 +405,8 @@ class ZoyaOverlayService : Service() {
         private val sourceBitmap: Bitmap
     ) : View(context) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { isFilterBitmap = true }
-        private val meshWidth = 16
-        private val meshHeight = 24
+        private val meshWidth = 24
+        private val meshHeight = 36
         private val originalVerts = FloatArray((meshWidth + 1) * (meshHeight + 1) * 2)
         private val animatedVerts = originalVerts.copyOf()
 
