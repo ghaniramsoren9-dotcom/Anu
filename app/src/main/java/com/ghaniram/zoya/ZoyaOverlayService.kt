@@ -505,7 +505,7 @@ class ZoyaOverlayService : Service() {
                     x = lf[0]
                     y = lf[1]
 
-                    val rightSide = sideInfluence(594f, sx, 1f)
+                    val rightSide = smoothstep((sx - 594f) / 180f)
                     val rightUpperRegion =
                         ellipseInfluence(sx, sy, 680f, 410f, 205f, 230f) * rightSide
                     val ru = applyRotation(x, y, 650f, 390f, rightUpper, rightUpperRegion)
