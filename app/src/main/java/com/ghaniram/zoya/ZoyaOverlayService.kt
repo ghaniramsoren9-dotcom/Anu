@@ -70,7 +70,30 @@ class ZoyaOverlayService : Service() {
                 val speaking = runCatching {
                     ZoyaSessionManager.state.value.connectionState == ConnectionState.SPEAKING
                 }.getOrDefault(false)
-                face.setAnimationClock(time, speaking)
+
+                // Safe whole-character 2D idle animation. The original
+                // transparent bitmap stays intact; only View transforms move it.
+                val t = time / 1000f
+                val bob = kotlin.math.sin(t * 2.0 * Math.PI / 2.8).toFloat()
+                val sway = kotlin.math.sin(t * 2.0 * Math.PI / 4.2).toFloat()
+                val breathe = 1f + kotlin.math.sin(t * 2.0 * Math.PI / 3.6).toFloat() * 0.012f
+                val bodyRotation = sway * 1.8f
+
+                companionImage?.apply {
+                    translationX = sway * 3.0f
+                    translationY = bob * 4.0f
+                    rotation = bodyRotation
+                    scaleX = breathe
+                    scaleY = breathe
+                }
+                face.apply {
+                    translationX = sway * 3.0f
+                    translationY = bob * 4.0f
+                    rotation = bodyRotation
+                    scaleX = breathe
+                    scaleY = breathe
+                    setAnimationClock(time, speaking)
+                }
             }
             handler.postDelayed(this, 33L)
         }
