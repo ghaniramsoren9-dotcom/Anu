@@ -16,8 +16,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
@@ -50,6 +53,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -140,11 +144,11 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class AnuNavTab(val label: String, val iconSelected: ImageVector, val iconUnselected: ImageVector) {
-    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
-    CHAT("Chat", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline),
-    VISION("Vision", Icons.Filled.Visibility, Icons.Outlined.Visibility),
-    TASKS("Tasks", Icons.Filled.AssignmentTurnedIn, Icons.Outlined.Checklist),
-    SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+    HOME("Home", Icons.Rounded.Home, Icons.Rounded.Home),
+    CHAT("Chat", Icons.Rounded.Sms, Icons.Rounded.Sms),
+    VISION("Vision", Icons.Rounded.Visibility, Icons.Rounded.Visibility),
+    TASKS("Tasks", Icons.Rounded.CheckCircle, Icons.Rounded.CheckCircle),
+    SETTINGS("Settings", Icons.Rounded.Settings, Icons.Rounded.Settings)
 }
 
 @Composable
@@ -312,18 +316,38 @@ fun AnuHomeScreen(
     val userName = settingsStore.rememberUserName()
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
+    val storeVersion by settingsStore.stateVersion.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+    var showMoodDialog by remember { mutableStateOf(false) }
+    var isWeatherLoading by remember { mutableStateOf(false) }
+
+    val weatherTemp = remember(storeVersion) { settingsStore.cachedWeatherTemp.ifBlank { "—" } }
+    val weatherDesc = remember(storeVersion) { settingsStore.cachedWeatherDesc.ifBlank { "Tap to refresh" } }
+    val moodTitle = remember(storeVersion) { settingsStore.userMoodTitle.ifBlank { "Happy" } }
+    val moodSubtitle = remember(storeVersion) { settingsStore.userMoodSubtitle.ifBlank { "Upbeat" } }
+
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).get(Calendar.HOUR_OF_DAY)) }
-    var indiaDateTimeLabel by remember { mutableStateOf("") }
+    var istTodayDay by remember { mutableStateOf("") }
+    var istTodaySub by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         val istZone = TimeZone.getTimeZone("Asia/Kolkata")
-        val formatter = SimpleDateFormat("EEEE, dd MMMM • h:mm a 'IST'", Locale.ENGLISH).apply {
-            timeZone = istZone
-        }
+        val dayFmt = SimpleDateFormat("d", Locale.ENGLISH).apply { timeZone = istZone }
+        val subFmt = SimpleDateFormat("EEE, MMM", Locale.ENGLISH).apply { timeZone = istZone }
         while (true) {
             val now = Calendar.getInstance(istZone)
             currentHour = now.get(Calendar.HOUR_OF_DAY)
-            indiaDateTimeLabel = formatter.format(now.time)
-            delay(15_000L)
+            istTodayDay = dayFmt.format(now.time)
+            istTodaySub = subFmt.format(now.time)
+            delay(30_000L)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val staleMs = System.currentTimeMillis() - settingsStore.cachedWeatherUpdatedAtMs
+        if (settingsStore.cachedWeatherTemp.isBlank() || settingsStore.cachedWeatherTemp == "—" || staleMs > 15 * 60_000L) {
+            isWeatherLoading = true
+            fetchHomeWeather(context, settingsStore)
+            isWeatherLoading = false
         }
     }
 
@@ -357,33 +381,6 @@ fun AnuHomeScreen(
                     color = AnuTextMuted,
                     fontWeight = FontWeight.Normal
                 )
-                if (indiaDateTimeLabel.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = AnuLavenderBg.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, AnuBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Schedule,
-                                contentDescription = null,
-                                tint = AnuPrimary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = indiaDateTimeLabel,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = AnuTextDark
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -530,61 +527,99 @@ fun AnuHomeScreen(
             }
         }
 
-        // Quick Actions Section
+        // Quick Actions Pill Strip + Weather / Today / Mood Cards
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp)
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Quick actions",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AnuTextDark,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                // 2x2 Grid of Actions matching the image exactly: Call, Message, Reminder, Control
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickActionCard(
-                        icon = Icons.Outlined.Call,
-                        title = "Call",
-                        modifier = Modifier.weight(1f),
-                        onClick = { onQuickAction("call") }
-                    )
-                    QuickActionCard(
-                        icon = Icons.Outlined.ChatBubbleOutline,
-                        title = "Message",
-                        modifier = Modifier.weight(1f),
-                        onClick = { onQuickAction("message") }
+                val quickPills = remember {
+                    listOf(
+                        Triple(Icons.Rounded.Call, "Call", "call"),
+                        Triple(Icons.Rounded.Sms, "Message", "message"),
+                        Triple(Icons.Rounded.Notifications, "Reminder", "reminder"),
+                        Triple(Icons.Rounded.Tune, "Control", "control")
                     )
                 }
-
-                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(quickPills) { (icon, title, actionKey) ->
+                        HomeQuickActionPill(
+                            icon = icon,
+                            title = title,
+                            onClick = { onQuickAction(actionKey) }
+                        )
+                    }
+                }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    QuickActionCard(
-                        icon = Icons.Outlined.Notifications,
-                        title = "Reminder",
-                        modifier = Modifier.weight(1f),
+                    HomeDashboardInfoCard(
+                        headerIcon = Icons.Rounded.Cloud,
+                        headerLabel = "Weather",
+                        mainValue = if (isWeatherLoading && weatherTemp == "—") "..." else weatherTemp,
+                        subLabel = if (isWeatherLoading) "Updating..." else weatherDesc,
+                        iconTint = AnuTextMuted,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        onClick = {
+                            if (!isWeatherLoading) {
+                                coroutineScope.launch {
+                                    isWeatherLoading = true
+                                    fetchHomeWeather(context, settingsStore)
+                                    isWeatherLoading = false
+                                }
+                            }
+                        }
+                    )
+
+                    HomeDashboardInfoCard(
+                        headerIcon = Icons.Rounded.Event,
+                        headerLabel = "Today",
+                        mainValue = istTodayDay.ifBlank { "--" },
+                        subLabel = istTodaySub.ifBlank { "---" },
+                        iconTint = AnuTextMuted,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         onClick = { onQuickAction("reminder") }
                     )
-                    QuickActionCard(
-                        icon = Icons.Outlined.Tune,
-                        title = "Control",
-                        modifier = Modifier.weight(1f),
-                        onClick = { onQuickAction("control") }
+
+                    HomeDashboardInfoCard(
+                        headerIcon = Icons.Rounded.Favorite,
+                        headerLabel = "Mood",
+                        mainValue = moodTitle,
+                        subLabel = moodSubtitle,
+                        iconTint = AnuPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        onClick = { showMoodDialog = true }
                     )
                 }
             }
         }
+    }
+
+    if (showMoodDialog) {
+        AnuMoodPickerDialog(
+            currentTitle = moodTitle,
+            onDismiss = { showMoodDialog = false },
+            onSelectMood = { title, subtitle ->
+                settingsStore.userMoodTitle = title
+                settingsStore.userMoodSubtitle = subtitle
+                showMoodDialog = false
+            }
+        )
     }
 }
 
@@ -637,9 +672,61 @@ fun AnuCenterAssistantOrb(
 }
 
 @Composable
-fun QuickActionCard(
+fun HomeQuickActionPill(
     icon: ImageVector,
     title: String,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.95f else 1f,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "quickPillScale"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = AnuCardSurface,
+        border = BorderStroke(1.dp, AnuBorder),
+        modifier = Modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = rememberRipple(color = AnuPrimary.copy(alpha = 0.2f)),
+                onClick = onClick
+            )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = AnuPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = AnuTextDark,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun HomeDashboardInfoCard(
+    headerIcon: ImageVector,
+    headerLabel: String,
+    mainValue: String,
+    subLabel: String,
+    iconTint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -647,50 +734,220 @@ fun QuickActionCard(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
-        label = "cardScale"
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "infoCardScale"
     )
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = AnuCardSurface,
         border = BorderStroke(1.dp, AnuBorder),
         modifier = modifier
-            .height(58.dp)
             .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = rememberRipple(color = AnuPrimary.copy(alpha = 0.2f)),
                 onClick = onClick
             )
-            .shadow(
-                elevation = 1.dp,
-                shape = RoundedCornerShape(16.dp),
-                ambientColor = Color(0x086C38FF),
-                spotColor = Color(0x0C6C38FF)
-            )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = AnuPrimary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AnuTextDark
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = headerIcon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = headerLabel,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AnuTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Column {
+                Text(
+                    text = mainValue,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AnuTextDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subLabel,
+                    fontSize = 11.sp,
+                    color = AnuTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun AnuMoodPickerDialog(
+    currentTitle: String,
+    onDismiss: () -> Unit,
+    onSelectMood: (String, String) -> Unit
+) {
+    val moodOptions = remember {
+        listOf(
+            "Happy" to "Upbeat",
+            "Calm" to "Focused",
+            "Energetic" to "Driven",
+            "Relaxed" to "Peaceful",
+            "Creative" to "Inspired",
+            "Tired" to "Low battery"
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AnuCardSurface,
+        title = {
+            Text(
+                text = "How are you feeling?",
+                fontWeight = FontWeight.Bold,
+                color = AnuTextDark
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                moodOptions.forEach { (title, subtitle) ->
+                    val isSelected = currentTitle.equals(title, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) AnuPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) AnuPrimary else AnuBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectMood(title, subtitle) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    text = title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) AnuPrimary else AnuTextDark
+                                )
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 11.5.sp,
+                                    color = AnuTextMuted
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = AnuPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = AnuPrimary)
+            }
+        }
+    )
+}
+
+private suspend fun fetchHomeWeather(
+    context: android.content.Context,
+    store: AnuSettingsStore
+) = withContext(Dispatchers.IO) {
+    try {
+        var lat = 20.2961
+        var lon = 85.8245
+        val hasLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasLocation) {
+            val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE)
+                as? android.location.LocationManager
+            if (lm != null) {
+                val bestLoc = listOf("gps", "network", "passive")
+                    .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
+                    .maxByOrNull { it.time }
+                if (bestLoc != null) {
+                    lat = bestLoc.latitude
+                    lon = bestLoc.longitude
+                }
+            }
+        }
+
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code"
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val req = okhttp3.Request.Builder()
+            .url(url)
+            .header("User-Agent", "AnuAssistant/1.0")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (resp.isSuccessful && body.isNotBlank()) {
+                val root = JSONObject(body)
+                val current = root.optJSONObject("current")
+                if (current != null && !current.isNull("temperature_2m")) {
+                    val tempC = current.optDouble("temperature_2m", Double.NaN)
+                    val code = current.optInt("weather_code", -1)
+                    if (!tempC.isNaN()) {
+                        store.cachedWeatherTemp = "${tempC.roundToInt()}°C"
+                        store.cachedWeatherDesc = wmoWeatherDescription(code)
+                        store.cachedWeatherUpdatedAtMs = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+    } catch (_: Throwable) {
+    }
+}
+
+private fun wmoWeatherDescription(code: Int): String = when (code) {
+    0 -> "Clear sky"
+    1, 2, 3 -> "Partly cloudy"
+    45, 48 -> "Foggy"
+    51, 53, 55, 56, 57 -> "Drizzle"
+    61, 63, 65, 66, 67 -> "Rain"
+    71, 73, 75, 77 -> "Snow"
+    80, 81, 82 -> "Showers"
+    85, 86 -> "Snow showers"
+    95, 96, 99 -> "Stormy"
+    else -> "Updated"
 }
 
 data class AnuChatAttachment(val uri: Uri, val name: String, val mimeType: String)

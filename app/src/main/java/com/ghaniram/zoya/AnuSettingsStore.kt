@@ -106,7 +106,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("girlfriend_mode", value).apply(); notifyChanged() }
 
     var rememberOnHerOwn: Boolean
-        get() = prefs.getBoolean("remember_on_her_own", true)
+        get() = prefs.getBoolean("remember_on_her_own", false)
         set(value) { prefs.edit().putBoolean("remember_on_her_own", value).apply(); notifyChanged() }
 
     var incognitoMemory: Boolean
@@ -130,11 +130,11 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("bring_wake_word_back", value).apply(); notifyChanged() }
 
     var proactiveAnu: Boolean
-        get() = prefs.getBoolean("proactive_anu", true)
+        get() = prefs.getBoolean("proactive_anu", false)
         set(value) { prefs.edit().putBoolean("proactive_anu", value).apply(); notifyChanged() }
 
     var announceIncomingCalls: Boolean
-        get() = prefs.getBoolean("announce_incoming_calls", true)
+        get() = prefs.getBoolean("announce_incoming_calls", false)
         set(value) { prefs.edit().putBoolean("announce_incoming_calls", value).apply(); notifyChanged() }
 
     var keepRingtonePlaying: Boolean
@@ -394,15 +394,15 @@ class AnuSettingsStore private constructor(context: Context) {
     // BEHAVIOUR
     // -------------------------------------------------------------
     var floatingOrbEnabled: Boolean
-        get() = prefs.getBoolean("floating_orb_enabled", true)
+        get() = prefs.getBoolean("floating_orb_enabled", false)
         set(value) { prefs.edit().putBoolean("floating_orb_enabled", value).apply(); notifyChanged() }
 
     var edgeGlowEnabled: Boolean
-        get() = prefs.getBoolean("edge_glow_enabled", true)
+        get() = prefs.getBoolean("edge_glow_enabled", false)
         set(value) { prefs.edit().putBoolean("edge_glow_enabled", value).apply(); notifyChanged() }
 
     var echoGuardEnabled: Boolean
-        get() = prefs.getBoolean("echo_guard_enabled", true)
+        get() = prefs.getBoolean("echo_guard_enabled", false)
         set(value) { prefs.edit().putBoolean("echo_guard_enabled", value).apply(); notifyChanged() }
 
     var screenRecordingMode: Boolean
@@ -410,14 +410,14 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("screen_recording_mode", value).apply(); notifyChanged() }
 
     var startOnBoot: Boolean
-        get() = prefs.getBoolean("start_on_boot", true)
+        get() = prefs.getBoolean("start_on_boot", false)
         set(value) { prefs.edit().putBoolean("start_on_boot", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
     // TYPING
     // -------------------------------------------------------------
     var humanTypingInEditors: Boolean
-        get() = prefs.getBoolean("human_typing_in_editors", true)
+        get() = prefs.getBoolean("human_typing_in_editors", false)
         set(value) { prefs.edit().putBoolean("human_typing_in_editors", value).apply(); notifyChanged() }
 
     var typingSpeed: String
@@ -425,7 +425,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("typing_speed", value).apply(); notifyChanged() }
 
     var realisticTypingWhileCoding: Boolean
-        get() = prefs.getBoolean("realistic_typing_while_coding", true)
+        get() = prefs.getBoolean("realistic_typing_while_coding", false)
         set(value) { prefs.edit().putBoolean("realistic_typing_while_coding", value).apply(); notifyChanged() }
 
     var typingTargetApps: String
@@ -436,18 +436,18 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("typing_target_apps", value).apply(); notifyChanged() }
 
     var longTextFastPaste: Boolean
-        get() = prefs.getBoolean("long_text_fast_paste", true)
+        get() = prefs.getBoolean("long_text_fast_paste", false)
         set(value) { prefs.edit().putBoolean("long_text_fast_paste", value).apply(); notifyChanged() }
 
     var maxTypingLengthUnlimited: Boolean
-        get() = prefs.getBoolean("max_typing_length_unlimited", true)
+        get() = prefs.getBoolean("max_typing_length_unlimited", false)
         set(value) { prefs.edit().putBoolean("max_typing_length_unlimited", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
     // VOICE GUARDIAN
     // -------------------------------------------------------------
     var voiceGuardianOn: Boolean
-        get() = prefs.getBoolean("voice_guardian_on", true)
+        get() = prefs.getBoolean("voice_guardian_on", false)
         set(value) { prefs.edit().putBoolean("voice_guardian_on", value).apply(); notifyChanged() }
 
     var awayGuardModeLock: Boolean
@@ -515,15 +515,15 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("let_anyone_disarm_by_voice", value).apply(); notifyChanged() }
 
     var warnFirstSirenSecond: Boolean
-        get() = prefs.getBoolean("warn_first_siren_second", true)
+        get() = prefs.getBoolean("warn_first_siren_second", false)
         set(value) { prefs.edit().putBoolean("warn_first_siren_second", value).apply(); notifyChanged() }
 
     var lockScreenImmediatelyOnTouch: Boolean
-        get() = prefs.getBoolean("lock_screen_immediately_on_touch", true)
+        get() = prefs.getBoolean("lock_screen_immediately_on_touch", false)
         set(value) { prefs.edit().putBoolean("lock_screen_immediately_on_touch", value).apply(); notifyChanged() }
 
     var blinkTorchWithSiren: Boolean
-        get() = prefs.getBoolean("blink_torch_with_siren", true)
+        get() = prefs.getBoolean("blink_torch_with_siren", false)
         set(value) { prefs.edit().putBoolean("blink_torch_with_siren", value).apply(); notifyChanged() }
 
     var textSosAfter3Touches: Boolean
@@ -535,7 +535,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("touch_movement_sensitivity", value).apply(); notifyChanged() }
 
     var tripWhenChargerPulled: Boolean
-        get() = prefs.getBoolean("trip_when_charger_pulled", true)
+        get() = prefs.getBoolean("trip_when_charger_pulled", false)
         set(value) { prefs.edit().putBoolean("trip_when_charger_pulled", value).apply(); notifyChanged() }
 
     var stealthRecordOnlyNoSound: Boolean
@@ -569,7 +569,7 @@ class AnuSettingsStore private constructor(context: Context) {
     // SCREEN LOCK
     // -------------------------------------------------------------
     var wakeScreenWhenNeeded: Boolean
-        get() = prefs.getBoolean("wake_screen_when_needed", true)
+        get() = prefs.getBoolean("wake_screen_when_needed", false)
         set(value) { prefs.edit().putBoolean("wake_screen_when_needed", value).apply(); notifyChanged() }
 
     var unlockForMe: Boolean
@@ -585,7 +585,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("saved_pattern_dots", value).apply(); notifyChanged() }
 
     var readPositionOffLockScreen: Boolean
-        get() = prefs.getBoolean("read_position_off_lock_screen", true)
+        get() = prefs.getBoolean("read_position_off_lock_screen", false)
         set(value) { prefs.edit().putBoolean("read_position_off_lock_screen", value).apply(); notifyChanged() }
 
     var lockVerticalPosition: Float
@@ -608,7 +608,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("whatsapp_auto_reply_enabled", value).apply(); notifyChanged() }
 
     var replyOnlyWhileAsleep: Boolean
-        get() = prefs.getBoolean("reply_only_while_asleep", true)
+        get() = prefs.getBoolean("reply_only_while_asleep", false)
         set(value) { prefs.edit().putBoolean("reply_only_while_asleep", value).apply(); notifyChanged() }
 
     var replyIncludeGroups: Boolean
@@ -668,11 +668,11 @@ class AnuSettingsStore private constructor(context: Context) {
     // EVENT TRIGGERS
     // -------------------------------------------------------------
     var eventAnnouncementsMaster: Boolean
-        get() = prefs.getBoolean("event_announcements_master", true)
+        get() = prefs.getBoolean("event_announcements_master", false)
         set(value) { prefs.edit().putBoolean("event_announcements_master", value).apply(); notifyChanged() }
 
     var speakWhileAsleep: Boolean
-        get() = prefs.getBoolean("speak_while_asleep", true)
+        get() = prefs.getBoolean("speak_while_asleep", false)
         set(value) { prefs.edit().putBoolean("speak_while_asleep", value).apply(); notifyChanged() }
 
     var speakOnSilentToo: Boolean
@@ -681,23 +681,23 @@ class AnuSettingsStore private constructor(context: Context) {
 
     // Triggers switches
     var triggerChargerPlugged: Boolean
-        get() = prefs.getBoolean("trig_charger_plugged", true)
+        get() = prefs.getBoolean("trig_charger_plugged", false)
         set(value) { prefs.edit().putBoolean("trig_charger_plugged", value).apply(); notifyChanged() }
 
     var triggerChargerUnplugged: Boolean
-        get() = prefs.getBoolean("trig_charger_unplugged", true)
+        get() = prefs.getBoolean("trig_charger_unplugged", false)
         set(value) { prefs.edit().putBoolean("trig_charger_unplugged", value).apply(); notifyChanged() }
 
     var triggerBatteryFull: Boolean
-        get() = prefs.getBoolean("trig_battery_full", true)
+        get() = prefs.getBoolean("trig_battery_full", false)
         set(value) { prefs.edit().putBoolean("trig_battery_full", value).apply(); notifyChanged() }
 
     var triggerBatteryLow: Boolean
-        get() = prefs.getBoolean("trig_battery_low", true)
+        get() = prefs.getBoolean("trig_battery_low", false)
         set(value) { prefs.edit().putBoolean("trig_battery_low", value).apply(); notifyChanged() }
 
     var triggerBatteryCritical: Boolean
-        get() = prefs.getBoolean("trig_battery_critical", true)
+        get() = prefs.getBoolean("trig_battery_critical", false)
         set(value) { prefs.edit().putBoolean("trig_battery_critical", value).apply(); notifyChanged() }
 
     var triggerBatterySaverOn: Boolean
@@ -709,12 +709,51 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("trig_battery_saver_off", value).apply(); notifyChanged() }
 
     var triggerHeadphonesPlugged: Boolean
-        get() = prefs.getBoolean("trig_headphones_plugged", true)
+        get() = prefs.getBoolean("trig_headphones_plugged", false)
         set(value) { prefs.edit().putBoolean("trig_headphones_plugged", value).apply(); notifyChanged() }
 
     var triggerHeadphonesUnplugged: Boolean
-        get() = prefs.getBoolean("trig_headphones_unplugged", true)
+        get() = prefs.getBoolean("trig_headphones_unplugged", false)
         set(value) { prefs.edit().putBoolean("trig_headphones_unplugged", value).apply(); notifyChanged() }
+
+    // -------------------------------------------------------------
+    // HOME CARDS (MOOD & WEATHER CACHE) + BROWSER STATE
+    // -------------------------------------------------------------
+    var userMoodTitle: String
+        get() = prefs.getString("user_mood_title", "Happy") ?: "Happy"
+        set(value) { prefs.edit().putString("user_mood_title", value).apply(); notifyChanged() }
+
+    var userMoodSubtitle: String
+        get() = prefs.getString("user_mood_subtitle", "Upbeat") ?: "Upbeat"
+        set(value) { prefs.edit().putString("user_mood_subtitle", value).apply(); notifyChanged() }
+
+    var cachedWeatherTemp: String
+        get() = prefs.getString("cached_weather_temp", "—") ?: "—"
+        set(value) { prefs.edit().putString("cached_weather_temp", value).apply(); notifyChanged() }
+
+    var cachedWeatherDesc: String
+        get() = prefs.getString("cached_weather_desc", "No data") ?: "No data"
+        set(value) { prefs.edit().putString("cached_weather_desc", value).apply(); notifyChanged() }
+
+    var cachedWeatherUpdatedAtMs: Long
+        get() = prefs.getLong("cached_weather_updated_at_ms", 0L)
+        set(value) { prefs.edit().putLong("cached_weather_updated_at_ms", value).apply() }
+
+    var browserBookmarksJson: String
+        get() = prefs.getString("browser_bookmarks_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("browser_bookmarks_json", value).apply(); notifyChanged() }
+
+    var browserHistoryJson: String
+        get() = prefs.getString("browser_history_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("browser_history_json", value).apply(); notifyChanged() }
+
+    var browserAdBlockEnabled: Boolean
+        get() = prefs.getBoolean("browser_ad_block_enabled", false)
+        set(value) { prefs.edit().putBoolean("browser_ad_block_enabled", value).apply(); notifyChanged() }
+
+    var browserDesktopMode: Boolean
+        get() = prefs.getBoolean("browser_desktop_mode", false)
+        set(value) { prefs.edit().putBoolean("browser_desktop_mode", value).apply(); notifyChanged() }
 
     var triggerBluetoothConnected: Boolean
         get() = prefs.getBoolean("trig_bluetooth_connected", false)

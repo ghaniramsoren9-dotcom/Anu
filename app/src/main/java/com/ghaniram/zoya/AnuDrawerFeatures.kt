@@ -72,6 +72,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
     val browserState by AnuBrowserBridge.state.collectAsState()
+    val pendingCall by AnuCallConfirmBridge.pendingCall.collectAsState()
     val tabSaveableHolder = rememberSaveableStateHolder()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
@@ -167,6 +168,52 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                     AnuBrowserBridge.close()
                     if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
                 }
+            )
+        }
+
+        if (pendingCall != null) {
+            val req = pendingCall!!
+            AlertDialog(
+                onDismissRequest = { AnuCallConfirmBridge.clear() },
+                icon = { Icon(Icons.Default.Call, null, tint = colors.accentPrimary) },
+                title = { Text("Confirm Phone Call", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "$assistantName verified this contact and is asking your permission before calling:",
+                            fontSize = 13.sp,
+                            color = colors.textSecondary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.inputBackground,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(req.displayName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                                Text(req.phoneNumber, fontSize = 13.sp, color = colors.accentPrimary, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val outcome = ZoyaSessionManager.executeConfirmedCall(req.displayName, req.phoneNumber)
+                            Toast.makeText(context, outcome, Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
+                    ) {
+                        Text("Allow & Call", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { AnuCallConfirmBridge.clear() }) {
+                        Text("Cancel", color = colors.textSecondary)
+                    }
+                },
+                containerColor = colors.cardBackground
             )
         }
 

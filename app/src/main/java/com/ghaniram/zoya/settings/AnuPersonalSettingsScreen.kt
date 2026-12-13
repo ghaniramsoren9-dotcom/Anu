@@ -404,7 +404,7 @@ fun AnuPersonalSettingsScreen(
                             phoneState = it
                             store.userPhone = it
                         },
-                        placeholder = "+91 9876543210"
+                        placeholder = "Enter phone number"
                     )
                 }
             }

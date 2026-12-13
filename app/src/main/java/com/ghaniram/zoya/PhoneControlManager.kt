@@ -23,6 +23,14 @@ class PhoneControlManager(private val app: Application) {
     private val cameraManager = app.getSystemService(CameraManager::class.java)
     private val deviceActions = DeviceContactLocationManager(app)
 
+    fun findContact(query: String): String = deviceActions.findContact(query)
+
+    fun verifyAndCall(query: String, specificPhone: String? = null, confirmed: Boolean = false): String =
+        deviceActions.verifyAndCall(query, specificPhone, confirmed)
+
+    fun executeConfirmedCall(displayName: String, phoneNumber: String): String =
+        deviceActions.executeConfirmedCall(displayName, phoneNumber)
+
     fun goHome(): String {
         return try {
             val intent = Intent(Intent.ACTION_MAIN).apply {
@@ -48,7 +56,12 @@ class PhoneControlManager(private val app: Application) {
         val normalized = normalizeAction(action)
         val textToType = if (value.isNotBlank()) value else text
 
-        if (normalized in listOf("call", "callcontact", "callbyname", "directcall")) return deviceActions.directCall(text)
+        if (normalized in listOf("call", "callcontact", "callbyname", "directcall")) {
+            return deviceActions.verifyAndCall(text, specificPhoneNumber = value, userConfirmed = false)
+        }
+        if (normalized in listOf("lookupcontact", "findcontact", "searchcontact")) {
+            return deviceActions.findContact(textToType)
+        }
         if (normalized in listOf("home", "gohome", "homescreen", "openhome")) return goHome()
 
         // These controls do not depend on AccessibilityService.

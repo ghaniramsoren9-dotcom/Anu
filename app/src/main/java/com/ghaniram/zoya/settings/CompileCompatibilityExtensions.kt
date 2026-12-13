@@ -15,11 +15,11 @@ var AnuSettingsStore.triggerWifiLost: Boolean
     set(value) { prefsForCompatibility().edit().putBoolean("trig_wifi_lost", value).apply() }
 
 var AnuSettingsStore.triggerAirplaneModeOn: Boolean
-    get() = prefsForCompatibility().getBoolean("trig_airplane_on", true)
+    get() = prefsForCompatibility().getBoolean("trig_airplane_on", false)
     set(value) { prefsForCompatibility().edit().putBoolean("trig_airplane_on", value).apply() }
 
 var AnuSettingsStore.triggerAirplaneModeOff: Boolean
-    get() = prefsForCompatibility().getBoolean("trig_airplane_off", true)
+    get() = prefsForCompatibility().getBoolean("trig_airplane_off", false)
     set(value) { prefsForCompatibility().edit().putBoolean("trig_airplane_off", value).apply() }
 
 var AnuSettingsStore.triggerPhoneOnSilent: Boolean
