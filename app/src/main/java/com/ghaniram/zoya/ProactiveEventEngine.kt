@@ -34,6 +34,19 @@ object ProactiveEventEngine {
         // the microphone off. Explicit reminders use dispatchReminder() instead.
         val sessionPrefs = context.applicationContext.getSharedPreferences("anu_session", Context.MODE_PRIVATE)
         if (sessionPrefs.getBoolean("active", false) || sessionPrefs.getBoolean("manual_mic_off", false)) return
+        val store = runCatching { AnuSettingsStore.getInstance(context) }.getOrNull()
+        if (store != null) {
+            val isAmbientOrSwitch = key.startsWith("app-switch:") || key.startsWith("ambient") || key == "idle-nudge"
+            if (!isAmbientOrSwitch && !store.eventAnnouncementsMaster) return
+            if (!store.speakWhileAsleep) {
+                val pm = context.getSystemService(android.os.PowerManager::class.java)
+                if (pm != null && !pm.isInteractive) return
+            }
+            if (!store.speakOnSilentToo) {
+                val am = context.getSystemService(android.media.AudioManager::class.java)
+                if (am != null && am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+            }
+        }
         val now = SystemClock.elapsedRealtime()
         val stamp = lastDispatch.getOrPut(key) { AtomicLong(0L) }
         val previous = stamp.get()

@@ -32,10 +32,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +66,8 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     var extraRoute by rememberSaveable { mutableStateOf<AnuDrawerRoute?>(null) }
     val context = LocalContext.current
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val settingsVersion by settingsStore.stateVersion.collectAsState()
+    val edgeGlowEnabled = remember(settingsVersion) { settingsStore.edgeGlowEnabled }
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
     val colors = LocalAnuColors.current
@@ -157,6 +162,55 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
             AnuDrawerRoute.NOTIFICATIONS -> AnuInfoDialog("Notifications", { extraRoute = null }) { Text("Notification access remains controlled by Android Settings.", color = colors.textSecondary) }
             else -> Unit
         }
+        AnuLiveEdgeGlowOverlay(
+            visible = edgeGlowEnabled && state.connectionState != ConnectionState.DISCONNECTED,
+            accentPrimary = colors.accentPrimary,
+            accentSecondary = colors.accentSecondary
+        )
+    }
+}
+
+@Composable
+private fun AnuLiveEdgeGlowOverlay(
+    visible: Boolean,
+    accentPrimary: Color,
+    accentSecondary: Color
+) {
+    if (!visible) return
+    val transition = rememberInfiniteTransition(label = "edgeGlow")
+    val pulse by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.68f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "edgeGlowAlpha"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val outerStroke = 14.dp.toPx()
+        val innerStroke = 4.dp.toPx()
+        val radius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+        val brush = Brush.sweepGradient(
+            colors = listOf(
+                accentPrimary.copy(alpha = pulse),
+                accentSecondary.copy(alpha = pulse * 0.85f),
+                accentPrimary.copy(alpha = pulse * 0.45f),
+                accentSecondary.copy(alpha = pulse),
+                accentPrimary.copy(alpha = pulse)
+            ),
+            center = Offset(size.width / 2f, size.height / 2f)
+        )
+        drawRoundRect(
+            brush = brush,
+            cornerRadius = radius,
+            style = Stroke(width = outerStroke)
+        )
+        drawRoundRect(
+            brush = brush,
+            cornerRadius = radius,
+            style = Stroke(width = innerStroke)
+        )
     }
 }
 

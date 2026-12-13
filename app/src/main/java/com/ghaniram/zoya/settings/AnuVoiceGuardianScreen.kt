@@ -1,6 +1,10 @@
 package com.ghaniram.zoya.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,8 +20,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.AnuVoiceGuardianManager
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Voice Guardian Screen matching Page 26 of the specification.
@@ -38,9 +47,20 @@ fun AnuVoiceGuardianScreen(
     var listenModeState by remember { mutableStateOf(store.voiceListenMode) }
     var strictnessState by remember { mutableStateOf(store.voiceMatchStrictness) }
 
-    val enrolledVoices = remember(ownerLabel) { listOf(ownerLabel) }
+    var enrolledProfiles by remember { mutableStateOf(AnuVoiceGuardianManager.getEnrolledProfiles(store)) }
     var showRecordDialog by remember { mutableStateOf(false) }
     var showTestDialog by remember { mutableStateOf(false) }
+    var enrollRole by remember { mutableStateOf("owner") }
+    var enrollName by remember { mutableStateOf(userName.ifBlank { "Owner" }) }
+    var isProcessingAudio by remember { mutableStateOf(false) }
+    var enrollStatus by remember { mutableStateOf<String?>(null) }
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) Toast.makeText(context, "Microphone permission is required", Toast.LENGTH_SHORT).show()
+    }
 
     Column(
         modifier = Modifier
@@ -149,15 +169,41 @@ fun AnuVoiceGuardianScreen(
 
                     Spacer(Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        enrolledVoices.forEach { voice ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(voice, color = colors.textPrimary, fontSize = 13.sp)
-                                Surface(shape = RoundedCornerShape(4.dp), color = colors.accentPrimary.copy(alpha = 0.2f)) {
-                                    Text("Enrolled", color = colors.accentPrimary, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        if (enrolledProfiles.isEmpty()) {
+                            Text(
+                                "No voice prints enrolled yet. Record your voice below so $assistantName can recognize you.",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        } else {
+                            enrolledProfiles.forEach { profile ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(profile.name, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "${profile.role.replaceFirstChar { it.uppercase() }} • ${profile.features.pitchHz.toInt()} Hz",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(shape = RoundedCornerShape(4.dp), color = colors.accentPrimary.copy(alpha = 0.2f)) {
+                                            Text("Enrolled", color = colors.accentPrimary, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                AnuVoiceGuardianManager.removeProfile(store, profile.id)
+                                                enrolledProfiles = AnuVoiceGuardianManager.getEnrolledProfiles(store)
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Delete, "Remove voice", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -166,7 +212,12 @@ fun AnuVoiceGuardianScreen(
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = { showRecordDialog = true },
+                            onClick = {
+                                enrollStatus = null
+                                enrollRole = if (enrolledProfiles.none { it.role == "owner" }) "owner" else "family"
+                                enrollName = if (enrollRole == "owner") userName.ifBlank { "Owner" } else "Family Member"
+                                showRecordDialog = true
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).height(38.dp)
@@ -175,7 +226,10 @@ fun AnuVoiceGuardianScreen(
                         }
 
                         Button(
-                            onClick = { showTestDialog = true },
+                            onClick = {
+                                testStatus = null
+                                showTestDialog = true
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.chipBackground),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).height(38.dp)
@@ -190,28 +244,84 @@ fun AnuVoiceGuardianScreen(
 
     if (showRecordDialog) {
         AlertDialog(
-            onDismissRequest = { showRecordDialog = false },
+            onDismissRequest = { if (!isProcessingAudio) showRecordDialog = false },
             title = { Text("Voice Enrollment", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
-                Text(
-                    "Please say clearly: 'Hello $assistantName, I am the owner of this device and you take commands from me.'",
-                    color = colors.textSecondary,
-                    fontSize = 13.sp
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Tap Record and speak naturally for 3 seconds: 'Hello $assistantName, verify my voice.'",
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChoiceChipPill(
+                            label = "Owner",
+                            isSelected = enrollRole == "owner",
+                            onClick = {
+                                enrollRole = "owner"
+                                if (enrollName == "Family Member") enrollName = userName.ifBlank { "Owner" }
+                            }
+                        )
+                        ChoiceChipPill(
+                            label = "Family",
+                            isSelected = enrollRole == "family",
+                            onClick = {
+                                enrollRole = "family"
+                                if (enrollName == "Owner" || enrollName == userName) enrollName = "Family Member"
+                            }
+                        )
+                    }
+                    BasicInputField(
+                        value = enrollName,
+                        onValueChange = { enrollName = it },
+                        placeholder = "Profile name (e.g. Owner)"
+                    )
+                    if (isProcessingAudio) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accentPrimary)
+                        Text("Recording voice sample (3s)...", color = colors.accentPrimary, fontSize = 12.sp)
+                    } else if (!enrollStatus.isNullOrBlank()) {
+                        Text(enrollStatus!!, color = colors.textSecondary, fontSize = 12.sp)
+                    }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = !isProcessingAudio,
                     onClick = {
-                        Toast.makeText(context, "Voice profile saved to secure enclave!", Toast.LENGTH_SHORT).show()
-                        showRecordDialog = false
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            return@Button
+                        }
+                        isProcessingAudio = true
+                        enrollStatus = "Listening..."
+                        scope.launch {
+                            val features = withContext(Dispatchers.IO) {
+                                AnuVoiceGuardianManager.recordSampleFeatures(context, 2800L)
+                            }
+                            isProcessingAudio = false
+                            if (features != null) {
+                                val saved = AnuVoiceGuardianManager.saveProfile(store, enrollName, enrollRole, features)
+                                enrolledProfiles = AnuVoiceGuardianManager.getEnrolledProfiles(store)
+                                showRecordDialog = false
+                                Toast.makeText(
+                                    context,
+                                    "Saved ${saved.name} (${features.pitchHz.toInt()} Hz)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                enrollStatus = "No clear speech detected. Please speak louder closer to the mic and try again."
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
                 ) {
-                    Text("Save Voice Print", color = Color.White)
+                    Text(if (isProcessingAudio) "Listening..." else "Record & Save", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRecordDialog = false }) { Text("Cancel", color = colors.textSecondary) }
+                TextButton(enabled = !isProcessingAudio, onClick = { showRecordDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
             },
             containerColor = colors.cardBackground
         )
@@ -219,24 +329,64 @@ fun AnuVoiceGuardianScreen(
 
     if (showTestDialog) {
         AlertDialog(
-            onDismissRequest = { showTestDialog = false },
+            onDismissRequest = { if (!isProcessingAudio) showTestDialog = false },
             title = { Text("Voice Verification Test", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
-                Text("Listening... Speak any command to $assistantName.", color = colors.textSecondary, fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (enrolledProfiles.isEmpty()) "Enroll at least one voice first so $assistantName has a voice print to compare against."
+                        else "Tap Start Check and speak for 2.5 seconds to measure your real match score.",
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    if (isProcessingAudio) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accentPrimary)
+                        Text("Sampling voice...", color = colors.accentPrimary, fontSize = 12.sp)
+                    } else if (!testStatus.isNullOrBlank()) {
+                        Text(testStatus!!, color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = !isProcessingAudio && enrolledProfiles.isNotEmpty(),
                     onClick = {
-                        Toast.makeText(context, "Match: 96% — Verified as $ownerLabel", Toast.LENGTH_SHORT).show()
-                        showTestDialog = false
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            return@Button
+                        }
+                        isProcessingAudio = true
+                        testStatus = "Listening..."
+                        scope.launch {
+                            val outcomeText = withContext(Dispatchers.IO) {
+                                val sample = AnuVoiceGuardianManager.recordSampleFeatures(context, 2400L)
+                                if (sample == null) {
+                                    "Could not hear clear speech. Speak closer to the mic."
+                                } else {
+                                    val res = AnuVoiceGuardianManager.verifyFeatures(context, sample)
+                                    val pct = (res.confidence * 100f).toInt()
+                                    val req = (res.threshold * 100f).toInt()
+                                    val who = res.matchedName ?: "Enrolled voice"
+                                    if (res.authorized) {
+                                        "Matched $pct% (Threshold $req%) — Authorized ($who)"
+                                    } else {
+                                        "Did not match: $pct% (< $req% required for $listenModeState)"
+                                    }
+                                }
+                            }
+                            isProcessingAudio = false
+                            testStatus = outcomeText
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
                 ) {
-                    Text("Done", color = Color.White)
+                    Text(if (isProcessingAudio) "Listening..." else "Start Check", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showTestDialog = false }) { Text("Close", color = colors.textSecondary) }
+                TextButton(enabled = !isProcessingAudio, onClick = { showTestDialog = false }) {
+                    Text("Close", color = colors.textSecondary)
+                }
             },
             containerColor = colors.cardBackground
         )

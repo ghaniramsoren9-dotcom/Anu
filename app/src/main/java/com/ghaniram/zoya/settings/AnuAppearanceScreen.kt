@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.AnuStyledOrbVisual
+import com.ghaniram.zoya.ZoyaOverlayService
+import com.ghaniram.zoya.anuOrbPalette
 import com.ghaniram.zoya.ui.theme.AnuPrimary
 
 data class OrbColorChoice(val name: String, val color: Color)
@@ -41,20 +44,21 @@ fun AnuAppearanceScreen(
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val assistantName = store.rememberAssistantName()
+    val orbLabel = store.rememberOrbLabel()
     var orbStyleState by remember { mutableStateOf(store.orbStyle) }
     var orbColorState by remember { mutableStateOf(store.orbColorName) }
     var orbSizeState by remember { mutableStateOf(store.orbSizeDp) }
     var useOrbOnHomeState by remember { mutableStateOf(store.useOrbOnHome) }
 
     val colorOptions = listOf(
-        OrbColorChoice("Persona", Color(0xFF3B82F6)),
+        OrbColorChoice("Persona", AnuPrimary),
         OrbColorChoice("Jarvis Orange", Color(0xFFF97316)),
         OrbColorChoice("Ultron Cyan", Color(0xFF06B6D4)),
         OrbColorChoice("Neon Pink", Color(0xFFEC4899)),
         OrbColorChoice("Toxic Green", Color(0xFF10B981))
     )
 
-    val activeColor = colorOptions.find { it.name == orbColorState }?.color ?: Color(0xFF3B82F6)
+    val activeColor = anuOrbPalette(orbColorState).primary
 
     // Animated pulse for orb preview
     val infiniteTransition = rememberInfiniteTransition(label = "orbPulse")
@@ -91,26 +95,18 @@ fun AnuAppearanceScreen(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF0B1120),
                     border = BorderStroke(1.dp, activeColor.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                    modifier = Modifier.fillMaxWidth().height(190.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Canvas(modifier = Modifier.size(130.dp)) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(activeColor.copy(alpha = 0.8f), activeColor.copy(alpha = 0.1f), Color.Transparent)
-                                ),
-                                radius = size.minDimension / 2f * pulseScale
-                            )
-                            drawCircle(
-                                color = activeColor,
-                                radius = size.minDimension / 3.5f,
-                                style = Stroke(width = 3.dp.toPx())
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = size.minDimension / 6f
-                            )
-                        }
+                        val previewOuterDp = (130f + ((orbSizeState - 120f) / 120f) * 46f).dp
+                        val previewCoreDp = (previewOuterDp.value * 0.56f).dp
+                        AnuStyledOrbVisual(
+                            orbStyle = orbStyleState,
+                            orbColorName = orbColorState,
+                            assistantLabel = orbLabel,
+                            outerSize = previewOuterDp,
+                            coreSize = previewCoreDp
+                        )
                     }
                 }
             }
@@ -138,6 +134,10 @@ fun AnuAppearanceScreen(
                             .clickable {
                                 orbStyleState = key
                                 store.orbStyle = key
+                                if (!useOrbOnHomeState) {
+                                    useOrbOnHomeState = true
+                                    store.useOrbOnHome = true
+                                }
                                 Toast.makeText(context, "$key style chosen!", Toast.LENGTH_SHORT).show()
                             }
                     ) {
@@ -203,6 +203,7 @@ fun AnuAppearanceScreen(
                         onValueChange = {
                             orbSizeState = it
                             store.orbSizeDp = it
+                            ZoyaOverlayService.updateSize(context)
                         },
                         valueRange = 120f..240f,
                         colors = SliderDefaults.colors(

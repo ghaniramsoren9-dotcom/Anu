@@ -2,6 +2,7 @@ package com.ghaniram.zoya.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -14,8 +15,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import com.ghaniram.zoya.AnuSettingsStore
 
@@ -50,7 +56,13 @@ data class AnuCustomColors(
     val chipBackground: Color,
     val accentPrimary: Color,
     val accentSecondary: Color,
-    val topBarTint: Color
+    val topBarTint: Color,
+    val cardCornerDp: Float = 16f,
+    val cardElevationDp: Float = 1f,
+    val cardBorderWidthDp: Float = 1f,
+    val surfaceStyle: String = "Glass",
+    val fontFamily: FontFamily = FontFamily.SansSerif,
+    val textScale: Float = 1.0f
 )
 
 val LocalAnuColors = staticCompositionLocalOf {
@@ -129,15 +141,37 @@ private fun buildDarkScheme(p: RuntimePalette) = darkColorScheme(
     outline = p.border, outlineVariant = p.border, error = Color(0xFFEF4444)
 )
 
-private val AnuTypography = Typography(
-    displayLarge = androidx.compose.ui.text.TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    titleLarge = androidx.compose.ui.text.TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
-    titleMedium = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-    bodySmall = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-    labelMedium = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+private fun fontFamilyFor(choice: String): FontFamily = when (choice) {
+    "System" -> FontFamily.Default
+    "Serif" -> FontFamily.Serif
+    "Monospace" -> FontFamily.Monospace
+    "Handwritten" -> FontFamily.Cursive
+    else -> FontFamily.SansSerif
+}
+
+private fun textScaleFor(choice: String): Float = when (choice) {
+    "Compact" -> 0.90f
+    "Large" -> 1.12f
+    "Larger" -> 1.24f
+    else -> 1.0f
+}
+
+private fun cornerDpFor(choice: String): Float = when (choice) {
+    "Sharp" -> 4f
+    "Soft" -> 10f
+    "Pillowy" -> 26f
+    else -> 16f
+}
+
+private fun buildTypography(fontFamily: FontFamily) = Typography(
+    displayLarge = TextStyle(fontFamily = fontFamily, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontFamily = fontFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontFamily = fontFamily, fontSize = 15.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontFamily = fontFamily, fontSize = 13.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+    labelMedium = TextStyle(fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
 )
 
 @Composable
@@ -155,6 +189,35 @@ fun ZoyaTheme(
     }
     val preset = store.themePreset
     val palette = paletteFor(preset, effectiveDark)
+    val fontFamily = fontFamilyFor(store.typeface)
+    val textScale = textScaleFor(store.textSize)
+    val cornerDp = cornerDpFor(store.surfaceCorners)
+    val surfaceStyle = store.surfaceStyle
+
+    val styledCardBackground = when (surfaceStyle) {
+        "Glass" -> palette.card.copy(alpha = if (effectiveDark) 0.78f else 0.86f)
+        "Soft" -> lerp(palette.card, palette.lavender, if (effectiveDark) 0.25f else 0.35f)
+        "Clay" -> lerp(palette.card, palette.soft, if (effectiveDark) 0.14f else 0.18f)
+        else -> palette.card
+    }
+    val styledCardBorder = when (surfaceStyle) {
+        "Glass" -> if (effectiveDark) Color.White.copy(alpha = 0.18f) else palette.border.copy(alpha = 0.85f)
+        "Clay" -> palette.border.copy(alpha = 0.9f)
+        "Soft" -> palette.border.copy(alpha = 0.55f)
+        else -> palette.border
+    }
+    val cardElevationDp = when (surfaceStyle) {
+        "Flat" -> 0f
+        "Glass" -> if (effectiveDark) 2f else 3f
+        "Soft" -> if (effectiveDark) 1f else 4f
+        "Clay" -> if (effectiveDark) 4f else 8f
+        else -> if (effectiveDark) 0f else 1f
+    }
+    val cardBorderWidthDp = when (surfaceStyle) {
+        "Clay" -> 1.4f
+        "Soft" -> 0.7f
+        else -> 1f
+    }
 
     // SideEffect is available in the app's Compose BOM and publishes the selected
     // palette to the existing color-token API after a successful composition.
@@ -164,22 +227,41 @@ fun ZoyaTheme(
     val customColors = AnuCustomColors(
         isDark = effectiveDark,
         background = palette.background,
-        cardBackground = palette.card,
-        cardBorder = palette.border,
+        cardBackground = styledCardBackground,
+        cardBorder = styledCardBorder,
         textPrimary = palette.text,
         textSecondary = palette.muted,
         inputBackground = palette.background,
         chipBackground = palette.lavender,
         accentPrimary = palette.accent,
         accentSecondary = palette.secondary,
-        topBarTint = palette.text
+        topBarTint = palette.text,
+        cardCornerDp = cornerDp,
+        cardElevationDp = cardElevationDp,
+        cardBorderWidthDp = cardBorderWidthDp,
+        surfaceStyle = surfaceStyle,
+        fontFamily = fontFamily,
+        textScale = textScale
     )
 
     // Read settingsVersion intentionally: it makes the root theme composition
     // observe every settings write, including changes made by the theme screen.
     if (settingsVersion < 0) Unit
 
-    CompositionLocalProvider(LocalAnuColors provides customColors) {
-        MaterialTheme(colorScheme = colorScheme, typography = AnuTypography, content = content)
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * textScale
+    )
+
+    CompositionLocalProvider(
+        LocalAnuColors provides customColors,
+        LocalDensity provides scaledDensity
+    ) {
+        MaterialTheme(colorScheme = colorScheme, typography = buildTypography(fontFamily)) {
+            ProvideTextStyle(value = TextStyle(fontFamily = fontFamily)) {
+                content()
+            }
+        }
     }
 }

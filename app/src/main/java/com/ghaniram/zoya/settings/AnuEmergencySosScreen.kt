@@ -1,8 +1,14 @@
 package com.ghaniram.zoya.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.ghaniram.zoya.EmergencySosManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +48,39 @@ fun AnuEmergencySosScreen(
     var contactName by remember { mutableStateOf("") }
     var contactPhone by remember { mutableStateOf("") }
     var showCountryDropdown by remember { mutableStateOf(false) }
+
+    val contactPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickContact()
+    ) { uri ->
+        if (uri != null) {
+            val picked = EmergencySosManager.resolvePickedContact(context, uri)
+            if (picked != null) {
+                store.addSosContact("${picked.first} (${picked.second})")
+                contactsList = store.getSosContacts()
+                Toast.makeText(context, "Added ${picked.first} to SOS contacts", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "No phone number found for selected contact", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) contactPickerLauncher.launch(null)
+        else Toast.makeText(context, "Contacts permission required", Toast.LENGTH_SHORT).show()
+    }
+
+    val smsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val outcome = EmergencySosManager.sendSosAlert(context, "Test alert from $assistantName", placeCall = false)
+            Toast.makeText(context, outcome.summary, Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(context, "SMS permission is required to send SOS alerts", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -156,11 +195,10 @@ fun AnuEmergencySosScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
-                                runCatching {
-                                    val intent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
-                                    context.startActivity(intent)
-                                }.onFailure {
-                                    Toast.makeText(context, "Opening contacts picker...", Toast.LENGTH_SHORT).show()
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                                    contactPickerLauncher.launch(null)
+                                } else {
+                                    contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.chipBackground),
@@ -178,6 +216,26 @@ fun AnuEmergencySosScreen(
                         ) {
                             Text("+ Type manually", fontSize = 12.sp, color = Color.White)
                         }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            if (contactsList.isEmpty()) {
+                                Toast.makeText(context, "Add an SOS contact first", Toast.LENGTH_SHORT).show()
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+                                val outcome = EmergencySosManager.sendSosAlert(context, "Test alert from $assistantName", placeCall = false)
+                                Toast.makeText(context, outcome.summary, Toast.LENGTH_LONG).show()
+                            } else {
+                                smsPermLauncher.launch(Manifest.permission.SEND_SMS)
+                            }
+                        },
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                    ) {
+                        Text("Send Test SOS SMS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFEF4444))
                     }
                 }
             }

@@ -1,8 +1,10 @@
 package com.ghaniram.zoya.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.FilterList
@@ -189,11 +191,35 @@ fun AnuWhatsAppAutoReplyScreen(
                         Text("What she said", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Spacer(Modifier.height(8.dp))
+                    val settingsVersion by store.stateVersion.collectAsState()
+                    val repliesToday = remember(settingsVersion) { store.whatsAppReplyCountToday }
+                    val replyLogs = remember(settingsVersion) { store.getWhatsAppReplyLogs() }
                     Text(
-                        "0 replies sent today. Up to 12 per chat, 60 in a day limit enforced for safety.",
+                        "$repliesToday replies sent today. Up to 12 per chat, 60 in a day limit enforced for safety.",
                         fontSize = 12.sp,
                         color = colors.textSecondary
                     )
+
+                    if (replyLogs.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            replyLogs.forEach { entry ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.inputBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = entry,
+                                        color = colors.textPrimary,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Spacer(Modifier.height(10.dp))
                     SettingsTipBanner(

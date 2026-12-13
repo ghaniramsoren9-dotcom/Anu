@@ -387,7 +387,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putFloat("orb_size_dp", value).apply(); notifyChanged() }
 
     var useOrbOnHome: Boolean
-        get() = prefs.getBoolean("use_orb_on_home", false)
+        get() = prefs.getBoolean("use_orb_on_home", true)
         set(value) { prefs.edit().putBoolean("use_orb_on_home", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
@@ -461,6 +461,10 @@ class AnuSettingsStore private constructor(context: Context) {
     var voiceMatchStrictness: Float
         get() = prefs.getFloat("voice_match_strictness", 0.40f)
         set(value) { prefs.edit().putFloat("voice_match_strictness", value).apply(); notifyChanged() }
+
+    var enrolledVoicesJson: String
+        get() = prefs.getString("enrolled_voices_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("enrolled_voices_json", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
     // EMERGENCY SOS
@@ -538,6 +542,29 @@ class AnuSettingsStore private constructor(context: Context) {
         get() = prefs.getBoolean("stealth_record_only_no_sound", false)
         set(value) { prefs.edit().putBoolean("stealth_record_only_no_sound", value).apply(); notifyChanged() }
 
+    var touchGuardTripCount: Int
+        get() = prefs.getInt("touch_guard_trip_count", 0)
+        set(value) { prefs.edit().putInt("touch_guard_trip_count", value).apply(); notifyChanged() }
+
+    fun getTouchGuardLogs(): List<String> {
+        val raw = prefs.getString("touch_guard_logs", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|||").filter { it.isNotBlank() }
+    }
+
+    fun addTouchGuardLog(entry: String) {
+        val current = getTouchGuardLogs().toMutableList()
+        current.add(0, entry)
+        val bounded = current.take(40)
+        prefs.edit().putString("touch_guard_logs", bounded.joinToString("|||")).apply()
+        notifyChanged()
+    }
+
+    fun clearTouchGuardLogs() {
+        prefs.edit().putString("touch_guard_logs", "").putInt("touch_guard_trip_count", 0).apply()
+        notifyChanged()
+    }
+
     // -------------------------------------------------------------
     // SCREEN LOCK
     // -------------------------------------------------------------
@@ -552,6 +579,10 @@ class AnuSettingsStore private constructor(context: Context) {
     var savedPin: String
         get() = prefs.getString("saved_pin", "") ?: ""
         set(value) { prefs.edit().putString("saved_pin", value).apply(); notifyChanged() }
+
+    var savedPatternDots: String
+        get() = prefs.getString("saved_pattern_dots", "") ?: ""
+        set(value) { prefs.edit().putString("saved_pattern_dots", value).apply(); notifyChanged() }
 
     var readPositionOffLockScreen: Boolean
         get() = prefs.getBoolean("read_position_off_lock_screen", true)
@@ -607,6 +638,31 @@ class AnuSettingsStore private constructor(context: Context) {
     var replyNeverChats: String
         get() = prefs.getString("reply_never_chats", "") ?: ""
         set(value) { prefs.edit().putString("reply_never_chats", value).apply(); notifyChanged() }
+
+    var whatsAppReplyDayStartMs: Long
+        get() = prefs.getLong("wa_reply_day_start_ms", 0L)
+        set(value) { prefs.edit().putLong("wa_reply_day_start_ms", value).apply() }
+
+    var whatsAppReplyCountToday: Int
+        get() = prefs.getInt("wa_reply_count_today", 0)
+        set(value) { prefs.edit().putInt("wa_reply_count_today", value).apply(); notifyChanged() }
+
+    var whatsAppPerChatCountsJson: String
+        get() = prefs.getString("wa_per_chat_counts_json", "{}") ?: "{}"
+        set(value) { prefs.edit().putString("wa_per_chat_counts_json", value).apply() }
+
+    fun getWhatsAppReplyLogs(): List<String> {
+        val raw = prefs.getString("wa_reply_logs", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|||").filter { it.isNotBlank() }
+    }
+
+    fun addWhatsAppReplyLog(entry: String) {
+        val current = getWhatsAppReplyLogs().toMutableList()
+        current.add(0, entry)
+        prefs.edit().putString("wa_reply_logs", current.take(25).joinToString("|||")).apply()
+        notifyChanged()
+    }
 
     // -------------------------------------------------------------
     // EVENT TRIGGERS

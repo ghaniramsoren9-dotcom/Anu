@@ -3,6 +3,7 @@ package com.ghaniram.zoya
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityGestureEvent
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipData
@@ -10,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
+import android.os.PowerManager
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -144,6 +146,28 @@ class AccessibilityControlService : AccessibilityService() {
 
     fun typeText(value: String): Boolean {
         if (value.isEmpty()) return false
+        val store = runCatching { AnuSettingsStore.getInstance(applicationContext) }.getOrNull()
+        val text = if (store != null && !store.maxTypingLengthUnlimited && value.length > 1800) value.take(1800) else value
+        val activePkg = currentPackageName()?.lowercase().orEmpty()
+        val targetAppList = store?.typingTargetApps
+            ?.split(',', '\n', ';')
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val inTargetEditor = targetAppList.isEmpty() || targetAppList.any { token ->
+            val shortName = token.substringAfterLast('.')
+            activePkg.contains(token) || (shortName.length >= 3 && activePkg.contains(shortName))
+        }
+        val isCodeContext = activePkg.contains("termux") || activePkg.contains("acode") ||
+            activePkg.contains("spck") || activePkg.contains("jota") ||
+            (text.contains('\n') && (text.contains("{") || text.contains("fun ") || text.contains("def ") || text.contains("class ") || text.contains("import ")))
+        val speed = store?.typingSpeed ?: "Normal"
+        val wantHumanTyping = (store?.humanTypingInEditors == true) &&
+            inTargetEditor &&
+            (!isCodeContext || store.realisticTypingWhileCoding) &&
+            !speed.equals("Instant", ignoreCase = true) &&
+            !(store.longTextFastPaste && text.length > 260)
+
         repeat(3) { attempt ->
             val root = rootInActiveWindow
             val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -152,8 +176,11 @@ class AccessibilityControlService : AccessibilityService() {
                 if (!target.isFocused) runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
                 // Prefer direct accessibility text injection first. This avoids
                 // overwriting the user's clipboard during ordinary typing.
-                var acted = setTextOnNode(target, value)
-                if (!acted) acted = pasteTextToNode(target, value)
+                val acted = if (wantHumanTyping && text.length > 1) {
+                    typeHumanPaced(target, text, speed) || pasteTextToNode(target, text)
+                } else {
+                    setTextOnNode(target, text) || pasteTextToNode(target, text)
+                }
                 if (acted) {
                     waitForUiSettle(160L + attempt * 100L)
                     return true
@@ -162,6 +189,42 @@ class AccessibilityControlService : AccessibilityService() {
             if (attempt < 2) waitForUiSettle(140L + attempt * 100L)
         }
         return false
+    }
+
+    private fun typeHumanPaced(node: AccessibilityNodeInfo, text: String, speed: String): Boolean {
+        val (minChunk, maxChunk, baseDelayMs) = when {
+            speed.equals("Slow", ignoreCase = true) -> Triple(1, 2, 68L)
+            speed.equals("Fast", ignoreCase = true) -> Triple(4, 7, 18L)
+            else -> Triple(2, 4, 38L)
+        }
+        var index = 0
+        val startedAt = System.currentTimeMillis()
+        while (index < text.length) {
+            if (System.currentTimeMillis() - startedAt > 12_000L) {
+                return setTextOnNode(node, text)
+            }
+            val step = (minChunk..maxChunk).random()
+            val nextIndex = (index + step).coerceAtMost(text.length)
+            if (!setTextOnNode(node, text.substring(0, nextIndex))) {
+                return if (index > 0) setTextOnNode(node, text) else false
+            }
+            val lastChar = text[nextIndex - 1]
+            index = nextIndex
+            if (index < text.length) {
+                val pause = when (lastChar) {
+                    '\n', '.', '!', '?' -> baseDelayMs * 2L
+                    ',', ';' -> (baseDelayMs * 1.4f).toLong()
+                    else -> baseDelayMs + (-8L..10L).random()
+                }.coerceAtLeast(8L)
+                try {
+                    Thread.sleep(pause)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return setTextOnNode(node, text)
+                }
+            }
+        }
+        return true
     }
 
     fun pasteTextToNode(node: AccessibilityNodeInfo, value: String): Boolean = try {
@@ -247,6 +310,147 @@ class AccessibilityControlService : AccessibilityService() {
         val endY = if (forward) height * 0.22f else height * 0.78f
         val path = Path().apply { moveTo(x, startY); lineTo(x, endY) }
         return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 420L)).build(), null, null)
+    }
+
+    fun unlockDevice(store: AnuSettingsStore): String {
+        if (!store.unlockForMe) {
+            return "Automated unlock is turned off in Screen Lock settings."
+        }
+        val patternDots = store.savedPatternDots
+            .split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 0..8 }
+        val pin = store.savedPin.trim()
+        if (patternDots.size < 2 && pin.isEmpty()) {
+            return "No unlock pattern or PIN is configured in Screen Lock settings."
+        }
+
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (store.wakeScreenWhenNeeded && pm != null && !pm.isInteractive) {
+            @Suppress("DEPRECATION")
+            val wl = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "anu:ScreenUnlock"
+            )
+            runCatching { wl.acquire(3000L) }
+            waitForUiSettle(420L)
+            runCatching { if (wl.isHeld) wl.release() }
+        }
+
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null && !km.isKeyguardLocked) {
+            return "Phone is already unlocked."
+        }
+
+        // Swipe up to open the lockscreen credential prompt
+        if (Build.VERSION.SDK_INT >= 24) {
+            val dm = resources.displayMetrics
+            val w = dm.widthPixels.toFloat()
+            val h = dm.heightPixels.toFloat()
+            val swipe = Path().apply { moveTo(w * 0.5f, h * 0.84f); lineTo(w * 0.5f, h * 0.28f) }
+            dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(swipe, 0L, 320L))
+                    .build(),
+                null,
+                null
+            )
+            waitForUiSettle(450L)
+            waitForUiSettle(200L)
+        }
+
+        if (patternDots.size >= 2) {
+            if (Build.VERSION.SDK_INT < 24) {
+                return "Pattern gesture unlock requires Android 7.0 or higher."
+            }
+            val gridRect = resolvePatternGridBounds(store)
+            val stepX = gridRect.width() / 2f
+            val stepY = gridRect.height() / 2f
+            fun centerOf(dotIdx: Int): Pair<Float, Float> {
+                val col = dotIdx % 3
+                val row = dotIdx / 3
+                return (gridRect.left + col * stepX) to (gridRect.top + row * stepY)
+            }
+            val first = centerOf(patternDots.first())
+            val path = Path().apply { moveTo(first.first, first.second) }
+            for (i in 1 until patternDots.size) {
+                val pt = centerOf(patternDots[i])
+                path.lineTo(pt.first, pt.second)
+            }
+            val durationMs = (store.lockDrawingSpeedMs * (patternDots.size - 1)).toLong().coerceIn(220L, 2800L)
+            val dispatched = dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+                    .build(),
+                null,
+                null
+            )
+            if (!dispatched) return "Could not dispatch unlock pattern gesture."
+            waitForUiSettle((durationMs + 420L).coerceAtMost(450L))
+            if (durationMs > 450L) runCatching { Thread.sleep(durationMs - 200L) }
+        } else if (pin.isNotEmpty()) {
+            for (ch in pin) {
+                if (!clickByText(ch.toString())) {
+                    return "Could not find PIN digit '$ch' on the lock screen."
+                }
+                waitForUiSettle(80L)
+            }
+            listOf("Enter", "OK", "Done", "Unlock").firstOrNull { clickByText(it) }
+            waitForUiSettle(400L)
+        }
+
+        val unlocked = km == null || !km.isKeyguardLocked
+        return if (unlocked) {
+            "Phone unlocked successfully."
+        } else {
+            "Unlock sequence ran; if the screen remained locked, check your pattern/PIN or calibration sliders."
+        }
+    }
+
+    private fun resolvePatternGridBounds(store: AnuSettingsStore): Rect {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+
+        if (store.readPositionOffLockScreen) {
+            val detected = findLockPatternBoundsInTree(rootInActiveWindow)
+            if (detected != null && detected.width() >= w * 0.35f && detected.height() >= h * 0.15f) {
+                val insetX = (detected.width() * 0.16f).toInt()
+                val insetY = (detected.height() * 0.16f).toInt()
+                return Rect(
+                    detected.left + insetX,
+                    detected.top + insetY,
+                    detected.right - insetX,
+                    detected.bottom - insetY
+                )
+            }
+        }
+
+        val span = (w * (0.45f + store.lockGridSize.coerceIn(0f, 1f) * 0.32f)).coerceAtMost(h * 0.5f)
+        val centerY = h * (0.38f + store.lockVerticalPosition.coerceIn(0f, 1f) * 0.36f)
+        val centerX = w * 0.5f
+        val half = span * 0.5f
+        return Rect((centerX - half).toInt(), (centerY - half).toInt(), (centerX + half).toInt(), (centerY + half).toInt())
+    }
+
+    private fun findLockPatternBoundsInTree(node: AccessibilityNodeInfo?, depth: Int = 0): Rect? {
+        if (node == null || depth > 8) return null
+        val cls = node.className?.toString().orEmpty()
+        val desc = node.contentDescription?.toString().orEmpty()
+        val id = node.viewIdResourceName.orEmpty()
+        if (cls.contains("LockPattern", ignoreCase = true) ||
+            id.contains("lockPattern", ignoreCase = true) ||
+            desc.contains("pattern area", ignoreCase = true)
+        ) {
+            val rect = Rect()
+            runCatching { node.getBoundsInScreen(rect) }
+            if (!rect.isEmpty) return rect
+        }
+        for (i in 0 until node.childCount) {
+            val found = runCatching { findLockPatternBoundsInTree(node.getChild(i), depth + 1) }.getOrNull()
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun waitForUiSettle(delayMs: Long) { try { Thread.sleep(delayMs.coerceAtMost(450L)) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }

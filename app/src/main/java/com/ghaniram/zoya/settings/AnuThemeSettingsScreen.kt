@@ -156,9 +156,10 @@ fun AnuThemeSettingsScreen(
             // Live Preview Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
                     color = currentPreset.bgColor,
-                    border = BorderStroke(1.dp, currentPreset.accentColor.copy(alpha = 0.5f)),
+                    border = BorderStroke(colors.cardBorderWidthDp.dp, currentPreset.accentColor.copy(alpha = 0.5f)),
+                    shadowElevation = colors.cardElevationDp.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {

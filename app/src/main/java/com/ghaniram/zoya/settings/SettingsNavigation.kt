@@ -175,10 +175,10 @@ fun SettingsItemCard(
 ) {
     val colors = LocalAnuColors.current
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(colors.cardCornerDp.dp),
         color = colors.cardBackground,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+        border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
+        shadowElevation = colors.cardElevationDp.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -242,11 +242,11 @@ fun SettingsCardContainer(
 ) {
     val colors = LocalAnuColors.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape((colors.cardCornerDp + 2f).dp),
         color = colors.cardBackground,
         contentColor = colors.textPrimary,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+        border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
+        shadowElevation = colors.cardElevationDp.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         CompositionLocalProvider(LocalContentColor provides colors.textPrimary) {

@@ -1,9 +1,11 @@
 package com.ghaniram.zoya.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.TouchGuardRuntime
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 
 /**
@@ -83,6 +86,7 @@ fun AnuTouchGuardScreen(
                         onCheckedChange = {
                             touchGuardEnabled = it
                             store.touchGuardEnabled = it
+                            TouchGuardRuntime.syncMotionGuard(context)
                         }
                     )
 
@@ -94,6 +98,12 @@ fun AnuTouchGuardScreen(
                         onCheckedChange = {
                             armGuard = it
                             store.touchGuardArmed = it
+                            if (it) {
+                                store.touchGuardTripCount = 0
+                                TouchGuardRuntime.armNow(context)
+                            } else {
+                                TouchGuardRuntime.syncMotionGuard(context)
+                            }
                             Toast.makeText(context, if (it) "Armed! You have 12 seconds to put the phone down." else "Touch Guard disarmed.", Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -213,19 +223,52 @@ fun AnuTouchGuardScreen(
 
             // Who Touched It (Logs)
             item {
+                val settingsVersion by store.stateVersion.collectAsState()
+                val touchLogs = remember(settingsVersion) { store.getTouchGuardLogs() }
                 SettingsCardContainer {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.History, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Who touched it", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.History, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Who touched it", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        }
+                        if (touchLogs.isNotEmpty()) {
+                            TextButton(onClick = { store.clearTouchGuardLogs() }) {
+                                Text("Clear", fontSize = 12.sp, color = colors.accentPrimary)
+                            }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Nothing recorded yet. Every trip is recorded here with the time, what set it off, where the phone was, and the photos taken. Ask $assistantName 'koi mera phone chhua?' and she reads this out.",
-                        fontSize = 11.5.sp,
-                        color = colors.textSecondary,
-                        lineHeight = 16.sp
-                    )
+                    if (touchLogs.isEmpty()) {
+                        Text(
+                            "Nothing recorded yet. Every trip is recorded here with the time and what set it off. Ask $assistantName 'koi mera phone chhua?' and she reads this out.",
+                            fontSize = 11.5.sp,
+                            color = colors.textSecondary,
+                            lineHeight = 16.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            touchLogs.forEach { entry ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.inputBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = entry,
+                                        color = colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

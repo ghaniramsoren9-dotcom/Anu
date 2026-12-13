@@ -34,6 +34,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -64,10 +65,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +95,7 @@ import java.util.*
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
@@ -563,6 +570,13 @@ fun AnuCenterAssistantOrb(
     assistantLabel: String = "ANU",
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val store = remember { AnuSettingsStore.getInstance(context) }
+    val version by store.stateVersion.collectAsState()
+    val orbStyle = remember(version) { store.orbStyle }
+    val orbColorName = remember(version) { store.orbColorName }
+    val useOrbOnHome = remember(version) { store.useOrbOnHome }
+
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -571,19 +585,7 @@ fun AnuCenterAssistantOrb(
         label = "pressOrb"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "orbPulse")
-    val breathingGlow by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathingGlow"
-    )
-
     val audioBoost = (inputLevel + outputLevel).coerceIn(0f, 1f) * 0.25f
-    val dynamicOuterScale = breathingGlow + audioBoost
 
     Box(
         modifier = Modifier
@@ -596,100 +598,15 @@ fun AnuCenterAssistantOrb(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Outer soft glow halo
-        Box(
-            modifier = Modifier
-                .size(220.dp * dynamicOuterScale)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            AnuAccent.copy(alpha = 0.28f),
-                            AnuSecondary.copy(alpha = 0.12f),
-                            Color.Transparent
-                        )
-                    )
-                )
+        AnuStyledOrbVisual(
+            orbStyle = orbStyle,
+            orbColorName = orbColorName,
+            assistantLabel = assistantLabel,
+            audioBoost = audioBoost,
+            outerSize = 240.dp,
+            coreSize = 136.dp,
+            useMinimalFallback = !useOrbOnHome
         )
-
-        // Middle glowing ring
-        Box(
-            modifier = Modifier
-                .size(175.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            AnuSecondary.copy(alpha = 0.45f),
-                            AnuPrimary.copy(alpha = 0.25f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
-        // Core Solid Orb
-        Surface(
-            shape = CircleShape,
-            color = Color.Transparent,
-            modifier = Modifier
-                .size(136.dp)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = CircleShape,
-                    ambientColor = AnuPrimary,
-                    spotColor = AnuPrimary
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF9D5CFF),
-                                Color(0xFF6C38FF),
-                                Color(0xFF4C1D95)
-                            ),
-                            center = Offset(68f, 68f)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                val displayLabel = assistantLabel.trim().ifBlank { "ANU" }
-                val initialFontSize = when {
-                    displayLabel.length <= 4 -> 28.sp
-                    displayLabel.length <= 6 -> 22.sp
-                    displayLabel.length <= 9 -> 17.sp
-                    displayLabel.length <= 13 -> 13.5.sp
-                    else -> 11.sp
-                }
-                val orbLetterSpacing = when {
-                    displayLabel.length <= 4 -> 2.5.sp
-                    displayLabel.length <= 7 -> 1.5.sp
-                    else -> 0.4.sp
-                }
-                var fittedFontSize by remember(displayLabel) { mutableStateOf(initialFontSize) }
-
-                Text(
-                    text = displayLabel,
-                    fontSize = fittedFontSize,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    letterSpacing = orbLetterSpacing,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    onTextLayout = { layoutResult ->
-                        if (layoutResult.didOverflowWidth && fittedFontSize.value > 10f) {
-                            fittedFontSize = (fittedFontSize.value * 0.88f).sp
-                        }
-                    }
-                )
-            }
-        }
     }
 }
 
@@ -3173,45 +3090,209 @@ fun AnuBottomNavBar(
     onTabSelected: (AnuNavTab) -> Unit
 ) {
     val colors = LocalAnuColors.current
-    Surface(
-        shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp),
-        color = colors.cardBackground,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        modifier = Modifier.fillMaxWidth()
+    val haptic = LocalHapticFeedback.current
+    val tabs = AnuNavTab.values()
+    val isDark = colors.background.luminance() < 0.5f
+
+    var dragFraction by remember { mutableStateOf(selectedTab.ordinal.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var lastHapticTab by remember { mutableStateOf(selectedTab) }
+    var rowWidthPx by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(selectedTab) {
+        lastHapticTab = selectedTab
+        if (!isDragging) {
+            dragFraction = selectedTab.ordinal.toFloat()
+        }
+    }
+
+    val pillIndex by animateFloatAsState(
+        targetValue = if (isDragging) dragFraction else selectedTab.ordinal.toFloat(),
+        animationSpec = if (isDragging) {
+            spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessHigh)
+        } else {
+            spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow)
+        },
+        label = "softGlassIndicator"
+    )
+    val dockLiftScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "softGlassDockScale"
+    )
+
+    val outerShape = RoundedCornerShape(28.dp)
+    val glassFill = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                colors.cardBackground.copy(alpha = 0.78f),
+                colors.surfaceSecondary.copy(alpha = 0.66f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.86f),
+                colors.cardBackground.copy(alpha = 0.74f)
+            )
+        }
+    )
+    val glassBorder = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.24f),
+                colors.accentPrimary.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.92f),
+                colors.cardBorder.copy(alpha = 0.65f),
+                colors.accentPrimary.copy(alpha = 0.16f)
+            )
+        }
+    )
+
+    fun updateDragTab(pointerX: Float) {
+        if (rowWidthPx <= 0f) return
+        val raw = ((pointerX / rowWidthPx) * tabs.size - 0.5f)
+            .coerceIn(0f, (tabs.size - 1).toFloat())
+        dragFraction = raw
+        val hovered = tabs[raw.roundToInt().coerceIn(0, tabs.lastIndex)]
+        if (hovered != lastHapticTab) {
+            lastHapticTab = hovered
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onTabSelected(hovered)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+                .scale(dockLiftScale)
+                .shadow(
+                    elevation = if (isDark) 18.dp else 14.dp,
+                    shape = outerShape,
+                    ambientColor = colors.accentPrimary.copy(alpha = 0.22f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
+                )
+                .clip(outerShape)
+                .background(glassFill)
+                .border(1.dp, glassBorder, outerShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            AnuNavTab.values().forEach { tab ->
-                val isSelected = selectedTab == tab
-                val icon = if (isSelected) tab.iconSelected else tab.iconUnselected
-                val color = if (isSelected) colors.accentPrimary else colors.textSecondary
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { rowWidthPx = it.width.toFloat() }
+                    .pointerInput(tabs.size) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                isDragging = true
+                                updateDragTab(offset.x)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                updateDragTab(change.position.x)
+                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false }
+                        )
+                    }
+            ) {
+                val slotWidth = maxWidth / tabs.size
+                val indicatorOffset = slotWidth * pillIndex
+                val indicatorShape = RoundedCornerShape(22.dp)
 
-                Column(
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onTabSelected(tab) }
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .offset(x = indicatorOffset)
+                        .width(slotWidth)
+                        .height(52.dp)
+                        .padding(horizontal = 2.dp)
+                        .clip(indicatorShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    colors.accentPrimary.copy(alpha = if (isDark) 0.30f else 0.18f),
+                                    colors.accentSecondary.copy(alpha = if (isDark) 0.14f else 0.08f)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.38f else 0.88f),
+                                    colors.accentPrimary.copy(alpha = 0.28f)
+                                )
+                            ),
+                            shape = indicatorShape
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = color,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = color
-                    )
+                    tabs.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val pressed by interactionSource.collectIsPressedAsState()
+                        val itemScale by animateFloatAsState(
+                            targetValue = when {
+                                pressed -> 0.90f
+                                isSelected -> 1.06f
+                                else -> 1.0f
+                            },
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                            label = "navItemScale"
+                        )
+                        val icon = if (isSelected) tab.iconSelected else tab.iconUnselected
+                        val tint by animateColorAsState(
+                            targetValue = if (isSelected) colors.accentPrimary else colors.textSecondary,
+                            animationSpec = tween(220),
+                            label = "navItemTint"
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .scale(itemScale)
+                                .clip(indicatorShape)
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTabSelected(tab)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = tint,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }

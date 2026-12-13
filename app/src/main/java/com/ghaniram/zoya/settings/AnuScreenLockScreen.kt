@@ -20,8 +20,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghaniram.zoya.AccessibilityControlService
 import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Screen Lock Settings Screen matching Pages 30 & 31 of the specification.
@@ -38,7 +43,17 @@ fun AnuScreenLockScreen(
     var wakeScreenState by remember { mutableStateOf(store.wakeScreenWhenNeeded) }
     var unlockForMeState by remember { mutableStateOf(store.unlockForMe) }
     var pinState by remember { mutableStateOf(store.savedPin) }
-    var selectedPatternDots by remember { mutableStateOf(setOf<Int>()) }
+    var selectedPatternDots by remember {
+        mutableStateOf(
+            store.savedPatternDots
+                .split(',')
+                .mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 0..8 }
+                .distinct()
+        )
+    }
+    val scope = rememberCoroutineScope()
+    var testingUnlock by remember { mutableStateOf(false) }
 
     var verticalPosState by remember { mutableStateOf(store.lockVerticalPosition) }
     var gridSizeState by remember { mutableStateOf(store.lockGridSize) }
@@ -117,28 +132,64 @@ fun AnuScreenLockScreen(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             for (row in 0..2) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                                     for (col in 0..2) {
                                         val index = row * 3 + col
-                                        val isDotSelected = selectedPatternDots.contains(index)
+                                        val orderIdx = selectedPatternDots.indexOf(index)
+                                        val isDotSelected = orderIdx >= 0
                                         Box(
                                             modifier = Modifier
-                                                .size(24.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(if (isDotSelected) colors.accentPrimary else colors.chipBackground)
                                                 .clickable {
-                                                    val next = selectedPatternDots.toMutableSet()
-                                                    if (next.contains(index)) next.remove(index) else next.add(index)
+                                                    val next = if (isDotSelected) {
+                                                        if (selectedPatternDots.lastOrNull() == index) {
+                                                            selectedPatternDots.dropLast(1)
+                                                        } else {
+                                                            selectedPatternDots - index
+                                                        }
+                                                    } else {
+                                                        selectedPatternDots + index
+                                                    }
                                                     selectedPatternDots = next
+                                                    store.savedPatternDots = next.joinToString(",")
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (isDotSelected) {
-                                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+                                                Text(
+                                                    text = "${orderIdx + 1}",
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            if (selectedPatternDots.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${selectedPatternDots.size} dots saved",
+                                        fontSize = 11.sp,
+                                        color = colors.accentPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            selectedPatternDots = emptyList()
+                                            store.savedPatternDots = ""
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Clear pattern", fontSize = 11.sp, color = colors.textSecondary)
                                     }
                                 }
                             }
@@ -160,14 +211,39 @@ fun AnuScreenLockScreen(
 
                     Spacer(Modifier.height(14.dp))
                     Button(
+                        enabled = !testingUnlock,
                         onClick = {
-                            Toast.makeText(context, "Testing automated unlock sequence...", Toast.LENGTH_SHORT).show()
+                            val acc = AccessibilityControlService.instance
+                            if (acc == null) {
+                                Toast.makeText(context, "Enable Accessibility permission first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (!unlockForMeState) {
+                                Toast.makeText(context, "Turn on 'Unlock for me' above first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (selectedPatternDots.size < 2 && pinState.trim().isEmpty()) {
+                                Toast.makeText(context, "Draw your pattern or enter your PIN first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            testingUnlock = true
+                            Toast.makeText(context, "Locking screen & testing unlock...", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    delay(900L)
+                                    acc.globalAction("lock")
+                                    delay(1600L)
+                                    acc.unlockDevice(store)
+                                }
+                                testingUnlock = false
+                                Toast.makeText(context, outcome, Toast.LENGTH_LONG).show()
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = colors.chipBackground, contentColor = colors.textPrimary),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().height(38.dp)
                     ) {
-                        Text("Lock and try to unlock", fontSize = 12.sp)
+                        Text(if (testingUnlock) "Running lock & unlock test..." else "Lock and try to unlock", fontSize = 12.sp)
                     }
 
                     Spacer(Modifier.height(14.dp))

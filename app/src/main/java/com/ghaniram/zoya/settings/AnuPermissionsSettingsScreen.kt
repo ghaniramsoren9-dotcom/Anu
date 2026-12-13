@@ -1,6 +1,7 @@
 package com.ghaniram.zoya.settings
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -58,6 +61,23 @@ fun AnuPermissionsSettingsScreen(
         refreshTrigger++
     }
 
+    val roleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshTrigger++
+    }
+
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val permissionsList = listOf(
         PermissionItem("assistant", "Default assistant", "Let $assistantName be your primary voice assistant", isSpecialIntent = true),
         PermissionItem("mic", "Microphone", "Voice commands and live speech conversations", Manifest.permission.RECORD_AUDIO),
@@ -96,7 +116,20 @@ fun AnuPermissionsSettingsScreen(
                 ) ?: ""
                 listeners.contains(context.packageName)
             }
-            "assistant" -> true
+            "assistant" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val rm = context.getSystemService(RoleManager::class.java)
+                    if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                        rm.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+                    } else {
+                        Settings.Secure.getString(context.contentResolver, "assistant")
+                            ?.contains(context.packageName) == true
+                    }
+                } else {
+                    Settings.Secure.getString(context.contentResolver, "assistant")
+                        ?.contains(context.packageName) == true
+                }
+            }
             else -> {
                 if (item.systemPermission == null) true
                 else ContextCompat.checkSelfPermission(context, item.systemPermission) == PackageManager.PERMISSION_GRANTED
@@ -203,7 +236,16 @@ fun AnuPermissionsSettingsScreen(
                                             context.startActivity(intent)
                                         }
                                         "assistant" -> {
-                                            context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                val rm = context.getSystemService(RoleManager::class.java)
+                                                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                                                    roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+                                                } else {
+                                                    context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                                                }
+                                            } else {
+                                                context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                                            }
                                         }
                                         else -> {
                                             item.systemPermission?.let { permissionLauncher.launch(it) }

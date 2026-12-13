@@ -252,6 +252,12 @@ class GeminiLiveClient(
         .digest(bytes)
         .joinToString("") { "%02x".format(it) }
 
+    fun syncScreenVision() {
+        if (setupComplete) {
+            if (isScreenVisionEnabled()) startScreenVision() else stopScreenVision()
+        }
+    }
+
     private fun stopScreenVision() {
         screenVisionExecutor?.shutdownNow()
         screenVisionExecutor = null

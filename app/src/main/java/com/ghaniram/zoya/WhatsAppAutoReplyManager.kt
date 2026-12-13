@@ -3,6 +3,10 @@ package com.ghaniram.zoya
 import android.app.Notification
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -11,14 +15,13 @@ import java.util.concurrent.ConcurrentHashMap
  * and the final notification reply action.
  */
 class WhatsAppAutoReplyManager(private val settings: AnuSettingsStore) {
-    private val recentKeys = ConcurrentHashMap<String, Long>()
-    private val perChatCount = ConcurrentHashMap<String, Int>()
-    private var dayStartMs = startOfDay()
-    private var dayCount = 0
 
-    private val cooldownMs = 30_000L
-    private val maxPerChat = 12
-    private val maxPerDay = 60
+    companion object {
+        private val recentKeys = ConcurrentHashMap<String, Long>()
+        private const val COOLDOWN_MS = 30_000L
+        private const val MAX_PER_CHAT = 12
+        private const val MAX_PER_DAY = 60
+    }
 
     fun shouldHandle(sbn: StatusBarNotification): Boolean {
         if (!settings.whatsAppAutoReplyEnabled) return false
@@ -53,26 +56,34 @@ class WhatsAppAutoReplyManager(private val settings: AnuSettingsStore) {
         if (looksLikeOtpOrBank(body) || looksLikeOtpOrBank(title)) return false
 
         resetDayIfNeeded()
-        if (dayCount >= maxPerDay) return false
+        if (settings.whatsAppReplyCountToday >= MAX_PER_DAY) return false
 
         val chatKey = title.ifBlank { sbn.key }
-        val chatCount = perChatCount.getOrDefault(chatKey, 0)
-        if (chatCount >= maxPerChat) return false
+        val perChat = readPerChatCounts()
+        val chatCount = perChat.optInt(chatKey, 0)
+        if (chatCount >= MAX_PER_CHAT) return false
 
         val now = SystemClock.elapsedRealtime()
         val previous = recentKeys[sbn.key]
-        if (previous != null && now - previous < cooldownMs) return false
+        if (previous != null && now - previous < COOLDOWN_MS) return false
 
         recentKeys[sbn.key] = now
         return true
     }
 
-    fun markSent(sbn: StatusBarNotification) {
+    fun markSent(sbn: StatusBarNotification, replyText: String = "") {
         resetDayIfNeeded()
-        dayCount++
+        settings.whatsAppReplyCountToday = settings.whatsAppReplyCountToday + 1
         val title = sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val chatKey = title.ifBlank { sbn.key }
-        perChatCount[chatKey] = perChatCount.getOrDefault(chatKey, 0) + 1
+        val perChat = readPerChatCounts()
+        perChat.put(chatKey, perChat.optInt(chatKey, 0) + 1)
+        settings.whatsAppPerChatCountsJson = perChat.toString()
+
+        val stamp = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+        val sender = title.ifBlank { "WhatsApp chat" }
+        val preview = replyText.trim().replace('\n', ' ').take(110).ifBlank { "(replied)" }
+        settings.addWhatsAppReplyLog("$stamp • $sender → \"$preview\"")
     }
 
     fun markFailed(sbn: StatusBarNotification) {
@@ -93,7 +104,7 @@ class WhatsAppAutoReplyManager(private val settings: AnuSettingsStore) {
             return "reply text is missing"
         }
         val result = service.replyToNotificationByKey(sbn.key, reply)
-        if (result == "reply sent") markSent(sbn) else markFailed(sbn)
+        if (result == "reply sent") markSent(sbn, reply) else markFailed(sbn)
         return result
     }
 
@@ -136,12 +147,16 @@ class WhatsAppAutoReplyManager(private val settings: AnuSettingsStore) {
         return cal.timeInMillis
     }
 
+    private fun readPerChatCounts(): JSONObject =
+        runCatching { JSONObject(settings.whatsAppPerChatCountsJson) }.getOrDefault(JSONObject())
+
     private fun resetDayIfNeeded() {
         val now = System.currentTimeMillis()
-        if (now - dayStartMs > 24 * 60 * 60 * 1000L) {
-            dayStartMs = startOfDay()
-            dayCount = 0
-            perChatCount.clear()
+        val savedDayStart = settings.whatsAppReplyDayStartMs
+        if (savedDayStart <= 0L || now - savedDayStart > 24 * 60 * 60 * 1000L) {
+            settings.whatsAppReplyDayStartMs = startOfDay()
+            settings.whatsAppReplyCountToday = 0
+            settings.whatsAppPerChatCountsJson = "{}"
         }
     }
 }

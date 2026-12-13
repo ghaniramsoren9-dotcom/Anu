@@ -24,6 +24,7 @@ class AnuSettingsRuntimeObserver(context: Context) : SharedPreferences.OnSharedP
     init {
         prefs.registerOnSharedPreferenceChangeListener(this)
         CapabilityRegistry.refresh(appContext)
+        TouchGuardRuntime.syncMotionGuard(appContext)
         CoroutineScope(Dispatchers.Main.immediate).launch {
             ZoyaSessionManager.state
                 .map { it.connectionState }
@@ -41,6 +42,12 @@ class AnuSettingsRuntimeObserver(context: Context) : SharedPreferences.OnSharedP
         handler.postDelayed(syncRunnable, 350L)
         if (key == "bring_wake_word_back" || key == "voice_guardian_on") {
             handler.post { syncWakeWord() }
+        }
+        if (key == "touch_guard_enabled" || key == "touch_guard_armed" || key == "touch_movement_sensitivity") {
+            handler.post { TouchGuardRuntime.syncMotionGuard(appContext) }
+        }
+        if (key == "screen_recording_mode") {
+            handler.post { ZoyaSessionManager.syncScreenVision() }
         }
         // Settings that change the live system prompt / voice must reconnect
         if (key == "custom_gemini_key" || key == "voice_speaker" ||

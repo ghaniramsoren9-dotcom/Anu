@@ -29,12 +29,22 @@ class AnuApplication : Application() {
                 addAction("android.bluetooth.device.action.ACL_DISCONNECTED")
                 addAction("android.net.conn.CONNECTIVITY_CHANGE")
                 addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             }
+            val packageFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addDataScheme("package")
+            }
+            val receiver = ZoyaSystemEventReceiver()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(ZoyaSystemEventReceiver(), filter, RECEIVER_NOT_EXPORTED)
+                registerReceiver(receiver, filter, RECEIVER_EXPORTED)
+                registerReceiver(receiver, packageFilter, RECEIVER_EXPORTED)
             } else {
                 @Suppress("DEPRECATION")
-                registerReceiver(ZoyaSystemEventReceiver(), filter)
+                registerReceiver(receiver, filter)
+                @Suppress("DEPRECATION")
+                registerReceiver(receiver, packageFilter)
             }
         }
         ProactiveEventEngine.startSystemEventMonitoring(this)

@@ -71,6 +71,23 @@ class PhoneControlManager(private val app: Application) {
             "exactalarms", "alarmspermission" -> return openExactAlarmSettings()
             "allfiles", "manageallfiles", "storagepermission" -> return openAllFilesSettings()
             "devicesadmin", "deviceadmin" -> return openDeviceAdminSettings()
+            "sos", "emergencysos", "sendsos" -> return EmergencySosManager.sendSosAlert(
+                app,
+                reason = textToType.ifBlank { "Emergency SOS triggered by voice" },
+                placeCall = true
+            ).summary
+            "touchguardon", "armtouchguard" -> return TouchGuardRuntime.armFromVoice(app)
+            "touchguardoff", "disarmtouchguard" -> return TouchGuardRuntime.disarmFromVoice(app)
+            "touchguardlogs", "whotouchedmyphone", "whotouchedit" -> {
+                val logs = AnuSettingsStore.getInstance(app).getTouchGuardLogs()
+                return if (logs.isEmpty()) "No unauthorized touches or movement have been recorded."
+                else "Touch Guard log (${logs.size} events, latest first): " + logs.take(5).joinToString("; ")
+            }
+            "unlockphone", "unlockdevice" -> {
+                val service = AccessibilityControlService.instance
+                    ?: return "Accessibility is not enabled, so I cannot unlock the device automatically."
+                return service.unlockDevice(AnuSettingsStore.getInstance(app))
+            }
         }
 
         val assistantName = runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")

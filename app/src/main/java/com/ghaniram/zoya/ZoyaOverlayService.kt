@@ -50,8 +50,9 @@ class ZoyaOverlayService : Service() {
 
     private val hideReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_HIDE) {
-                hideCompanion()
+            when (intent?.action) {
+                ACTION_HIDE -> hideCompanion()
+                ACTION_UPDATE_SIZE -> resizeCompanion()
             }
         }
     }
@@ -109,10 +110,14 @@ class ZoyaOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        val filter = IntentFilter().apply {
+            addAction(ACTION_HIDE)
+            addAction(ACTION_UPDATE_SIZE)
+        }
         ContextCompat.registerReceiver(
             this,
             hideReceiver,
-            IntentFilter(ACTION_HIDE),
+            filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
@@ -124,6 +129,10 @@ class ZoyaOverlayService : Service() {
         }
         if (intent?.action == ACTION_HIDE) {
             hideCompanion()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_UPDATE_SIZE) {
+            resizeCompanion()
             return START_STICKY
         }
         val enabled = runCatching { AnuSettingsStore.getInstance(applicationContext).floatingOrbEnabled }.getOrDefault(true)
@@ -353,6 +362,20 @@ class ZoyaOverlayService : Service() {
         }
     }
 
+    private fun resizeCompanion() {
+        val wm = windowManager ?: return
+        val lp = params ?: return
+        val view = companionView ?: return
+        val density = resources.displayMetrics.density
+        val configuredDp = runCatching {
+            AnuSettingsStore.getInstance(applicationContext).orbSizeDp
+        }.getOrDefault(190f)
+        val sizePx = (configuredDp.coerceIn(120f, 320f) * density).toInt()
+        lp.width = sizePx
+        lp.height = sizePx
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
     private fun hideCompanion() {
         Choreographer.getInstance().removeFrameCallback(animationFrameCallback)
         handler.removeCallbacks(blinkRunnable)
@@ -387,6 +410,7 @@ class ZoyaOverlayService : Service() {
 
     companion object {
         const val ACTION_HIDE = "com.ghaniram.zoya.action.HIDE_OVERLAY"
+        const val ACTION_UPDATE_SIZE = "com.ghaniram.zoya.action.UPDATE_OVERLAY_SIZE"
 
         fun start(context: Context) {
             context.startService(Intent(context, ZoyaOverlayService::class.java))
@@ -396,6 +420,9 @@ class ZoyaOverlayService : Service() {
             // Deliver the hide command directly so Android does not need to
             // start/restart a background service just to turn the overlay off.
             context.sendBroadcast(Intent(ACTION_HIDE).setPackage(context.packageName))
+        }
+        fun updateSize(context: Context) {
+            context.sendBroadcast(Intent(ACTION_UPDATE_SIZE).setPackage(context.packageName))
         }
     }
 
