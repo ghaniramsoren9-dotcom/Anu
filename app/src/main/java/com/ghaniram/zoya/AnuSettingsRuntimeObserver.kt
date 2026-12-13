@@ -43,6 +43,12 @@ class AnuSettingsRuntimeObserver(context: Context) : SharedPreferences.OnSharedP
         if (key == "bring_wake_word_back" || key == "voice_guardian_on") {
             handler.post { syncWakeWord() }
         }
+        if (key == "voice_guardian_on" || key == "away_guard_mode_lock" ||
+            key == "voice_listen_mode" || key == "voice_match_strictness" ||
+            key == "enrolled_voices_json"
+        ) {
+            AnuVoiceGuardianManager.resetTransientState()
+        }
         if (key == "touch_guard_enabled" || key == "touch_guard_armed" || key == "touch_movement_sensitivity") {
             handler.post { TouchGuardRuntime.syncMotionGuard(appContext) }
         }

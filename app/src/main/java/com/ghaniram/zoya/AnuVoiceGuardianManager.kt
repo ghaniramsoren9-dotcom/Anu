@@ -1,6 +1,8 @@
 package com.ghaniram.zoya
 
 import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -8,11 +10,15 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.ToneGenerator
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,7 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -58,16 +63,96 @@ object AnuVoiceGuardianManager {
         val enrolledCount: Int
     )
 
+    data class GuardianAlert(
+        val id: Long,
+        val message: String,
+        val isLock: Boolean
+    )
+
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val analyzingChunk = AtomicBoolean(false)
     private val liveBufferLock = Any()
     private val liveSamples = ArrayList<Short>(24000)
+    private val rollingRecentSamples = ArrayList<Short>(32000)
 
+    private val _lastOutcomeState = MutableStateFlow<VerificationOutcome?>(null)
+    val lastOutcomeState: StateFlow<VerificationOutcome?> = _lastOutcomeState
+
+    private val _guardianAlert = MutableStateFlow<GuardianAlert?>(null)
+    val guardianAlert: StateFlow<GuardianAlert?> = _guardianAlert
+
+    @Volatile private var pcmSeq: Long = 0L
+    @Volatile private var lastAnalyzedPcmSeq: Long = 0L
     @Volatile private var lastLiveAudioAtMs: Long = 0L
+    @Volatile private var lastSpeechAudioAtMs: Long = 0L
+    @Volatile private var lastTypedPromptAtMs: Long = 0L
     @Volatile private var lastVerifiedAtMs: Long = 0L
     @Volatile private var lastOutcome: VerificationOutcome? = null
     @Volatile private var consecutiveRejects: Int = 0
+    @Volatile private var awayWarningIssuedAtMs: Long = 0L
     @Volatile private var lastAwayLockAtMs: Long = 0L
+    @Volatile private var ignoreChunksUntilElapsedMs: Long = 0L
+
+    private val guestBlockedTools = setOf(
+        "phoneAction", "modifySystem", "systemAction", "controlPhone",
+        "accessibilityAction", "openApp", "openWebsite", "openBrowser",
+        "lookupContact", "findContact", "placeCall", "callContact",
+        "readScreen", "saveMemory", "rememberFact",
+        "createTaskReminder", "setReminder", "addTask",
+        "githubAction", "github", "githubCommit", "githubRepo",
+        "emergencySos", "sos", "getDeviceInfo"
+    )
+
+    private val ownerOnlyTools = setOf(
+        "githubAction", "github", "githubCommit", "githubRepo",
+        "readScreen", "saveMemory", "rememberFact"
+    )
+
+    private val ownerOnlyPhoneSubActions = setOf(
+        "unlockphone", "unlockdevice",
+        "touchguardoff", "disarmtouchguard",
+        "touchguardlogs", "whotouchedmyphone", "whotouchedit",
+        "lock", "lockscreen", "lockphone", "power", "powerdialog",
+        "accessibilitysettings", "openaccessibility", "enableaccessibility",
+        "modifysystemsettings", "writesettings", "systemsettingspermission", "brightnesspermission",
+        "overlaypermission", "drawoverapps", "displayoverapps",
+        "notificationaccess", "notificationpermission",
+        "dndaccess", "notificationpolicy",
+        "exactalarms", "alarmspermission",
+        "allfiles", "manageallfiles", "storagepermission",
+        "devicesadmin", "deviceadmin"
+    )
+
+    fun hasOwnerProfile(store: AnuSettingsStore): Boolean =
+        getEnrolledProfiles(store).any { it.role.equals("owner", ignoreCase = true) }
+
+    fun resetTransientState() {
+        synchronized(liveBufferLock) {
+            liveSamples.clear()
+            rollingRecentSamples.clear()
+            pcmSeq = 0L
+            lastAnalyzedPcmSeq = 0L
+        }
+        lastLiveAudioAtMs = 0L
+        lastSpeechAudioAtMs = 0L
+        lastTypedPromptAtMs = 0L
+        lastVerifiedAtMs = 0L
+        lastOutcome = null
+        _lastOutcomeState.value = null
+        consecutiveRejects = 0
+        awayWarningIssuedAtMs = 0L
+    }
+
+    fun noteTypedPrompt() {
+        lastTypedPromptAtMs = SystemClock.elapsedRealtime()
+    }
+
+    fun suppressChunksForMs(durationMs: Long) {
+        val target = SystemClock.elapsedRealtime() + durationMs.coerceAtLeast(0L)
+        if (target > ignoreChunksUntilElapsedMs) {
+            ignoreChunksUntilElapsedMs = target
+        }
+    }
 
     fun getEnrolledProfiles(store: AnuSettingsStore): List<VoiceProfile> {
         val raw = store.enrolledVoicesJson
@@ -116,6 +201,7 @@ object AnuVoiceGuardianManager {
     fun removeProfile(store: AnuSettingsStore, id: String) {
         val updated = getEnrolledProfiles(store).filterNot { it.id == id }
         persistProfiles(store, updated)
+        resetTransientState()
     }
 
     private fun persistProfiles(store: AnuSettingsStore, profiles: List<VoiceProfile>) {
@@ -147,20 +233,14 @@ object AnuVoiceGuardianManager {
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(4096)
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-        }.getOrNull() ?: return null
 
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return null
+        // Use VOICE_COMMUNICATION first so enrolled prints match AudioEngine's live DSP path;
+        // fall back to MIC on devices that restrict simultaneous VOICE_COMMUNICATION.
+        var recorder = createInitializedRecorder(MediaRecorder.AudioSource.VOICE_COMMUNICATION, minBuf * 2)
+        if (recorder == null) {
+            recorder = createInitializedRecorder(MediaRecorder.AudioSource.MIC, minBuf * 2)
         }
+        if (recorder == null) return null
 
         val targetSamples = ((durationMs.coerceIn(1200L, 6000L) * SAMPLE_RATE) / 1000L).toInt()
         val captured = ShortArray(targetSamples)
@@ -178,7 +258,12 @@ object AnuVoiceGuardianManager {
                     Thread.sleep(15L)
                 }
             }
-            if (offset < SAMPLE_RATE / 3) null else extractFeatures(captured.copyOf(offset))
+            if (offset < SAMPLE_RATE / 3) null
+            else {
+                // Trim initial 80ms startup pop/AGC transient when enough audio was captured.
+                val trimStart = if (offset > SAMPLE_RATE / 2) 1280 else 0
+                extractFeatures(captured.copyOfRange(trimStart, offset))
+            }
         } catch (_: Exception) {
             null
         } finally {
@@ -187,7 +272,24 @@ object AnuVoiceGuardianManager {
         }
     }
 
-    fun extractFeatures(pcm16: ShortArray): VoiceFeatures? {
+    private fun createInitializedRecorder(audioSource: Int, bufferBytes: Int): AudioRecord? {
+        val recorder = runCatching {
+            AudioRecord(
+                audioSource,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferBytes
+            )
+        }.getOrNull() ?: return null
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { recorder.release() }
+            return null
+        }
+        return recorder
+    }
+
+    fun extractFeatures(pcm16: ShortArray, minVoicedFrames: Int = 10): VoiceFeatures? {
         if (pcm16.size < 1600) return null
         val frameSize = 512 // ~32ms at 16kHz
         val alphaLow = exp(-2.0 * Math.PI * 600.0 / SAMPLE_RATE).toFloat()
@@ -209,6 +311,9 @@ object AnuVoiceGuardianManager {
             var peak = 0f
             var crossings = 0
             var prevSign = 0
+            var frameLowE = 0.0
+            var frameMidE = 0.0
+            var frameHighE = 0.0
             for (i in start until start + frameSize) {
                 val x = pcm16[i] / 32768f
                 sumSq += (x * x)
@@ -222,24 +327,24 @@ object AnuVoiceGuardianManager {
                 lpMid = alphaMid * lpMid + (1f - alphaMid) * x
                 val bandMid = lpMid - lpLow
                 val bandHigh = x - lpMid
-                if (abs(x) > 0.01f) {
-                    sumLowE += (lpLow * lpLow)
-                    sumMidE += (bandMid * bandMid)
-                    sumHighE += (bandHigh * bandHigh)
-                }
+                frameLowE += (lpLow * lpLow)
+                frameMidE += (bandMid * bandMid)
+                frameHighE += (bandHigh * bandHigh)
             }
             val rms = sqrt(sumSq / frameSize).toFloat()
-            if (rms >= 0.012f) {
+            if (rms >= 0.009f) {
                 voicedRms.add(rms)
                 voicedZcr.add(crossings.toFloat() / frameSize)
                 voicedCrest.add((peak / (rms + 1e-5f)).coerceIn(1f, 15f))
+                sumLowE += frameLowE
+                sumMidE += frameMidE
+                sumHighE += frameHighE
                 estimatePitchHz(pcm16, start, frameSize)?.let { voicedPitches.add(it) }
             }
             start += frameSize / 2
         }
 
-        // Require at least ~0.25s of voiced frames so background hum does not pass as a voiceprint
-        if (voicedRms.size < 10) return null
+        if (voicedRms.size < minVoicedFrames) return null
         val totalE = (sumLowE + sumMidE + sumHighE).coerceAtLeast(1e-6)
         val sortedPitches = voicedPitches.sorted()
         val medianPitch = if (sortedPitches.isNotEmpty()) sortedPitches[sortedPitches.size / 2] else 145f
@@ -256,36 +361,57 @@ object AnuVoiceGuardianManager {
     }
 
     private fun estimatePitchHz(pcm: ShortArray, offset: Int, len: Int): Float? {
-        val minLag = SAMPLE_RATE / 360 // ~44
-        val maxLag = SAMPLE_RATE / 70  // ~228
-        if (offset + len > pcm.size || maxLag >= len / 2) return null
+        val minLag = SAMPLE_RATE / 360 // ~44 (~360 Hz max)
+        val maxLag = SAMPLE_RATE / 70  // ~228 (~70 Hz min)
+        val window = len / 2           // 256 samples; maxLag (228) + 256 <= 512 (len)
+        if (offset + len > pcm.size || maxLag + window > len) return null
+
+        var mean = 0.0
+        for (i in 0 until len) mean += pcm[offset + i].toDouble()
+        mean /= len
 
         var zeroLag = 0.0
-        for (i in 0 until len / 2) {
-            val s = pcm[offset + i].toDouble()
+        for (i in 0 until window) {
+            val s = pcm[offset + i].toDouble() - mean
             zeroLag += s * s
         }
         if (zeroLag < 1e4) return null
 
-        var bestLag = -1
+        val correlations = DoubleArray(maxLag - minLag + 1)
         var bestCorr = 0.0
         for (lag in minLag..maxLag) {
             var num = 0.0
             var denomB = 0.0
-            val count = len - lag
-            for (i in 0 until count) {
-                val a = pcm[offset + i].toDouble()
-                val b = pcm[offset + i + lag].toDouble()
+            for (i in 0 until window) {
+                val a = pcm[offset + i].toDouble() - mean
+                val b = pcm[offset + i + lag].toDouble() - mean
                 num += a * b
                 denomB += b * b
             }
-            val norm = num / sqrt(zeroLag * denomB + 1.0)
-            if (norm > bestCorr) {
-                bestCorr = norm
-                bestLag = lag
+            val norm = (num / sqrt(zeroLag * denomB + 1.0)).coerceIn(-1.0, 1.0)
+            correlations[lag - minLag] = norm
+            if (norm > bestCorr) bestCorr = norm
+        }
+        if (bestCorr < 0.36) return null
+
+        // Prefer the earliest fundamental peak >= 90% of global max to reduce octave-halving errors.
+        val minPeakThresh = bestCorr * 0.90
+        var chosenLag = -1
+        for (idx in 1 until correlations.size - 1) {
+            val cur = correlations[idx]
+            if (cur >= minPeakThresh && cur >= correlations[idx - 1] && cur >= correlations[idx + 1]) {
+                chosenLag = minLag + idx
+                break
             }
         }
-        return if (bestLag > 0 && bestCorr >= 0.38) SAMPLE_RATE.toFloat() / bestLag else null
+        if (chosenLag < 0) {
+            var maxIdx = 0
+            for (idx in correlations.indices) {
+                if (correlations[idx] > correlations[maxIdx]) maxIdx = idx
+            }
+            chosenLag = minLag + maxIdx
+        }
+        return if (chosenLag > 0) SAMPLE_RATE.toFloat() / chosenLag else null
     }
 
     fun matchScore(sample: VoiceFeatures, target: VoiceProfile): Float {
@@ -304,18 +430,32 @@ object AnuVoiceGuardianManager {
     fun strictnessThreshold(strictness: Float): Float =
         (0.42f + strictness.coerceIn(0.10f, 0.90f) * 0.44f).coerceIn(0.46f, 0.84f)
 
-    fun verifyFeatures(context: Context, sample: VoiceFeatures): VerificationOutcome {
+    fun verifyFeatures(
+        context: Context,
+        sample: VoiceFeatures,
+        enforceStrictVerification: Boolean = false
+    ): VerificationOutcome {
         val store = AnuSettingsStore.getInstance(context)
         val profiles = getEnrolledProfiles(store)
         val threshold = strictnessThreshold(store.voiceMatchStrictness)
         if (profiles.isEmpty()) {
-            return VerificationOutcome(true, null, null, 1f, threshold, 0)
+            return VerificationOutcome(!enforceStrictVerification, null, null, if (enforceStrictVerification) 0f else 1f, threshold, 0)
         }
         val listenMode = store.voiceListenMode
         val eligible = when {
             listenMode.equals("Owner only", ignoreCase = true) ->
-                profiles.filter { it.role == "owner" }.ifEmpty { profiles.take(1) }
+                profiles.filter { it.role.equals("owner", ignoreCase = true) }
             else -> profiles
+        }
+        if (eligible.isEmpty()) {
+            return VerificationOutcome(
+                authorized = false,
+                matchedName = null,
+                matchedRole = null,
+                confidence = 0f,
+                threshold = threshold,
+                enrolledCount = profiles.size
+            )
         }
         var bestProfile: VoiceProfile? = null
         var bestScore = 0f
@@ -326,7 +466,8 @@ object AnuVoiceGuardianManager {
                 bestProfile = p
             }
         }
-        val authorized = listenMode.equals("Everyone", ignoreCase = true) || bestScore >= threshold
+        val everyonePassthrough = !enforceStrictVerification && listenMode.equals("Everyone", ignoreCase = true)
+        val authorized = everyonePassthrough || bestScore >= threshold
         return VerificationOutcome(
             authorized = authorized,
             matchedName = bestProfile?.name,
@@ -341,95 +482,265 @@ object AnuVoiceGuardianManager {
         val store = runCatching { AnuSettingsStore.getInstance(context) }.getOrNull() ?: return
         if (!store.voiceGuardianOn) {
             consecutiveRejects = 0
+            awayWarningIssuedAtMs = 0L
             return
         }
+        val now = SystemClock.elapsedRealtime()
+        if (now < ignoreChunksUntilElapsedMs) return
+
         val profiles = getEnrolledProfiles(store)
         if (profiles.isEmpty() || store.voiceListenMode.equals("Everyone", ignoreCase = true)) {
             consecutiveRejects = 0
+            awayWarningIssuedAtMs = 0L
             return
         }
         val pcmBytes = runCatching { android.util.Base64.decode(base64Pcm, android.util.Base64.DEFAULT) }.getOrNull()
         if (pcmBytes == null || pcmBytes.size < 2) return
-        lastLiveAudioAtMs = SystemClock.elapsedRealtime()
+        lastLiveAudioAtMs = now
 
+        val sampleCount = pcmBytes.size / 2
+        var chunkPeakAbs = 0
         val readySamples = synchronized(liveBufferLock) {
-            val sampleCount = pcmBytes.size / 2
             for (i in 0 until sampleCount) {
                 val lo = pcmBytes[i * 2].toInt() and 0xFF
                 val hi = pcmBytes[i * 2 + 1].toInt()
-                liveSamples.add(((hi shl 8) or lo).toShort())
+                val s = ((hi shl 8) or lo).toShort()
+                val a = abs(s.toInt())
+                if (a > chunkPeakAbs) chunkPeakAbs = a
+                liveSamples.add(s)
+                rollingRecentSamples.add(s)
             }
+            pcmSeq += sampleCount
             if (liveSamples.size > 24000) {
                 liveSamples.subList(0, liveSamples.size - 24000).clear()
             }
+            if (rollingRecentSamples.size > 32000) {
+                rollingRecentSamples.subList(0, rollingRecentSamples.size - 32000).clear()
+            }
             if (liveSamples.size >= 16000 && analyzingChunk.compareAndSet(false, true)) {
                 val snap = ShortArray(liveSamples.size) { liveSamples[it] }
+                val snapSeq = pcmSeq
                 if (liveSamples.size > 4800) {
                     liveSamples.subList(0, liveSamples.size - 4800).clear()
                 }
-                snap
+                snap to snapSeq
             } else {
                 null
             }
-        } ?: return
+        }
+        if (chunkPeakAbs >= 950) {
+            lastSpeechAudioAtMs = now
+        }
+        val (snapSamples, snapSeq) = readySamples ?: return
 
         scope.launch {
             try {
-                val features = extractFeatures(readySamples) ?: return@launch
-                val outcome = verifyFeatures(context, features)
-                lastOutcome = outcome
-                lastVerifiedAtMs = SystemClock.elapsedRealtime()
-                if (outcome.authorized) {
-                    consecutiveRejects = 0
-                } else {
-                    consecutiveRejects++
-                    if (store.awayGuardModeLock && consecutiveRejects >= 2) {
-                        triggerAwayGuardLock(context)
-                    }
-                }
+                val features = extractFeatures(snapSamples) ?: return@launch
+                applyVerifiedFeatures(context, store, features, snapSeq, fromLiveChunk = true)
             } finally {
                 analyzingChunk.set(false)
             }
         }
     }
 
-    private fun triggerAwayGuardLock(context: Context) {
+    private fun applyVerifiedFeatures(
+        context: Context,
+        store: AnuSettingsStore,
+        features: VoiceFeatures,
+        sampleSeq: Long,
+        fromLiveChunk: Boolean
+    ): VerificationOutcome {
+        val outcome = verifyFeatures(context, features)
+        val now = SystemClock.elapsedRealtime()
+        lastOutcome = outcome
+        _lastOutcomeState.value = outcome
+        lastVerifiedAtMs = now
+        lastSpeechAudioAtMs = now
+        if (sampleSeq > lastAnalyzedPcmSeq) lastAnalyzedPcmSeq = sampleSeq
+
+        if (outcome.authorized) {
+            consecutiveRejects = 0
+            awayWarningIssuedAtMs = 0L
+        } else {
+            consecutiveRejects++
+            if (fromLiveChunk && store.awayGuardModeLock) {
+                handleAwayGuardViolation(context, outcome)
+            }
+        }
+        return outcome
+    }
+
+    private fun handleAwayGuardViolation(context: Context, outcome: VerificationOutcome?) {
+        val now = SystemClock.elapsedRealtime()
+        val pct = ((outcome?.confidence ?: 0f) * 100f).toInt()
+        val req = ((outcome?.threshold ?: 0.59f) * 100f).toInt()
+        val warningAge = now - awayWarningIssuedAtMs
+
+        if (awayWarningIssuedAtMs == 0L || warningAge > 25_000L) {
+            if (consecutiveRejects >= 2) {
+                awayWarningIssuedAtMs = now
+                playToneAsync(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 550, 85)
+                suppressChunksForMs(1100L)
+                _guardianAlert.value = GuardianAlert(
+                    id = now,
+                    message = "Voice Guardian warning ($pct% < $req%): unrecognized voice. Next attempt locks the phone.",
+                    isLock = false
+                )
+            }
+            return
+        }
+
+        // Second strike after warning has played (>= 2.5s): lock phone.
+        if (warningAge >= 2_500L && consecutiveRejects >= 3) {
+            awayWarningIssuedAtMs = 0L
+            consecutiveRejects = 0
+            triggerAwayGuardLock(context, outcome)
+        }
+    }
+
+    private fun triggerAwayGuardLock(context: Context, outcome: VerificationOutcome? = null) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastAwayLockAtMs < 15_000L) return
         lastAwayLockAtMs = now
-        runCatching {
-            ToneGenerator(AudioManager.STREAM_ALARM, 75).apply {
-                startTone(ToneGenerator.TONE_SUP_ERROR, 450)
-                release()
+        playToneAsync(ToneGenerator.TONE_SUP_ERROR, 450, 90)
+        suppressChunksForMs(1000L)
+
+        var locked = AccessibilityControlService.instance?.globalAction("lock") == true
+        if (!locked) {
+            val dpm = context.getSystemService(DevicePolicyManager::class.java)
+            val admin = ComponentName(context, ZoyaDeviceAdminReceiver::class.java)
+            if (dpm != null && dpm.isAdminActive(admin)) {
+                runCatching {
+                    dpm.lockNow()
+                    locked = true
+                }
             }
         }
-        AccessibilityControlService.instance?.globalAction("lock")
+        val pct = ((outcome?.confidence ?: 0f) * 100f).toInt()
+        _guardianAlert.value = GuardianAlert(
+            id = now,
+            message = if (locked) {
+                "Voice Guardian locked the phone after unrecognized voice ($pct% match)."
+            } else {
+                "Voice Guardian blocked unrecognized voice ($pct%), but Accessibility/Device Admin is needed to lock the screen."
+            },
+            isLock = locked
+        )
     }
 
-    fun checkToolAuthorization(context: Context, toolName: String): String? {
+    private fun playToneAsync(toneType: Int, durationMs: Int, volume: Int) {
+        scope.launch {
+            runCatching {
+                val generator = ToneGenerator(AudioManager.STREAM_ALARM, volume)
+                try {
+                    generator.startTone(toneType, durationMs)
+                    delay(durationMs + 160L)
+                } finally {
+                    generator.release()
+                }
+            }
+        }
+    }
+
+    fun checkToolAuthorization(
+        context: Context,
+        toolName: String,
+        toolAction: String = "",
+        fromLiveVoice: Boolean = false,
+        isLiveMicMuted: Boolean = false
+    ): String? {
         val store = runCatching { AnuSettingsStore.getInstance(context) }.getOrNull() ?: return null
         if (!store.voiceGuardianOn) return null
         if (store.voiceListenMode.equals("Everyone", ignoreCase = true)) return null
         val profiles = getEnrolledProfiles(store)
         if (profiles.isEmpty()) return null
 
-        val sensitiveTool = toolName in setOf(
-            "phoneAction", "modifySystem", "systemAction", "controlPhone",
-            "accessibilityAction", "openApp", "openWebsite",
-            "githubAction", "github", "githubCommit", "githubRepo"
-        )
-        if (!sensitiveTool && !store.voiceListenMode.equals("Owner only", ignoreCase = true)) {
-            return null
+        val ownerOnlyMode = store.voiceListenMode.equals("Owner only", ignoreCase = true)
+        if (ownerOnlyMode && !hasOwnerProfile(store)) {
+            return "Voice Guardian blocked '$toolName': 'Owner only' mode is active, but no Owner voiceprint is enrolled in Settings -> Voice Guardian."
         }
 
         val now = SystemClock.elapsedRealtime()
-        val spokenRecently = (now - lastLiveAudioAtMs) < 12_000L
+
+        // Synchronously evaluate any recent unanalyzed buffered speech so short voice commands
+        // cannot beat the async chunk analyzer.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            val pendingSnap: Pair<ShortArray, Long>? = synchronized(liveBufferLock) {
+                if (pcmSeq > lastAnalyzedPcmSeq && rollingRecentSamples.size >= 4800) {
+                    val takeCount = min(rollingRecentSamples.size, 24000)
+                    val startIdx = rollingRecentSamples.size - takeCount
+                    ShortArray(takeCount) { rollingRecentSamples[startIdx + it] } to pcmSeq
+                } else {
+                    null
+                }
+            }
+            if (pendingSnap != null) {
+                extractFeatures(pendingSnap.first, minVoicedFrames = 6)?.let { features ->
+                    applyVerifiedFeatures(context, store, features, pendingSnap.second, fromLiveChunk = false)
+                }
+            }
+        }
+
         val outcome = lastOutcome
-        if (spokenRecently && outcome != null && (now - lastVerifiedAtMs) < 15_000L && !outcome.authorized) {
-            if (store.awayGuardModeLock) triggerAwayGuardLock(context)
+        val liveSpeechWindowActive = (now - lastSpeechAudioAtMs) < 12_000L
+        val verifiedFresh = outcome != null && (now - lastVerifiedAtMs) < 15_000L
+        val recentTypedPrompt = (now - lastTypedPromptAtMs) < 8_000L
+
+        // If invoked from typed text while Live Mic is off/silent (or recently typed with no failed voice),
+        // do not block the user's unlocked typed request unless an unauthorized voice was just detected.
+        val recentUnauthorizedVoice = liveSpeechWindowActive && verifiedFresh && outcome?.authorized == false
+        if ((!fromLiveVoice || (recentTypedPrompt && !liveSpeechWindowActive)) && !recentUnauthorizedVoice) {
+            return null
+        }
+
+        // Fail closed when unmuted Live Voice spoke recently or is active but no valid voice match exists.
+        if (fromLiveVoice && !isLiveMicMuted && liveSpeechWindowActive && !recentTypedPrompt && (!verifiedFresh || outcome == null)) {
+            val requiresAuth = ownerOnlyMode || toolName in guestBlockedTools
+            if (requiresAuth) {
+                return "Voice Guardian blocked '$toolName': voice could not be verified yet. Please speak clearly as Owner."
+            }
+        }
+
+        if (outcome == null || !verifiedFresh) {
+            return null
+        }
+
+        if (!outcome.authorized) {
+            val blockedForGuest = ownerOnlyMode || toolName in guestBlockedTools
+            if (!blockedForGuest) return null
+
             val pct = (outcome.confidence * 100f).toInt()
             val req = (outcome.threshold * 100f).toInt()
+            if (store.awayGuardModeLock) {
+                val warnAge = now - awayWarningIssuedAtMs
+                if (awayWarningIssuedAtMs == 0L || warnAge > 25_000L) {
+                    awayWarningIssuedAtMs = now
+                    playToneAsync(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 550, 85)
+                    suppressChunksForMs(1100L)
+                    _guardianAlert.value = GuardianAlert(
+                        id = now,
+                        message = "Voice Guardian WARNING ($pct% < $req%): unrecognized voice attempted '$toolName'.",
+                        isLock = false
+                    )
+                    return "Voice Guardian WARNING: Blocked '$toolName' ($pct% < $req% required under ${store.voiceListenMode}). Tell the speaker their voice is not recognized and another control attempt will lock the phone."
+                } else if (warnAge >= 2_500L) {
+                    awayWarningIssuedAtMs = 0L
+                    consecutiveRejects = 0
+                    triggerAwayGuardLock(context, outcome)
+                }
+            }
             return "Voice Guardian blocked '$toolName': unrecognized voice ($pct% match < $req% required under ${store.voiceListenMode} mode)."
+        }
+
+        // Authorized Family voice in "Owner + family" mode: allow general tasks/calls/apps,
+        // while keeping high-security owner controls restricted to Owner only.
+        if (outcome.matchedRole.equals("family", ignoreCase = true)) {
+            val normalizedSub = toolAction.lowercase().replace(Regex("[^a-z0-9]"), "")
+            val isTouchGuardUnlockExempt = normalizedSub in setOf("touchguardoff", "disarmtouchguard") && store.letAnyoneDisarmByVoice
+            val isOwnerOnlySub = !isTouchGuardUnlockExempt && normalizedSub in ownerOnlyPhoneSubActions
+            if (toolName in ownerOnlyTools || (toolName in setOf("phoneAction", "modifySystem", "systemAction", "controlPhone", "accessibilityAction") && isOwnerOnlySub)) {
+                return "Voice Guardian blocked '$toolName': only Owner can run '${toolAction.ifBlank { toolName }}' (matched Family voice '${outcome.matchedName}')."
+            }
         }
         return null
     }

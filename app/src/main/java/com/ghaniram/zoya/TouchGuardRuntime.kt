@@ -186,7 +186,14 @@ object TouchGuardRuntime {
         val ctx = context.applicationContext
         val store = AnuSettingsStore.getInstance(ctx)
         if (!store.letAnyoneDisarmByVoice) {
-            AnuVoiceGuardianManager.checkToolAuthorization(ctx, "phoneAction")?.let { blocked ->
+            val fromLive = ZoyaSessionManager.state.value.connectionState != ConnectionState.DISCONNECTED
+            AnuVoiceGuardianManager.checkToolAuthorization(
+                context = ctx,
+                toolName = "phoneAction",
+                toolAction = "touchguardoff",
+                fromLiveVoice = fromLive,
+                isLiveMicMuted = ZoyaSessionManager.liveMicMuted.value
+            )?.let { blocked ->
                 return "Cannot disarm Touch Guard: $blocked"
             }
         }

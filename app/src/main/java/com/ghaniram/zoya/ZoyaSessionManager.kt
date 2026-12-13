@@ -141,6 +141,21 @@ object ZoyaSessionManager {
         if (muted) AnuSpeechHelper.stop()
     }
 
+    fun suspendRecordingForSampling(): Boolean {
+        ensureInitialized()
+        if (!isConnected() || _liveMicMuted.value || proactivePlaybackOnly || audioEngine == null) return false
+        audioEngine?.stopRecording()
+        return true
+    }
+
+    fun resumeRecordingAfterSampling(wasRecording: Boolean) {
+        ensureInitialized()
+        AnuVoiceGuardianManager.resetTransientState()
+        if (wasRecording && isConnected() && !_liveMicMuted.value && !modelSpeaking && prefs.getBoolean("active", false) && !proactivePlaybackOnly) {
+            audioEngine?.startRecording()
+        }
+    }
+
     fun sendSmartChat(text: String) {
         ensureInitialized()
         val clean = text.trim()
@@ -154,7 +169,7 @@ object ZoyaSessionManager {
 
     fun disconnect() {
         ensureInitialized(); _liveMicMuted.value = false; prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
-        proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; stopForegroundService()
+        proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; AnuVoiceGuardianManager.resetTransientState(); stopForegroundService()
         _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
     }
 
@@ -174,6 +189,7 @@ object ZoyaSessionManager {
         ensureInitialized(); val clean = text.trim(); if (clean.isBlank()) return
         val proactive = clean.startsWith("[PROACTIVE SYSTEM EVENT]")
         if (!proactive) {
+            AnuVoiceGuardianManager.noteTypedPrompt()
             ProactiveEventEngine.noteUserActivity()
             val msg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, clean, System.currentTimeMillis())
             _state.update { it.copy(chatMessages = it.chatMessages + msg, error = null, isAnuResponding = true) }
@@ -268,7 +284,7 @@ object ZoyaSessionManager {
                     history = snapshotHistory + userMsg,
                     latestUserPrompt = clean,
                     tools = buildToolDeclarations(),
-                    executeTool = { name, args -> executeTool(name, args) }
+                    executeTool = { name, args -> executeTool(name, args, fromLiveVoice = false) }
                 ).getOrElse { err -> "Could not reply right now: ${err.message ?: "unknown error"}" }
             }
             val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
@@ -357,12 +373,15 @@ object ZoyaSessionManager {
         val generation = ++connectionGeneration
         val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val apiKey = settings?.customGeminiKey?.trim().orEmpty()
         if (apiKey.isBlank()) { _state.update { it.copy(error = "Gemini API key is not configured", connectionState = ConnectionState.DISCONNECTED, isAnuResponding = false) }; return }
-        client?.disconnect(); audioEngine?.release(); modelSpeaking = false
+        client?.disconnect(); audioEngine?.release(); modelSpeaking = false; AnuVoiceGuardianManager.resetTransientState()
         _state.update { it.copy(connectionState = ConnectionState.CONNECTING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
         var recordingPausedForEcho = false
         audioEngine = AudioEngine(
             { chunk ->
-                AnuVoiceGuardianManager.noteLiveAudioChunk(app, chunk)
+                val activeRecording = !modelSpeaking && !_liveMicMuted.value && !proactivePlaybackOnly && !AnuSpeechHelper.isSpeaking.value && connectionGeneration == generation && prefs.getBoolean("active", false)
+                if (activeRecording) {
+                    AnuVoiceGuardianManager.noteLiveAudioChunk(app, chunk)
+                }
                 val echoGuard = runCatching { AnuSettingsStore.getInstance(app).echoGuardEnabled }.getOrDefault(true)
                 if ((!modelSpeaking || !echoGuard) && !_liveMicMuted.value && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk)
             },
@@ -448,7 +467,7 @@ object ZoyaSessionManager {
             }
             override fun onToolCall(name: String, args: JSONObject, id: String) {
                 if (!isCurrentSession()) return
-                val result = runCatching { executeTool(name, args) }.getOrElse { "Tool $name failed safely: ${it.message ?: "unknown error"}" }
+                val result = runCatching { executeTool(name, args, fromLiveVoice = true) }.getOrElse { "Tool $name failed safely: ${it.message ?: "unknown error"}" }
                 client?.sendToolResponse(name, id, result)
             }
         })
@@ -465,8 +484,15 @@ object ZoyaSessionManager {
         return when { shutter && flipped -> "Selfie completed: camera opened, front camera selected, shutter clicked, and UI action verified."; shutter -> "Selfie completed: shutter action was verified."; flipped -> "Front camera selected, but shutter action could not be verified."; else -> "Camera opened, but could not flip to front or click shutter." }
     }
 
-    private fun executeTool(name: String, args: JSONObject): String {
-        AnuVoiceGuardianManager.checkToolAuthorization(app, name)?.let { return it }
+    private fun executeTool(name: String, args: JSONObject, fromLiveVoice: Boolean = false): String {
+        val actionArg = args.optString("action").ifBlank { args.optString("command") }
+        AnuVoiceGuardianManager.checkToolAuthorization(
+            context = app,
+            toolName = name,
+            toolAction = actionArg,
+            fromLiveVoice = fromLiveVoice,
+            isLiveMicMuted = _liveMicMuted.value
+        )?.let { return it }
         return when (name) {
         "openWebsite" -> {
             val raw = args.optString("url").trim()
@@ -558,7 +584,7 @@ object ZoyaSessionManager {
         val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val assistantName = settings?.resolvedAssistantName() ?: "Anu"; val persona = settings?.persona?.trim().orEmpty().let { if (it.isBlank() || it == "Anu") assistantName else it }; val girlfriend = settings?.girlfriendMode == true; val userName = settings?.userName?.trim().orEmpty().ifBlank { "the user" }; val tone = settings?.selectedVoiceTone?.trim().orEmpty().ifBlank { "natural" }
         val vision = if (_state.value.isVisionActive) "LIVE VISION ON: current camera frames are current visual evidence." else "LIVE VISION OFF: $assistantName cannot currently see through the camera; previous snapshots or descriptions may exist in memory."
         val relationship = if (girlfriend) "Girlfriend Mode is ON. Speak as the user's affectionate, caring virtual girlfriend: warm, emotionally attentive, playful when appropriate, supportive, and deeply invested in their life and wellbeing." else "Standard mode."
-        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n\n${conversationContext()}"
+        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n\n${conversationContext()}"
     }
 
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =

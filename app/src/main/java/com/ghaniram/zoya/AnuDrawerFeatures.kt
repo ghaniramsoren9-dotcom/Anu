@@ -75,12 +75,18 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val orbLabel = settingsStore.rememberOrbLabel()
     val browserState by AnuBrowserBridge.state.collectAsState()
     val pendingCall by AnuCallConfirmBridge.pendingCall.collectAsState()
+    val guardianAlert by AnuVoiceGuardianManager.guardianAlert.collectAsState()
     val tabSaveableHolder = rememberSaveableStateHolder()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micGranted = granted; if (granted) viewModel.connect() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+
+    LaunchedEffect(guardianAlert?.id) {
+        val alert = guardianAlert ?: return@LaunchedEffect
+        Toast.makeText(context, alert.message, Toast.LENGTH_LONG).show()
+    }
 
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false

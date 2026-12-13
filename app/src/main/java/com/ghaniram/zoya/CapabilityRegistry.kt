@@ -116,6 +116,32 @@ object CapabilityRegistry {
             if (emailConfigured) State.TRUE else State.DISABLED,
             if (emailConfigured) "Email SMTP is configured and ready" else "Email account/app password is not configured")
 
+        val profiles = AnuVoiceGuardianManager.getEnrolledProfiles(store)
+        val hasOwner = profiles.any { it.role.equals("owner", ignoreCase = true) }
+        val modeRestricted = !store.voiceListenMode.equals("Everyone", ignoreCase = true)
+        val hasLockAccess = accessibility || ZoyaCapabilityManager.hasDeviceAdmin(app)
+        val vgReady = store.voiceGuardianOn &&
+            microphone &&
+            modeRestricted &&
+            profiles.isNotEmpty() &&
+            (!store.voiceListenMode.equals("Owner only", ignoreCase = true) || hasOwner) &&
+            (!store.awayGuardModeLock || hasLockAccess)
+        val vgState = when {
+            !store.voiceGuardianOn -> State.DISABLED
+            vgReady -> State.TRUE
+            else -> State.PARTIAL
+        }
+        val vgReason = when {
+            !store.voiceGuardianOn -> "Voice Guardian is OFF"
+            !microphone -> "Microphone permission is missing"
+            profiles.isEmpty() -> "No enrolled voiceprints yet"
+            !modeRestricted -> "Listen mode is Everyone (not blocking unknown voices)"
+            store.voiceListenMode.equals("Owner only", ignoreCase = true) && !hasOwner -> "Owner only mode needs an Owner voiceprint"
+            store.awayGuardModeLock && !hasLockAccess -> "Away mode lock needs Accessibility or Device Admin"
+            else -> "Active (${store.voiceListenMode}, ${profiles.size} voiceprint(s))"
+        }
+        put("voice_guardian", "Voice Guardian", store.voiceGuardianOn, vgReady, vgState, vgReason)
+
         return statuses.toMap()
     }
 
