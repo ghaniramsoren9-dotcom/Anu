@@ -65,7 +65,7 @@ object DeviceInfoProvider {
             query.contains("cpu") || query.contains("processor") || query.contains("ପ୍ରୋସେସର") -> pick("cpu:")
             query.contains("gpu") || query.contains("graphics") || query.contains("ଗ୍ରାଫିକ୍ସ") -> pick("gpu renderer:")
             query.contains("display") || query.contains("screen resolution") || query.contains("resolution") || query.contains("ଡିସପ୍ଲେ") || query.contains("ରେଜୋଲୁସନ") -> pick("display:")
-            query.contains("time") || query.contains("କେତେ ବାଜି") || query.contains("ସମୟ") -> pick("india time:")
+            query.contains("time") || query.contains("samay") || query.contains("kitne") || query.contains("baje") || query.contains("date") || query.contains("today") || query.contains("day") || query.contains("କେତେ ବାଜି") || query.contains("ସମୟ") || query.contains("ତାରିଖ") -> pick("india time:")
             query.contains("location") || query.contains("ଅବସ୍ଥାନ") || query.contains("where am i") -> pick("location:")
             query.contains("model") || query.contains("ମଡେଲ") -> pick("model:")
             query.contains("manufacturer") || query.contains("brand") || query.contains("କମ୍ପାନୀ") || query.contains("ବ୍ରାଣ୍ଡ") -> pick("manufacturer:")

@@ -24,6 +24,8 @@ object ZoyaSessionManager {
     private lateinit var app: Application
     private val _state = MutableStateFlow(ZoyaUiState())
     val state: StateFlow<ZoyaUiState> = _state
+    private val _liveMicMuted = MutableStateFlow(false)
+    val liveMicMuted: StateFlow<Boolean> = _liveMicMuted
     private var client: GeminiLiveClient? = null
     private var audioEngine: AudioEngine? = null
     @Volatile private var modelSpeaking = false
@@ -116,8 +118,35 @@ object ZoyaSessionManager {
         }
     }
 
+    fun setLiveMicMuted(muted: Boolean) {
+        ensureInitialized()
+        _liveMicMuted.value = muted
+        if (!isConnected()) return
+        if (muted) {
+            audioEngine?.stopRecording()
+            _state.update { s ->
+                val nextConn = if (s.connectionState == ConnectionState.LISTENING) ConnectionState.IDLE else s.connectionState
+                s.copy(connectionState = nextConn, inputLevel = 0f)
+            }
+        } else if (!modelSpeaking && prefs.getBoolean("active", false) && !proactivePlaybackOnly) {
+            audioEngine?.startRecording()
+            _state.update { it.copy(connectionState = ConnectionState.LISTENING) }
+        }
+    }
+
+    fun sendSmartChat(text: String) {
+        ensureInitialized()
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        if (isConnected()) {
+            sendText(clean)
+        } else {
+            sendSilentChat(clean)
+        }
+    }
+
     fun disconnect() {
-        ensureInitialized(); prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
+        ensureInitialized(); _liveMicMuted.value = false; prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
         proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; stopForegroundService()
         _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
     }
@@ -153,7 +182,8 @@ object ZoyaSessionManager {
             return
         }
         if (!isConnected()) connectInternal()
-        client?.sendText(clean)
+        val payload = if (proactive) clean else "[System Clock (IST / Asia/Kolkata): ${AnuTimeHelper.nowIstFormatted()}]\n$clean"
+        client?.sendText(payload)
     }
 
     fun addTask(title: String, time: String) { val task = AnuTask(UUID.randomUUID().toString(), title, time, false); val updated = _state.value.tasks + task; _state.update { it.copy(tasks = updated) }; saveTasks(updated); AnuTaskAlarmScheduler.schedule(app, task) }
@@ -302,6 +332,7 @@ object ZoyaSessionManager {
                 append("\nEND ACTIVE DOCUMENT CONTEXT.\n")
             }
             append("User current mood: ${settings.userMoodTitle} (${settings.userMoodSubtitle})\n")
+            append("Current India Time (IST): ${AnuTimeHelper.nowIstFormatted()}\n")
             val browserSnap = AnuBrowserBridge.state.value
             if (browserSnap.pageText.isNotBlank()) {
                 append("ACTIVE BUILT-IN BROWSER PAGE:\n")
@@ -326,7 +357,7 @@ object ZoyaSessionManager {
             { chunk ->
                 AnuVoiceGuardianManager.noteLiveAudioChunk(app, chunk)
                 val echoGuard = runCatching { AnuSettingsStore.getInstance(app).echoGuardEnabled }.getOrDefault(true)
-                if ((!modelSpeaking || !echoGuard) && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk)
+                if ((!modelSpeaking || !echoGuard) && !_liveMicMuted.value && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk)
             },
             { level -> if (connectionGeneration == generation) _state.update { it.copy(inputLevel = level) } },
             { level -> if (connectionGeneration == generation) _state.update { s -> s.copy(outputLevel = level, connectionState = if (level > 0.03f) ConnectionState.SPEAKING else s.connectionState) } }
@@ -340,8 +371,12 @@ object ZoyaSessionManager {
             override fun onConnected() {
                 if (!isCurrentSession()) return
                 audioEngine?.startPlayback(); modelSpeaking = false
-                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) { audioEngine?.startRecording(); _state.update { it.copy(connectionState = ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
-                else _state.update { it.copy(connectionState = ConnectionState.SPEAKING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+                if (prefs.getBoolean("active", false) && !proactivePlaybackOnly) {
+                    if (!_liveMicMuted.value) audioEngine?.startRecording()
+                    _state.update { it.copy(connectionState = if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+                } else {
+                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, error = null, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+                }
                 sessionRenewalJob?.cancel(); sessionRenewalJob = scope.launch { delay(8 * 60 * 1000L); if (isCurrentSession()) { _state.update { it.copy(error = "Refreshing ${assistantName}'s Live session…") }; reconnect() } }
             }
             override fun onDisconnected() {
@@ -396,10 +431,10 @@ object ZoyaSessionManager {
                     scope.launch { repository.saveChatMessage(msg) }
                 }
             }
-            override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (recordingPausedForEcho && prefs.getBoolean("active", false) && !proactivePlaybackOnly) { recordingPausedForEcho = false; audioEngine?.startRecording() }; _state.update { it.copy(connectionState = if (prefs.getBoolean("active", false)) ConnectionState.LISTENING else ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
+            override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (recordingPausedForEcho && prefs.getBoolean("active", false) && !proactivePlaybackOnly && !_liveMicMuted.value) { recordingPausedForEcho = false; audioEngine?.startRecording() } else { recordingPausedForEcho = false }; _state.update { it.copy(connectionState = if (!prefs.getBoolean("active", false)) ConnectionState.DISCONNECTED else if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
             override fun onTurnComplete() {
                 if (!isCurrentSession()) return; currentUserId = null; currentAnuId = null; _state.update { it.copy(isAnuResponding = false) }
-                audioEngine?.whenPlaybackDrained { if (proactivePlaybackOnly) { proactivePlaybackOnly = false; disconnect() } else if (isCurrentSession()) { modelSpeaking = false; if (recordingPausedForEcho) { recordingPausedForEcho = false; audioEngine?.startRecording() }; _state.update { it.copy(connectionState = ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) } } }
+                audioEngine?.whenPlaybackDrained { if (proactivePlaybackOnly) { proactivePlaybackOnly = false; disconnect() } else if (isCurrentSession()) { modelSpeaking = false; if (recordingPausedForEcho && !_liveMicMuted.value) { recordingPausedForEcho = false; audioEngine?.startRecording() } else { recordingPausedForEcho = false }; _state.update { it.copy(connectionState = if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) } } }
             }
             override fun onToolCall(name: String, args: JSONObject, id: String) {
                 if (!isCurrentSession()) return
@@ -502,7 +537,7 @@ object ZoyaSessionManager {
         val access = JSONObject().put("name", "accessibilityAction").put("description", "Perform a concrete UI action through $assistantName Accessibility. For click, long-click, typing, and scrolling, inspect the current screen first when needed. Supported scrolling includes up, down, left, and right. After every UI action, inspect the returned POST_ACTION_SCREEN and continue, correct, retry, or choose another visible target until the requested task goal is actually reached. Never invent a target label.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("action", prop("string", "One UI action: click, longclick, settext, typetext, scroll, scrollup, scrolldown, scrollleft, scrollright, back, home, recents, notifications, quicksettings, power, or lock.")).put("text", prop("string", "Visible UI label or text target.")).put("value", prop("string", "Text/value to enter when using settext or typetext."))); put("required", JSONArray().put("action")) })
         val githubTool = JSONObject().put("name", "githubAction").put("description", "Read or modify the connected GitHub repository. Use this for explicit repository/file/commit requests. Never claim success unless the tool returns a successful GitHub result.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().apply { put("action", prop("string", "GitHub operation: test, list_repos, read, write, create, or delete.")); put("repo", prop("string", "Repository in owner/name form. Leave blank to use $assistantName's configured default repository.")); put("path", prop("string", "Repository file path for read/write/create/delete operations.")); put("content", prop("string", "Complete UTF-8 file content for write/create operations.")); put("message", prop("string", "Commit message for write/create/delete operations.")) }); put("required", JSONArray().put("action")) })
         val screen = JSONObject().put("name", "readScreen").put("description", "Read the CURRENT visible Android screen using $assistantName Accessibility. ALWAYS use this before deciding which UI control to interact with or what is displayed.")
-        val device = JSONObject().put("name", "getDeviceInfo").put("description", "Read fresh LOCAL device telemetry. Treat returned values as ground truth. NEVER guess device specifications.")
+        val device = JSONObject().put("name", "getDeviceInfo").put("description", "Read fresh LOCAL device telemetry including current India Standard Time (IST, Asia/Kolkata), date, battery, RAM, storage, CPU, and GPS location. ALWAYS use this for time, date, or hardware questions.")
         val taskTool = JSONObject().put("name", "createTaskReminder").put("description", "Create and schedule a task reminder in $assistantName's Tasks list. ALWAYS call this tool whenever the user asks to set a reminder or alarm, so that it is saved and shown in the task UI.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("title", prop("string", "Title or description of the task.")).put("time", prop("string", "Time label, e.g. 7:00 PM, 8:30 AM, 19:00"))).put("required", JSONArray().put("title").put("time")))
         val sosTool = JSONObject().put("name", "emergencySos").put("description", "Send an Emergency SOS SMS with last known location to configured SOS contacts and optionally call the first SOS contact.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("reason", prop("string", "Short description of the emergency.")).put("call", prop("boolean", "Whether to also dial the primary SOS contact."))).put("required", JSONArray()))
         return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(openBrowserTool).put(readBrowserTool).put(lookupContactTool).put(placeCallTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool)
@@ -513,7 +548,7 @@ object ZoyaSessionManager {
         val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull(); val assistantName = settings?.resolvedAssistantName() ?: "Anu"; val persona = settings?.persona?.trim().orEmpty().let { if (it.isBlank() || it == "Anu") assistantName else it }; val girlfriend = settings?.girlfriendMode == true; val userName = settings?.userName?.trim().orEmpty().ifBlank { "the user" }; val tone = settings?.selectedVoiceTone?.trim().orEmpty().ifBlank { "natural" }
         val vision = if (_state.value.isVisionActive) "LIVE VISION ON: current camera frames are current visual evidence." else "LIVE VISION OFF: $assistantName cannot currently see through the camera; previous snapshots or descriptions may exist in memory."
         val relationship = if (girlfriend) "Girlfriend Mode is ON. Speak as the user's affectionate, caring virtual girlfriend: warm, emotionally attentive, playful when appropriate, supportive, and deeply invested in their life and wellbeing." else "Standard mode."
-        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n\n${conversationContext()}"
+        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n\n${conversationContext()}"
     }
 
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =

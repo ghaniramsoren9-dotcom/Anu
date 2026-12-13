@@ -41,6 +41,12 @@ object AnuTextChatClient {
     ): Result<String> = runCatching {
         if (apiKey.isBlank()) error("Gemini API key is missing. Please add your key in Settings -> Personal.")
 
+        val liveClockInstruction = buildString {
+            append("LIVE SYSTEM CLOCK (India Standard Time — Asia/Kolkata, UTC+05:30): ")
+            append(AnuTimeHelper.nowIstFormatted())
+            append("\nAlways state current time and date strictly in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), matching this clock. Never report UTC time.\n\n")
+            append(systemInstruction)
+        }
         val contents = buildNormalizedContents(history, latestUserPrompt)
         val restTools = if (tools.length() > 0) {
             JSONArray().put(JSONObject().put("functionDeclarations", tools))
@@ -50,7 +56,7 @@ object AnuTextChatClient {
 
         var toolSteps = 0
         while (toolSteps < 4) {
-            val responseJson = callWithFallbackModel(apiKey, systemInstruction, contents, restTools)
+            val responseJson = callWithFallbackModel(apiKey, liveClockInstruction, contents, restTools)
             val candidateContent = responseJson.optJSONArray("candidates")
                 ?.optJSONObject(0)
                 ?.optJSONObject("content")

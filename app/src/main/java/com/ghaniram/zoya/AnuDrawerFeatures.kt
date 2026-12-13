@@ -75,6 +75,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val orbLabel = settingsStore.rememberOrbLabel()
     val browserState by AnuBrowserBridge.state.collectAsState()
     val pendingCall by AnuCallConfirmBridge.pendingCall.collectAsState()
+    val liveMicMuted by viewModel.liveMicMuted.collectAsState()
     val tabSaveableHolder = rememberSaveableStateHolder()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
@@ -84,7 +85,11 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
 
     LaunchedEffect(currentTab) {
         if (currentTab == AnuNavTab.CHAT) {
-            viewModel.pauseLiveVoiceIfActive()
+            if (state.connectionState != ConnectionState.DISCONNECTED) {
+                viewModel.setLiveMicMuted(true)
+            }
+        } else if (liveMicMuted) {
+            viewModel.setLiveMicMuted(false)
         }
     }
 
@@ -111,7 +116,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                                 state = state,
                                 onOrbClick = { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() },
                                 onSendPrompt = { text ->
-                                    viewModel.sendSilentChat(text)
+                                    viewModel.sendSmartChat(text)
                                     currentTab = AnuNavTab.CHAT
                                 },
                                 onQuickAction = { action ->
@@ -122,7 +127,18 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                                     }
                                 }
                             )
-                            AnuNavTab.CHAT -> AnuChatScreen(state, { text -> viewModel.sendSilentChat(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) }, { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) }, { extraRoute = AnuDrawerRoute.DOCUMENTS })
+                            AnuNavTab.CHAT -> AnuChatScreen(
+                                state = state,
+                                onSendMessage = { text -> viewModel.sendSmartChat(text) },
+                                onVoiceClick = {},
+                                onClearChat = { viewModel.clearChatHistory() },
+                                onRestoreChat = { messages -> viewModel.restoreChatHistory(messages) },
+                                onSendAttachment = { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) },
+                                onOpenDocuments = { extraRoute = AnuDrawerRoute.DOCUMENTS },
+                                isLiveMicMuted = liveMicMuted,
+                                onToggleLiveMic = { viewModel.setLiveMicMuted(!liveMicMuted) },
+                                onDisconnectLive = { viewModel.disconnect() }
+                            )
                             AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
                             AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
                             AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
@@ -252,7 +268,12 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
             AnuDrawerRoute.MARKETS -> AnuInfoDialog("Markets", { extraRoute = null }) { Text("Ask $assistantName in Chat for market research, comparisons, watchlists or explanations.", color = colors.textSecondary); Button({ extraRoute = null; currentTab = AnuNavTab.CHAT; viewModel.sendText("Open my markets workspace and help me with market research.") }) { Text("Ask $assistantName") } }
             AnuDrawerRoute.RULES -> AnuInfoDialog("$assistantName Rules", { extraRoute = null }) { Text("$assistantName follows the existing assistant, safety and device-permission rules.", color = colors.textSecondary) }
             AnuDrawerRoute.PRIVACY -> AnuInfoDialog("Privacy Policy", { extraRoute = null }) { Text("Selected documents are read locally and only the extracted content required for the requested analysis is sent to Gemini using the configured API key.", color = colors.textSecondary) }
-            AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) { Text("$assistantName — your personal AI assistant.", color = colors.textPrimary) }
+            AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) {
+                Text("$assistantName — your personal AI assistant.", color = colors.textPrimary, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                Text("Current Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Package: ${context.packageName}", color = colors.textSecondary, fontSize = 12.sp)
+            }
             AnuDrawerRoute.UPGRADE -> AnuInfoDialog("Upgrade", { extraRoute = null }) { Text("Upgrade options are shown without changing existing assistant configuration.", color = colors.textSecondary) }
             AnuDrawerRoute.NOTIFICATIONS -> AnuInfoDialog("Notifications", { extraRoute = null }) { Text("Notification access remains controlled by Android Settings.", color = colors.textSecondary) }
             else -> Unit
@@ -336,6 +357,14 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { drawerEntry("About", Icons.Default.Info, false, colors) { onRoute(AnuDrawerRoute.ABOUT) } }
                 item { drawerEntry("Upgrade", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) } }
                 item { drawerEntry("Notifications", Icons.Default.NotificationsNone, false, colors) { onRoute(AnuDrawerRoute.NOTIFICATIONS) } }
+                item {
+                    Text(
+                        text = "$assistantName v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
+                        color = colors.textSecondary,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }

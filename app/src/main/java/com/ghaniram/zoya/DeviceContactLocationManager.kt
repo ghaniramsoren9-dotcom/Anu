@@ -200,7 +200,7 @@ class DeviceContactLocationManager(private val app: Application) {
         return buildString { append("latitude=${location.latitude}, longitude=${location.longitude}"); if (!address.isNullOrBlank()) append(", address=$address"); append(", locationAgeMinutes=$ageMinutes, source=${location.provider}") }
     }
 
-    fun indiaTime(): String = SimpleDateFormat("hh:mm:ss a, EEEE, dd MMMM yyyy", Locale.ENGLISH).apply { timeZone = TimeZone.getTimeZone("Asia/Kolkata") }.format(Date()) + " (India Standard Time, Asia/Kolkata)"
+    fun indiaTime(): String = AnuTimeHelper.nowIstFormatted()
     private fun has(permission: String): Boolean = ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
 }

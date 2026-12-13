@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghaniram.zoya.AnuBrowserBridge
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.BuildConfig
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 
 private data class SettingsSearchEntry(
@@ -131,7 +132,7 @@ fun AnuSettingsHomeScreen(
                             letterSpacing = (-0.3).sp
                         )
                         Text(
-                            text = if (userName.isNotBlank()) "Personalize $assistantName for $userName" else "Personalize how $assistantName works for you",
+                            text = if (userName.isNotBlank()) "Personalize $assistantName for $userName • v${BuildConfig.VERSION_NAME}" else "Personalize $assistantName • v${BuildConfig.VERSION_NAME}",
                             fontSize = 12.sp,
                             color = colors.textSecondary
                         )
@@ -542,7 +543,7 @@ fun AnuSettingsHomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "$assistantName v4.0.0",
+                        text = "$assistantName v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary
                     )

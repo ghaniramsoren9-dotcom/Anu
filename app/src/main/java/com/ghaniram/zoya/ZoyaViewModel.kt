@@ -25,12 +25,14 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
         ZoyaSessionManager.disconnect()
     }
     val state: StateFlow<ZoyaUiState> = ZoyaSessionManager.state
+    val liveMicMuted: StateFlow<Boolean> = ZoyaSessionManager.liveMicMuted
     fun setLanguage(lang: ZoyaLanguage) = ZoyaSessionManager.setLanguage(lang)
     fun connect() = ZoyaSessionManager.connect()
     fun startVisionSession() = ZoyaSessionManager.startVisionSession()
     fun sendVisionFrame(base64Jpeg: String) = ZoyaSessionManager.sendVisionFrame(base64Jpeg)
     fun disconnect() = ZoyaSessionManager.disconnect()
     fun pauseLiveVoiceIfActive() = ZoyaSessionManager.pauseLiveVoiceIfActive()
+    fun setLiveMicMuted(muted: Boolean) = ZoyaSessionManager.setLiveMicMuted(muted)
 
     fun sendText(text: String) {
         val clean = text.trim()
@@ -62,6 +64,27 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
                     it.connectionState == ConnectionState.IDLE ||
                     it.connectionState == ConnectionState.SPEAKING
             }
+        }
+    }
+
+    fun sendSmartChat(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val reminderReply = AnuReminderCommand.trySchedule(getApplication(), clean)
+            if (reminderReply != null) {
+                ZoyaSessionManager.sendSmartChat(reminderReply)
+                return@launch
+            }
+            val lower = clean.lowercase()
+            val needsTelemetry = lower.contains("battery") || lower.contains("ବ୍ୟାଟେରୀ") ||
+                lower.contains("cpu") || lower.contains("gpu") || lower.contains("ram") ||
+                lower.contains("storage") || lower.contains("device") ||
+                lower.contains("phone") || lower.contains("time") ||
+                lower.contains("samay") || lower.contains("kitne") ||
+                lower.contains("ସମୟ") || lower.contains("କେତେ ବାଜି")
+            if (needsTelemetry) DeviceQueryContext.set(clean)
+            ZoyaSessionManager.sendSmartChat(clean)
         }
     }
 
