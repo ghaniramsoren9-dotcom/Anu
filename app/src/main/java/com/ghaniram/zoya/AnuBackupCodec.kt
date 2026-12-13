@@ -104,7 +104,7 @@ object AnuBackupCodec {
                 put("chatVoiceReplyEnabled", store.chatVoiceReplyEnabled)
                 put("userMoodTitle", store.userMoodTitle)
                 put("userMoodSubtitle", store.userMoodSubtitle)
-                put("sosMessage", store.sosMessage)
+                put("sosCountryCode", store.sosCountryCode)
                 put("codingModelsOrder", store.codingModelsOrder)
                 put("githubUsername", store.githubUsername)
                 put("githubDefaultRepo", store.githubDefaultRepo)
@@ -192,9 +192,9 @@ object AnuBackupCodec {
                 if (list.isNotEmpty()) store.enabledSkills = list
             }
             root.optJSONArray("sos_contacts")?.let { arr ->
-                val list = mutableListOf<String>()
-                for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { list.add(it) }
-                if (list.isNotEmpty()) store.saveSosContacts(list)
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let { store.addSosContact(it) }
+                }
             }
 
             val s = root.optJSONObject("settings")
@@ -203,10 +203,6 @@ object AnuBackupCodec {
                 if (s.has("assistantName")) {
                     val name = s.optString("assistantName").trim()
                     if (name.isNotBlank()) store.assistantName = name
-                }
-                if (s.has("orbLabel")) {
-                    val lbl = s.optString("orbLabel").trim()
-                    if (lbl.isNotBlank()) store.orbLabel = lbl
                 }
                 if (s.has("userName")) store.userName = s.optString("userName")
                 if (s.has("userGender")) store.userGender = s.optString("userGender")
@@ -228,7 +224,7 @@ object AnuBackupCodec {
                 if (s.has("chatVoiceReplyEnabled")) store.chatVoiceReplyEnabled = s.optBoolean("chatVoiceReplyEnabled")
                 if (s.has("userMoodTitle")) store.userMoodTitle = s.optString("userMoodTitle")
                 if (s.has("userMoodSubtitle")) store.userMoodSubtitle = s.optString("userMoodSubtitle")
-                if (s.has("sosMessage")) store.sosMessage = s.optString("sosMessage")
+                if (s.has("sosCountryCode")) store.sosCountryCode = s.optString("sosCountryCode")
                 if (s.has("codingModelsOrder")) store.codingModelsOrder = s.optString("codingModelsOrder")
                 if (s.has("githubUsername")) store.githubUsername = s.optString("githubUsername")
                 if (s.has("githubDefaultRepo")) store.githubDefaultRepo = s.optString("githubDefaultRepo")
