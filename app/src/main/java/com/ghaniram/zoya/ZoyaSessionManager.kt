@@ -58,6 +58,64 @@ object ZoyaSessionManager {
     fun connect() { ensureInitialized(); prefs.edit().putBoolean("active", true).putBoolean("manual_mic_off", false).apply(); startForegroundService(); connectInternal() }
     fun connectForProactive(prompt: String) { ensureInitialized(); val wasDisconnected = _state.value.connectionState == ConnectionState.DISCONNECTED; if (wasDisconnected) { proactivePlaybackOnly = true; connectInternal() }; sendText(prompt) }
 
+    fun pauseLiveVoiceIfActive() {
+        ensureInitialized()
+        if (!proactivePlaybackOnly && isConnected()) {
+            disconnect()
+        }
+    }
+
+    suspend fun getMemoriesSnapshot(): List<String> {
+        ensureInitialized()
+        return runCatching { repository.getAllMemories() }.getOrDefault(emptyList())
+    }
+
+    suspend fun getChatMessagesSnapshot(): List<ChatMessage> {
+        ensureInitialized()
+        return runCatching { repository.getAllChatMessages() }.getOrDefault(emptyList())
+    }
+
+    fun getTasksSnapshot(): List<AnuTask> {
+        ensureInitialized()
+        return _state.value.tasks
+    }
+
+    suspend fun mergeBackupBundle(
+        memories: List<String>,
+        messages: List<ChatMessage>,
+        tasks: List<AnuTask>
+    ) {
+        ensureInitialized()
+        memories.forEach { fact ->
+            val clean = fact.trim()
+            if (clean.isNotBlank()) repository.saveMemory(clean)
+        }
+        if (messages.isNotEmpty()) {
+            val existing = repository.getAllChatMessages()
+            val existingKeys = existing.map { "${it.id}|${it.role.name}|${it.timestampMillis}|${it.text.trim()}" }.toHashSet()
+            messages.filter { it.text.isNotBlank() }.forEach { msg ->
+                val key = "${msg.id}|${msg.role.name}|${msg.timestampMillis}|${msg.text.trim()}"
+                if (existingKeys.add(key)) {
+                    repository.saveChatMessage(msg)
+                }
+            }
+        }
+        if (tasks.isNotEmpty()) {
+            val current = _state.value.tasks
+            val seen = current.map { "${it.title.trim().lowercase()}|${it.timeLabel.trim().lowercase()}" }.toMutableSet()
+            val merged = current.toMutableList()
+            tasks.forEach { t ->
+                val sig = "${t.title.trim().lowercase()}|${t.timeLabel.trim().lowercase()}"
+                if (t.title.isNotBlank() && seen.add(sig)) {
+                    merged.add(t)
+                    if (!t.isCompleted) AnuTaskAlarmScheduler.schedule(app, t)
+                }
+            }
+            _state.update { it.copy(tasks = merged) }
+            saveTasks(merged)
+        }
+    }
+
     fun disconnect() {
         ensureInitialized(); prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
         proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; stopForegroundService()
@@ -154,9 +212,13 @@ object ZoyaSessionManager {
             repository.saveChatMessage(userMsg)
             val reminderReply = AnuReminderCommand.trySchedule(app, clean)
             if (reminderReply != null) {
-                val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, "Reminder set: $clean", System.currentTimeMillis())
+                val replyText = "Reminder set: $clean"
+                val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
                 repository.saveChatMessage(replyMsg)
                 _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+                if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
+                    AnuSpeechHelper.speak(app, replyText)
+                }
                 return@launch
             }
             val apiKey = runCatching { AnuSettingsStore.getInstance(app).customGeminiKey.trim() }.getOrDefault("")
@@ -175,6 +237,9 @@ object ZoyaSessionManager {
             val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
             repository.saveChatMessage(replyMsg)
             _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+            if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
+                AnuSpeechHelper.speak(app, replyText)
+            }
         }
     }
 
@@ -198,6 +263,9 @@ object ZoyaSessionManager {
                 val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, text, System.currentTimeMillis())
                 scope.launch { repository.saveChatMessage(replyMsg) }
                 _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+                if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
+                    AnuSpeechHelper.speak(app, text)
+                }
             }
 
             override fun onError(message: String) {
@@ -306,20 +374,24 @@ object ZoyaSessionManager {
             }
             override fun onModelText(text: String) {
                 if (!isCurrentSession()) return
-                val clean = text.removePrefix("You:").removePrefix("You :").trim()
-                    .replace("\u0000", "")
-
+                val rawChunk = text.replace("\u0000", "")
+                val clean = when {
+                    rawChunk.startsWith("You:") -> rawChunk.removePrefix("You:")
+                    rawChunk.startsWith("You :") -> rawChunk.removePrefix("You :")
+                    else -> rawChunk
+                }
                 if (clean.isBlank()) return
                 val last = _state.value.chatMessages.lastOrNull()
                 if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
-                    // Live text can split Unicode grapheme sequences across chunks. Do not insert spaces.
                     val updated = last.copy(text = java.text.Normalizer.normalize(last.text + clean, java.text.Normalizer.Form.NFC))
                     _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated, isAnuResponding = false) }
                     scope.launch { repository.updateChatMessage(updated) }
                 } else {
+                    val trimmedFirst = clean.trimStart()
+                    if (trimmedFirst.isBlank()) return
                     val id = UUID.randomUUID().toString()
                     currentAnuId = id
-                    val msg = ChatMessage(id, ChatRole.ANU, clean, System.currentTimeMillis())
+                    val msg = ChatMessage(id, ChatRole.ANU, trimmedFirst, System.currentTimeMillis())
                     _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }
                     scope.launch { repository.saveChatMessage(msg) }
                 }

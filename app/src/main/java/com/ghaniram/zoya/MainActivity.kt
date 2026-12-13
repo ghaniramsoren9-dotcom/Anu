@@ -171,6 +171,12 @@ fun AnuMainScreenContent(
     val density = LocalDensity.current
     val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
 
+    LaunchedEffect(currentTab) {
+        if (currentTab == AnuNavTab.CHAT) {
+            viewModel.pauseLiveVoiceIfActive()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -211,7 +217,7 @@ fun AnuMainScreenContent(
                                 }
                             },
                             onSendPrompt = { prompt ->
-                                viewModel.sendText(prompt)
+                                viewModel.sendSilentChat(prompt)
                                 currentTab = AnuNavTab.CHAT
                             },
                             onQuickAction = { action ->
@@ -220,7 +226,7 @@ fun AnuMainScreenContent(
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_DIAL).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                                         }.onFailure {
-                                            viewModel.sendText("Open Phone Dialer")
+                                            viewModel.sendSilentChat("Open Phone Dialer")
                                             currentTab = AnuNavTab.CHAT
                                         }
                                     }
@@ -230,24 +236,16 @@ fun AnuMainScreenContent(
                                     "reminder" -> {
                                         currentTab = AnuNavTab.TASKS
                                     }
-                                    "control" -> {
-                                        onOpenControlCenter()
-                                    }
                                 }
                             }
                         )
                         AnuNavTab.CHAT -> AnuChatScreen(
                             state = state,
-                            onSendMessage = { text -> viewModel.sendText(text) },
-                            onVoiceClick = {
-                                if (!micPermissionGranted) {
-                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                } else {
-                                    if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect()
-                                    else viewModel.disconnect()
-                                }
-                            },
-                            onClearChat = { viewModel.clearChatHistory() }
+                            onSendMessage = { text -> viewModel.sendSilentChat(text) },
+                            onVoiceClick = {},
+                            onClearChat = { viewModel.clearChatHistory() },
+                            onRestoreChat = { messages -> viewModel.restoreChatHistory(messages) },
+                            onSendAttachment = { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) }
                         )
                         AnuNavTab.VISION -> AnuVisionTabScreen(
                             state = state,
@@ -486,14 +484,14 @@ fun AnuHomeScreen(
 
                     Spacer(Modifier.width(8.dp))
 
-                    // Circular Purple Mic / Send Button
+                    // Circular Purple Send Button (dedicated Send, no Mic on Home input)
                     val isActionSend = searchInput.isNotBlank()
                     val buttonInteractionSource = remember { MutableInteractionSource() }
                     val buttonPressed by buttonInteractionSource.collectIsPressedAsState()
                     val buttonScale by animateFloatAsState(
                         targetValue = if (buttonPressed) 0.90f else 1f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "micScale"
+                        label = "sendScale"
                     )
 
                     Box(
@@ -501,7 +499,7 @@ fun AnuHomeScreen(
                             .size(42.dp)
                             .scale(buttonScale)
                             .clip(CircleShape)
-                            .background(AnuPrimary)
+                            .background(if (isActionSend) AnuPrimary else AnuPrimary.copy(alpha = 0.55f))
                             .clickable(
                                 interactionSource = buttonInteractionSource,
                                 indication = rememberRipple(color = Color.White),
@@ -509,25 +507,23 @@ fun AnuHomeScreen(
                                     if (isActionSend) {
                                         onSendPrompt(searchInput)
                                         searchInput = ""
-                                    } else {
-                                        onOrbClick()
                                     }
                                 }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isActionSend) Icons.Filled.Send else Icons.Filled.Mic,
-                            contentDescription = if (isActionSend) "Send" else "Microphone",
+                            imageVector = Icons.Filled.Send,
+                            contentDescription = "Send",
                             tint = Color.White,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
         }
 
-        // Quick Actions Pill Strip + Weather / Today / Mood Cards
+        // Quick Actions Pill Strip (Call, Message, Reminder) + Weather / Today / Mood Cards
         item {
             Column(
                 modifier = Modifier
@@ -539,18 +535,18 @@ fun AnuHomeScreen(
                     listOf(
                         Triple(Icons.Rounded.Call, "Call", "call"),
                         Triple(Icons.Rounded.Sms, "Message", "message"),
-                        Triple(Icons.Rounded.Notifications, "Reminder", "reminder"),
-                        Triple(Icons.Rounded.Tune, "Control", "control")
+                        Triple(Icons.Rounded.Notifications, "Reminder", "reminder")
                     )
                 }
-                LazyRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(quickPills) { (icon, title, actionKey) ->
+                    quickPills.forEach { (icon, title, actionKey) ->
                         HomeQuickActionPill(
                             icon = icon,
                             title = title,
+                            modifier = Modifier.weight(1f),
                             onClick = { onQuickAction(actionKey) }
                         )
                     }
@@ -675,6 +671,7 @@ fun AnuCenterAssistantOrb(
 fun HomeQuickActionPill(
     icon: ImageVector,
     title: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -689,7 +686,7 @@ fun HomeQuickActionPill(
         shape = RoundedCornerShape(22.dp),
         color = AnuCardSurface,
         border = BorderStroke(1.dp, AnuBorder),
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .clip(RoundedCornerShape(22.dp))
             .clickable(
@@ -699,8 +696,11 @@ fun HomeQuickActionPill(
             )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
@@ -708,13 +708,14 @@ fun HomeQuickActionPill(
                 tint = AnuPrimary,
                 modifier = Modifier.size(16.dp)
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = title,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = AnuTextDark,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1037,6 +1038,9 @@ fun AnuChatScreen(
     var selectedAttachments by remember { mutableStateOf<List<AnuChatAttachment>>(emptyList()) }
     val context = LocalContext.current
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val settingsVersion by settingsStore.stateVersion.collectAsState()
+    val voiceReplyEnabled = remember(settingsVersion) { settingsStore.chatVoiceReplyEnabled }
+    val isSpeakingNow by AnuSpeechHelper.isSpeaking.collectAsState()
     val assistantName = settingsStore.rememberAssistantName()
     val listState = rememberLazyListState()
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -1127,16 +1131,35 @@ fun AnuChatScreen(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Silent text chat • Private local memory & documents",
+                    text = if (voiceReplyEnabled) "Voice replies ON • Private local memory & documents" else "Silent text mode • Private local memory & documents",
                     fontSize = 11.5.sp,
                     color = AnuTextMuted
                 )
             }
 
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, "More", tint = AnuTextDark)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        if (isSpeakingNow) {
+                            AnuSpeechHelper.stop()
+                        } else {
+                            val next = !voiceReplyEnabled
+                            settingsStore.chatVoiceReplyEnabled = next
+                            if (!next) AnuSpeechHelper.stop()
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (voiceReplyEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                        contentDescription = if (isSpeakingNow) "Stop speaking" else "Toggle spoken replies",
+                        tint = if (isSpeakingNow) AnuStatusGreen else if (voiceReplyEnabled) AnuPrimary else AnuTextMuted
+                    )
                 }
+
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, "More", tint = AnuTextDark)
+                    }
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
@@ -1192,6 +1215,7 @@ fun AnuChatScreen(
                         },
                         leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Color(0xFFDC2626)) }
                     )
+                }
                 }
             }
         }

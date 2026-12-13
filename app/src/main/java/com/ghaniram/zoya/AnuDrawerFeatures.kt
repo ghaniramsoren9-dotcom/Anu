@@ -8,6 +8,7 @@ import android.graphics.Path as AndroidPath
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +82,16 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
 
+    LaunchedEffect(currentTab) {
+        if (currentTab == AnuNavTab.CHAT) {
+            viewModel.pauseLiveVoiceIfActive()
+        }
+    }
+
+    BackHandler(enabled = drawerOpen) {
+        drawerOpen = false
+    }
+
     Box(Modifier.fillMaxSize().background(colors.background).imePadding()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
@@ -95,7 +107,21 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                 ) { tab ->
                     tabSaveableHolder.SaveableStateProvider(tab.name) {
                         when (tab) {
-                            AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text) }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
+                            AnuNavTab.HOME -> AnuHomeScreen(
+                                state = state,
+                                onOrbClick = { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() },
+                                onSendPrompt = { text ->
+                                    viewModel.sendSilentChat(text)
+                                    currentTab = AnuNavTab.CHAT
+                                },
+                                onQuickAction = { action ->
+                                    when (action) {
+                                        "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }
+                                        "message" -> currentTab = AnuNavTab.CHAT
+                                        "reminder" -> currentTab = AnuNavTab.TASKS
+                                    }
+                                }
+                            )
                             AnuNavTab.CHAT -> AnuChatScreen(state, { text -> viewModel.sendSilentChat(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) }, { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) }, { extraRoute = AnuDrawerRoute.DOCUMENTS })
                             AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
                             AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
@@ -156,19 +182,21 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
         }
 
         if (browserState.isOpen || extraRoute == AnuDrawerRoute.BROWSER) {
-            AnuBuiltInBrowserDialog(
-                assistantName = assistantName,
-                onAskAboutPage = { question ->
-                    AnuBrowserBridge.close()
-                    if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
-                    if (currentTab == AnuNavTab.CHAT) viewModel.sendSilentChat(question)
-                    else viewModel.sendText(question)
-                },
-                onClose = {
-                    AnuBrowserBridge.close()
-                    if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
-                }
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(60f)) {
+                AnuBuiltInBrowserDialog(
+                    assistantName = assistantName,
+                    onAskAboutPage = { question ->
+                        AnuBrowserBridge.closeAndReset()
+                        if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
+                        viewModel.sendSilentChat(question)
+                        currentTab = AnuNavTab.CHAT
+                    },
+                    onClose = {
+                        AnuBrowserBridge.closeAndReset()
+                        if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
+                    }
+                )
+            }
         }
 
         if (pendingCall != null) {
