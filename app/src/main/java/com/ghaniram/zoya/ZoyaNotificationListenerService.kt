@@ -96,16 +96,17 @@ class ZoyaNotificationListenerService : NotificationListenerService() {
                     .post(payload.toString().toRequestBody("application/json".toMediaType()))
                     .build()
                 http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) continue
-                    val json = JSONObject(response.body?.string().orEmpty())
-                    val text = json.optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text")
-                        ?.trim()
-                    if (!text.isNullOrBlank()) return text
+                    if (response.isSuccessful) {
+                        val json = JSONObject(response.body?.string().orEmpty())
+                        val text = json.optJSONArray("candidates")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("content")
+                            ?.optJSONArray("parts")
+                            ?.optJSONObject(0)
+                            ?.optString("text")
+                            ?.trim()
+                        if (!text.isNullOrBlank()) return text
+                    }
                 }
             }
             null
