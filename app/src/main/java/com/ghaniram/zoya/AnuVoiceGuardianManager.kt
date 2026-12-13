@@ -337,7 +337,7 @@ object AnuVoiceGuardianManager {
         )
     }
 
-    fun noteLiveAudioChunk(context: Context, pcmBytes: ByteArray) {
+    fun noteLiveAudioChunk(context: Context, base64Pcm: String) {
         val store = runCatching { AnuSettingsStore.getInstance(context) }.getOrNull() ?: return
         if (!store.voiceGuardianOn) {
             consecutiveRejects = 0
@@ -348,9 +348,11 @@ object AnuVoiceGuardianManager {
             consecutiveRejects = 0
             return
         }
+        val pcmBytes = runCatching { android.util.Base64.decode(base64Pcm, android.util.Base64.DEFAULT) }.getOrNull()
+        if (pcmBytes == null || pcmBytes.size < 2) return
         lastLiveAudioAtMs = SystemClock.elapsedRealtime()
 
-        val readySamples: ShortArray? = synchronized(liveBufferLock) {
+        val readySamples = synchronized(liveBufferLock) {
             val sampleCount = pcmBytes.size / 2
             for (i in 0 until sampleCount) {
                 val lo = pcmBytes[i * 2].toInt() and 0xFF

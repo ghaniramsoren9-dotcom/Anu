@@ -3125,8 +3125,8 @@ fun AnuBottomNavBar(
     val glassFill = Brush.verticalGradient(
         colors = if (isDark) {
             listOf(
-                colors.cardBackground.copy(alpha = 0.78f),
-                colors.surfaceSecondary.copy(alpha = 0.66f)
+                colors.cardBackground.copy(alpha = 0.80f),
+                colors.background.copy(alpha = 0.72f)
             )
         } else {
             listOf(
