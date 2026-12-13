@@ -114,8 +114,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         setContent {
-            val store = remember { AnuSettingsStore.getInstance(this) }
-            ZoyaTheme(darkTheme = isDark) {
+            ZoyaTheme {
                 AnuMainScreen(
                     viewModel = viewModel,
                     onOpenControlCenter = {
