@@ -75,23 +75,12 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val orbLabel = settingsStore.rememberOrbLabel()
     val browserState by AnuBrowserBridge.state.collectAsState()
     val pendingCall by AnuCallConfirmBridge.pendingCall.collectAsState()
-    val liveMicMuted by viewModel.liveMicMuted.collectAsState()
     val tabSaveableHolder = rememberSaveableStateHolder()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micGranted = granted; if (granted) viewModel.connect() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
-
-    LaunchedEffect(currentTab) {
-        if (currentTab == AnuNavTab.CHAT) {
-            if (state.connectionState != ConnectionState.DISCONNECTED) {
-                viewModel.setLiveMicMuted(true)
-            }
-        } else if (liveMicMuted) {
-            viewModel.setLiveMicMuted(false)
-        }
-    }
 
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false
@@ -135,9 +124,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                                 onRestoreChat = { messages -> viewModel.restoreChatHistory(messages) },
                                 onSendAttachment = { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) },
                                 onOpenDocuments = { extraRoute = AnuDrawerRoute.DOCUMENTS },
-                                isLiveMicMuted = liveMicMuted,
-                                onToggleLiveMic = { viewModel.setLiveMicMuted(!liveMicMuted) },
-                                onDisconnectLive = { viewModel.disconnect() }
+                                onToggleSpeakerMuted = { muted -> viewModel.setSpeakerMuted(muted) }
                             )
                             AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
                             AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
@@ -204,7 +191,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                     onAskAboutPage = { question ->
                         AnuBrowserBridge.closeAndReset()
                         if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
-                        viewModel.sendSilentChat(question)
+                        viewModel.sendSmartChat(question)
                         currentTab = AnuNavTab.CHAT
                     },
                     onClose = {

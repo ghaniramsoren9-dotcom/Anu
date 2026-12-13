@@ -176,7 +176,7 @@ fun AnuThemeSettingsScreen(
                         ) {
                             Column {
                                 Text(
-                                    if (previewUser.isNotBlank()) "Good evening, $previewUser" else "Good evening",
+                                    if (previewUser.isNotBlank()) "Good Evening, $previewUser" else "Good Evening",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White

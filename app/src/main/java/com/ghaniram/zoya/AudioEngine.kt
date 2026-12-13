@@ -32,6 +32,12 @@ class AudioEngine(
     private val playbackQueue = LinkedBlockingQueue<ByteArray>()
     private val pendingPlaybackBytes = AtomicLong(0L)
     private val totalFramesWritten = AtomicLong(0L)
+    @Volatile private var outputMuted: Boolean = false
+
+    fun setOutputMuted(muted: Boolean) {
+        outputMuted = muted
+        runCatching { audioTrack?.setVolume(if (muted) 0f else 1f) }
+    }
 
     companion object { const val INPUT_SAMPLE_RATE = 16000; const val OUTPUT_SAMPLE_RATE = 24000 }
 
@@ -77,7 +83,7 @@ class AudioEngine(
         )
         audioTrack = track
         playbackQueue.clear(); pendingPlaybackBytes.set(0L); totalFramesWritten.set(0L)
-        try { track.setVolume(1f) } catch (_: Exception) {}
+        try { track.setVolume(if (outputMuted) 0f else 1f) } catch (_: Exception) {}
         try { track.play() } catch (_: Exception) { track.release(); audioTrack = null; return }
         playbackJob = scope.launch(Dispatchers.IO) {
             while (isActive) {

@@ -134,6 +134,13 @@ object ZoyaSessionManager {
         }
     }
 
+    fun setSpeakerMuted(muted: Boolean) {
+        ensureInitialized()
+        runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled = !muted }
+        audioEngine?.setOutputMuted(muted)
+        if (muted) AnuSpeechHelper.stop()
+    }
+
     fun sendSmartChat(text: String) {
         ensureInitialized()
         val clean = text.trim()
@@ -361,7 +368,10 @@ object ZoyaSessionManager {
             },
             { level -> if (connectionGeneration == generation) _state.update { it.copy(inputLevel = level) } },
             { level -> if (connectionGeneration == generation) _state.update { s -> s.copy(outputLevel = level, connectionState = if (level > 0.03f) ConnectionState.SPEAKING else s.connectionState) } }
-        )
+        ).apply {
+            val speakerMuted = settings?.let { !it.chatVoiceReplyEnabled } ?: false
+            setOutputMuted(speakerMuted)
+        }
         val assistantName = settings?.resolvedAssistantName() ?: "Anu"
         val voice = settings?.selectedVoiceSpeaker?.takeIf { it.isNotBlank() } ?: "Kore"
         client = GeminiLiveClient(apiKey = apiKey, voiceName = voice, assistantName = assistantName, callbacks = object : GeminiLiveClient.Callbacks {

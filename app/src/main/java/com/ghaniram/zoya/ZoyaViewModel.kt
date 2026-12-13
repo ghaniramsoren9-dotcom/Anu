@@ -33,6 +33,7 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnect() = ZoyaSessionManager.disconnect()
     fun pauseLiveVoiceIfActive() = ZoyaSessionManager.pauseLiveVoiceIfActive()
     fun setLiveMicMuted(muted: Boolean) = ZoyaSessionManager.setLiveMicMuted(muted)
+    fun setSpeakerMuted(muted: Boolean) = ZoyaSessionManager.setSpeakerMuted(muted)
 
     fun sendText(text: String) {
         val clean = text.trim()

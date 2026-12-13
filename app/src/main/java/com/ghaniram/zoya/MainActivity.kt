@@ -157,7 +157,6 @@ fun AnuMainScreenContent(
     onOpenControlCenter: () -> Unit
 ) {
     val state by viewModel.state.collectAsState()
-    val liveMicMuted by viewModel.liveMicMuted.collectAsState()
     var currentTab by rememberSaveable { mutableStateOf(AnuNavTab.HOME) }
     val context = LocalContext.current
 
@@ -171,16 +170,6 @@ fun AnuMainScreenContent(
 
     val density = LocalDensity.current
     val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
-
-    LaunchedEffect(currentTab) {
-        if (currentTab == AnuNavTab.CHAT) {
-            if (state.connectionState != ConnectionState.DISCONNECTED) {
-                viewModel.setLiveMicMuted(true)
-            }
-        } else if (liveMicMuted) {
-            viewModel.setLiveMicMuted(false)
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -251,9 +240,7 @@ fun AnuMainScreenContent(
                             onClearChat = { viewModel.clearChatHistory() },
                             onRestoreChat = { messages -> viewModel.restoreChatHistory(messages) },
                             onSendAttachment = { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) },
-                            isLiveMicMuted = liveMicMuted,
-                            onToggleLiveMic = { viewModel.setLiveMicMuted(!liveMicMuted) },
-                            onDisconnectLive = { viewModel.disconnect() }
+                            onToggleSpeakerMuted = { muted -> viewModel.setSpeakerMuted(muted) }
                         )
                         AnuNavTab.VISION -> AnuVisionTabScreen(
                             state = state,
@@ -297,10 +284,10 @@ fun AnuMainScreenContent(
 }
 
 private fun anuTimeGreeting(hour: Int): String = when (hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..20 -> "Good evening"
-    else -> "Good night"
+    in 5..11 -> "Good Morning"
+    in 12..16 -> "Good Afternoon"
+    in 17..20 -> "Good Evening"
+    else -> "Good Night"
 }
 
 
@@ -1038,9 +1025,7 @@ fun AnuChatScreen(
     onRestoreChat: (List<ChatMessage>) -> Unit = {},
     onSendAttachment: ((String, String, ByteArray, String) -> Unit)? = null,
     onOpenDocuments: (() -> Unit)? = null,
-    isLiveMicMuted: Boolean = false,
-    onToggleLiveMic: (() -> Unit)? = null,
-    onDisconnectLive: (() -> Unit)? = null
+    onToggleSpeakerMuted: ((Boolean) -> Unit)? = null
 ) {
     var messageText by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
@@ -1146,10 +1131,10 @@ fun AnuChatScreen(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = when {
-                        isLiveConnected && isLiveMicMuted -> "Live Voice connected (Mic muted) • Answers via Live"
-                        isLiveConnected -> "Live Voice active • Talk or type without disconnect"
+                        isLiveConnected && !voiceReplyEnabled -> "Live Voice connected (Speaker muted)"
+                        isLiveConnected -> "Live Voice active • Talk or type seamlessly"
                         voiceReplyEnabled -> "Voice replies ON • Private local memory & documents"
-                        else -> "Silent text mode • Private local memory & documents"
+                        else -> "Speaker muted • Private local memory & documents"
                     },
                     fontSize = 11.5.sp,
                     color = if (isLiveConnected) AnuStatusGreen else AnuTextMuted,
@@ -1159,41 +1144,26 @@ fun AnuChatScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isLiveConnected && onToggleLiveMic != null) {
-                    IconButton(onClick = onToggleLiveMic) {
-                        Icon(
-                            imageVector = if (isLiveMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            contentDescription = if (isLiveMicMuted) "Unmute Live Mic" else "Mute Live Mic",
-                            tint = if (isLiveMicMuted) AnuTextMuted else AnuStatusGreen
-                        )
-                    }
-                    if (onDisconnectLive != null) {
-                        IconButton(onClick = onDisconnectLive) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Disconnect Live Voice",
-                                tint = Color(0xFFEF4444)
-                            )
+                IconButton(
+                    onClick = {
+                        val nextMuted = voiceReplyEnabled
+                        if (onToggleSpeakerMuted != null) {
+                            onToggleSpeakerMuted(nextMuted)
+                        } else {
+                            settingsStore.chatVoiceReplyEnabled = !nextMuted
+                            if (nextMuted) AnuSpeechHelper.stop()
                         }
                     }
-                } else {
-                    IconButton(
-                        onClick = {
-                            if (isSpeakingNow) {
-                                AnuSpeechHelper.stop()
-                            } else {
-                                val next = !voiceReplyEnabled
-                                settingsStore.chatVoiceReplyEnabled = next
-                                if (!next) AnuSpeechHelper.stop()
-                            }
+                ) {
+                    Icon(
+                        imageVector = if (voiceReplyEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                        contentDescription = if (voiceReplyEnabled) "Mute speaker" else "Unmute speaker",
+                        tint = if (voiceReplyEnabled) {
+                            if (isSpeakingNow || isLiveConnected) AnuStatusGreen else AnuPrimary
+                        } else {
+                            AnuTextMuted
                         }
-                    ) {
-                        Icon(
-                            imageVector = if (voiceReplyEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                            contentDescription = if (isSpeakingNow) "Stop speaking" else "Toggle spoken replies",
-                            tint = if (isSpeakingNow) AnuStatusGreen else if (voiceReplyEnabled) AnuPrimary else AnuTextMuted
-                        )
-                    }
+                    )
                 }
 
                 Box {
