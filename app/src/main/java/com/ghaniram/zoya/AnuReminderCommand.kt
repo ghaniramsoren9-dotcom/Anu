@@ -48,7 +48,7 @@ object AnuReminderCommand {
             .replace(Regex("(?i)\\b(set|create|make|give|put|a|an|the|reminder|alarm|remind|me|at|for|please|ମୋତେ|ମନେ|ରିମାଇଣ୍ଡର|ଆଲାରାମ|ସେଟ|କରିଦିଅ|ରାତି|ସନ୍ଧ୍ୟା|ସକାଳ|ଅପରାହ୍ନ|ଟାରେ|ଟା|ବେଳେ)\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim(' ', '.', ',', '?', '।')
-            .ifBlank { "Anu reminder" }
+            .ifBlank { "${AnuSettingsStore.getInstance(context).resolvedAssistantName()} reminder" }
 
         // Immediately add to ZoyaSessionManager so it is saved to storage and shown in Tasks UI!
         ZoyaSessionManager.addTask(title, timeLabel)

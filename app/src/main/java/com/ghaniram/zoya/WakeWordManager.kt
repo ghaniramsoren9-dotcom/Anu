@@ -101,7 +101,14 @@ class WakeWordManager(
     }
 
     private fun isWakePhrase(value: String): Boolean {
-        val normalized = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
-        return normalized == "hey anu" || normalized.contains("hey anu")
+        val cleanRegex = Regex("[^\\p{L}\\p{N}]+")
+        val normalized = value.lowercase(Locale.ROOT).replace(cleanRegex, " ").trim()
+        val assistant = AnuSettingsStore.getInstance(context).resolvedAssistantName()
+            .lowercase(Locale.ROOT)
+            .replace(cleanRegex, " ")
+            .trim()
+        if (assistant.isBlank()) return normalized == "hey anu" || normalized.contains("hey anu")
+        val target = "hey $assistant"
+        return normalized == target || normalized.contains(target)
     }
 }

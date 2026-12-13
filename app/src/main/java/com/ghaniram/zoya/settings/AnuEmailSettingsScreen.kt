@@ -30,6 +30,7 @@ fun AnuEmailSettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var emailState by remember { mutableStateOf(store.emailAddress) }
     var passwordState by remember { mutableStateOf(store.emailAppPassword) }
     var senderNameState by remember { mutableStateOf(store.emailSenderName) }
@@ -65,7 +66,7 @@ fun AnuEmailSettingsScreen(
                         Text("Send email as", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text(
-                        if (emailState.isBlank()) "Not set up — Anu will open your mail app instead" else "Configured for $emailState",
+                        if (emailState.isBlank()) "Not set up — $assistantName will open your mail app instead" else "Configured for $emailState",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary
                     )
@@ -163,7 +164,7 @@ fun AnuEmailSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Signature", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Added to the end of every email Anu writes", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("Added to the end of every email $assistantName writes", fontSize = 11.5.sp, color = colors.textSecondary)
 
                     Spacer(Modifier.height(10.dp))
                     BasicInputField(
@@ -183,7 +184,7 @@ fun AnuEmailSettingsScreen(
                         Text("Server (optional)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text(
-                        "Only for work or custom domains. Leave both empty for Gmail, Outlook, Yahoo, Zoho and iCloud — Anu knows their servers.",
+                        "Only for work or custom domains. Leave both empty for Gmail, Outlook, Yahoo, Zoho and iCloud — $assistantName knows their servers.",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary
                     )
@@ -208,7 +209,7 @@ fun AnuEmailSettingsScreen(
 
                     Spacer(Modifier.height(12.dp))
                     SettingsTipBanner(
-                        text = "Your password never leaves this phone — Anu connects to your provider over TLS directly, with no server of ours in between. If a server offers no encryption, she refuses to log in rather than send it in the clear."
+                        text = "Your password never leaves this phone — $assistantName connects to your provider over TLS directly, with no server of ours in between. If a server offers no encryption, she refuses to log in rather than send it in the clear."
                     )
 
                     Spacer(Modifier.height(14.dp))

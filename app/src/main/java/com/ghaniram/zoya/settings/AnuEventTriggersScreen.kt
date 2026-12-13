@@ -26,6 +26,7 @@ fun AnuEventTriggersScreen(
     onBack: () -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var masterOn by remember { mutableStateOf(store.eventAnnouncementsMaster) }
     var speakWhileAsleep by remember { mutableStateOf(store.speakWhileAsleep) }
     var speakOnSilent by remember { mutableStateOf(store.speakOnSilentToo) }
@@ -82,7 +83,7 @@ fun AnuEventTriggersScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Announcements", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Anu speaks up when the phone does something", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("$assistantName speaks up when the phone does something", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     SettingsToggleRow(

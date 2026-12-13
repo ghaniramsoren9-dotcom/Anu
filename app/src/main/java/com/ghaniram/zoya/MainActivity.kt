@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -309,7 +310,9 @@ fun AnuHomeScreen(
     val isConnected = state.connectionState != ConnectionState.DISCONNECTED
     val context = LocalContext.current
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
-    val userName = settingsStore.userName.trim().ifBlank { "Ghaniram" }
+    val userName = settingsStore.rememberUserName()
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -335,7 +338,7 @@ fun AnuHomeScreen(
                 horizontalAlignment = Alignment.Start
             ) {
                 Text(
-                    text = "${anuTimeGreeting(currentHour)}, $userName 👋",
+                    text = if (userName.isNotBlank()) "${anuTimeGreeting(currentHour)}, $userName 👋" else "${anuTimeGreeting(currentHour)} 👋",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = AnuTextDark,
@@ -343,7 +346,7 @@ fun AnuHomeScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "I'm Anu. What can I help you with?",
+                    text = "I'm $assistantName. What can I help you with?",
                     fontSize = 13.5.sp,
                     color = AnuTextMuted,
                     fontWeight = FontWeight.Normal
@@ -358,6 +361,7 @@ fun AnuHomeScreen(
                 connectionState = state.connectionState,
                 inputLevel = state.inputLevel,
                 outputLevel = state.outputLevel,
+                assistantLabel = orbLabel,
                 onClick = onOrbClick
             )
             Spacer(Modifier.height(8.dp))
@@ -386,7 +390,7 @@ fun AnuHomeScreen(
                 Text(
                     text = when (state.connectionState) {
                         ConnectionState.LISTENING -> "Listening to you..."
-                        ConnectionState.SPEAKING -> "Anu is speaking..."
+                        ConnectionState.SPEAKING -> "$assistantName is speaking..."
                         ConnectionState.CONNECTING -> "Connecting..."
                         ConnectionState.IDLE -> "Ready to help"
                         ConnectionState.DISCONNECTED -> "Ready to help"
@@ -424,7 +428,7 @@ fun AnuHomeScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchInput.isEmpty()) {
                             Text(
-                                text = "Ask Anu anything...",
+                                text = "Ask $assistantName anything...",
                                 fontSize = 13.5.sp,
                                 color = AnuTextMuted
                             )
@@ -556,6 +560,7 @@ fun AnuCenterAssistantOrb(
     connectionState: ConnectionState,
     inputLevel: Float,
     outputLevel: Float,
+    assistantLabel: String = "ANU",
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -651,12 +656,37 @@ fun AnuCenterAssistantOrb(
                     ),
                 contentAlignment = Alignment.Center
             ) {
+                val displayLabel = assistantLabel.trim().ifBlank { "ANU" }
+                val initialFontSize = when {
+                    displayLabel.length <= 4 -> 28.sp
+                    displayLabel.length <= 6 -> 22.sp
+                    displayLabel.length <= 9 -> 17.sp
+                    displayLabel.length <= 13 -> 13.5.sp
+                    else -> 11.sp
+                }
+                val orbLetterSpacing = when {
+                    displayLabel.length <= 4 -> 2.5.sp
+                    displayLabel.length <= 7 -> 1.5.sp
+                    else -> 0.4.sp
+                }
+                var fittedFontSize by remember(displayLabel) { mutableStateOf(initialFontSize) }
+
                 Text(
-                    text = "ANU",
-                    fontSize = 28.sp,
+                    text = displayLabel,
+                    fontSize = fittedFontSize,
                     fontWeight = FontWeight.Black,
                     color = Color.White,
-                    letterSpacing = 2.5.sp
+                    letterSpacing = orbLetterSpacing,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    onTextLayout = { layoutResult ->
+                        if (layoutResult.didOverflowWidth && fittedFontSize.value > 10f) {
+                            fittedFontSize = (fittedFontSize.value * 0.88f).sp
+                        }
+                    }
                 )
             }
         }
@@ -799,6 +829,8 @@ fun AnuChatScreen(
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var selectedAttachments by remember { mutableStateOf<List<AnuChatAttachment>>(emptyList()) }
     val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
     val listState = rememberLazyListState()
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -879,7 +911,7 @@ fun AnuChatScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Anu Assistant Chat",
+                        text = "$assistantName Assistant Chat",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = AnuTextDark,
@@ -927,7 +959,8 @@ fun AnuChatScreen(
                         },
                         onClick = {
                             showMenu = false
-                            if (displayMessages.isNotEmpty()) backupPicker.launch("Anu_Chat_Backup.json")
+                            val safeFilePrefix = assistantName.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "Anu" }
+                            if (displayMessages.isNotEmpty()) backupPicker.launch("${safeFilePrefix}_Chat_Backup.json")
                         },
                         leadingIcon = { Icon(Icons.Outlined.Share, null, tint = AnuTextDark) }
                     )
@@ -977,14 +1010,14 @@ fun AnuChatScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "Talk with Anu",
+                        text = "Talk with $assistantName",
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         color = AnuTextDark
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Messages and memory are stored locally. Your conversation with Anu is completely private.",
+                        text = "Messages and memory are stored locally. Your conversation with $assistantName is completely private.",
                         fontSize = 13.sp,
                         color = AnuTextMuted,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -998,7 +1031,7 @@ fun AnuChatScreen(
                             shape = RoundedCornerShape(16.dp),
                             color = AnuCardSurface,
                             border = BorderStroke(1.dp, AnuBorder),
-                            modifier = Modifier.clickable { onSendMessage("Hello Anu! କେମିତି ଅଛୁ?") }
+                            modifier = Modifier.clickable { onSendMessage("Hello $assistantName! କେମିତି ଅଛୁ?") }
                         ) {
                             Text("👋 Say Hello", fontSize = 12.sp, color = AnuPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
@@ -1131,7 +1164,7 @@ fun AnuChatScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = "Anu AI",
+                                    contentDescription = "$assistantName AI",
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1146,7 +1179,7 @@ fun AnuChatScreen(
                                     modifier = Modifier.padding(start = 6.dp, bottom = 3.dp)
                                 ) {
                                     Text(
-                                        text = "Anu",
+                                        text = assistantName,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = AnuTextDark
@@ -1203,7 +1236,7 @@ fun AnuChatScreen(
 
                 if (state.isAnuResponding) {
                     item(key = "anu_typing_bubble") {
-                        AnuTypingIndicatorBubble()
+                        AnuTypingIndicatorBubble(assistantName = assistantName)
                     }
                 }
             }
@@ -1249,7 +1282,7 @@ fun AnuChatScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (messageText.isEmpty()) {
                             Text(
-                                text = "Message Anu...",
+                                text = "Message $assistantName...",
                                 fontSize = 13.5.sp,
                                 color = AnuTextMuted
                             )
@@ -1335,6 +1368,7 @@ fun AnuChatScreen(
     if (showChatHistoryDialog) {
         AnuChatHistoryDialog(
             messages = state.chatMessages,
+            assistantName = assistantName,
             onDismiss = { showChatHistoryDialog = false },
             onClear = {
                 onClearChat()
@@ -1381,7 +1415,7 @@ fun AnuChatScreen(
 }
 
 @Composable
-fun AnuTypingIndicatorBubble() {
+fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
     val infiniteTransition = rememberInfiniteTransition(label = "AnuTypingPulse")
 
     val dot1Offset by infiniteTransition.animateFloat(
@@ -1428,7 +1462,7 @@ fun AnuTypingIndicatorBubble() {
         ) {
             Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "Anu AI",
+                contentDescription = "$assistantName AI",
                 tint = Color.White,
                 modifier = Modifier.size(16.dp)
             )
@@ -1440,7 +1474,7 @@ fun AnuTypingIndicatorBubble() {
                 modifier = Modifier.padding(bottom = 3.dp, start = 2.dp)
             ) {
                 Text(
-                    text = "Anu",
+                    text = assistantName,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = AnuPrimary
@@ -1499,7 +1533,7 @@ fun AnuTypingIndicatorBubble() {
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Anu is preparing response...",
+                        text = "$assistantName is preparing response...",
                         fontSize = 12.sp,
                         color = AnuTextMuted
                     )
@@ -1512,6 +1546,7 @@ fun AnuTypingIndicatorBubble() {
 @Composable
 fun AnuChatHistoryDialog(
     messages: List<ChatMessage>,
+    assistantName: String = "Anu",
     onDismiss: () -> Unit,
     onClear: () -> Unit
 ) {
@@ -1686,7 +1721,7 @@ fun AnuChatHistoryDialog(
                                                     color = if (isUser) AnuPrimary else AnuSecondary
                                                 ) {
                                                     Text(
-                                                        text = if (isUser) "You" else "Anu ✨",
+                                                        text = if (isUser) "You" else "$assistantName ✨",
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color.White,
@@ -1736,13 +1771,13 @@ fun AnuChatHistoryDialog(
                             onClick = {
                                 if (messages.isNotEmpty()) {
                                     val full = messages.joinToString("\n\n") { msg ->
-                                        val who = if (msg.role == ChatRole.USER) "You" else "Anu"
+                                        val who = if (msg.role == ChatRole.USER) "You" else assistantName
                                         val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
                                         "[$who - $time]\n${msg.text}"
                                     }
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Anu Chat History")
+                                        putExtra(Intent.EXTRA_SUBJECT, "$assistantName Chat History")
                                         putExtra(Intent.EXTRA_TEXT, full)
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Share Chat History"))
@@ -1804,6 +1839,8 @@ fun AnuChatHistoryDialog(
 
 @Composable
 fun AnuDeskScene(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val orbLabel = remember(context) { AnuSettingsStore.getInstance(context) }.rememberOrbLabel()
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -1955,7 +1992,7 @@ fun AnuDeskScene(modifier: Modifier = Modifier) {
                 modifier = Modifier.offset(x = (-2).dp, y = 42.dp)
             ) {
                 Text(
-                    text = "ANU",
+                    text = orbLabel,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White.copy(alpha = 0.95f),
@@ -1974,6 +2011,8 @@ fun AnuVisionTabScreen(
     onAnalyzeFrame: (ByteArray, String, ((String) -> Unit)?) -> Unit
 ) {
     val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
     val lifecycleOwner = LocalLifecycleOwner.current
     var cameraPermissionGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -2056,7 +2095,7 @@ fun AnuVisionTabScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Anu Real-World Vision",
+                        text = "$assistantName Real-World Vision",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = AnuTextDark,
@@ -2325,7 +2364,7 @@ fun AnuVisionTabScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Anu is looking with her eyes...",
+                                text = "$assistantName is looking with her eyes...",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
@@ -2358,7 +2397,7 @@ fun AnuVisionTabScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "📸 Look with Anu's Eyes (ଏବେ ଦେଖନ୍ତୁ)",
+                            text = "📸 Look with $assistantName's Eyes (ଏବେ ଦେଖନ୍ତୁ)",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -2394,7 +2433,7 @@ fun AnuVisionTabScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "To allow Anu to see the real world with her own eyes, grant camera permission.",
+                        text = "To allow $assistantName to see the real world with her own eyes, grant camera permission.",
                         fontSize = 12.5.sp,
                         color = Color(0xFF94A3B8),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -2431,14 +2470,14 @@ fun AnuVisionTabScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "Anu Vision is in Standby",
+                        text = "$assistantName Vision is in Standby",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Tap 'Start Vision' to open the live camera and let Anu look at your real surroundings.",
+                        text = "Tap 'Start Vision' to open the live camera and let $assistantName look at your real surroundings.",
                         fontSize = 12.5.sp,
                         color = Color(0xFF94A3B8),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -2450,7 +2489,7 @@ fun AnuVisionTabScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("▶ Open Anu's Eyes", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("▶ Open $assistantName's Eyes", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -2480,7 +2519,7 @@ fun AnuVisionTabScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Anu is seeing...",
+                            text = "$assistantName is seeing...",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = AnuPrimary
@@ -2499,8 +2538,8 @@ fun AnuVisionTabScreen(
                 val descriptionText = when {
                     isAnalyzing -> "Looking closely through the camera and analyzing the real world with Gemini..."
                     state.visionDescription.isNotBlank() -> state.visionDescription
-                    state.isVisionActive -> "Camera is active! Point at any object, document, or room and tap 'Look with Anu's Eyes' below."
-                    else -> "Start vision to let Anu look at your surroundings with her own eyes."
+                    state.isVisionActive -> "Camera is active! Point at any object, document, or room and tap 'Look with $assistantName's Eyes' below."
+                    else -> "Start vision to let $assistantName look at your surroundings with her own eyes."
                 }
                 Text(
                     text = descriptionText,
@@ -2519,7 +2558,7 @@ fun AnuVisionTabScreen(
 
         // Quick Action Chips
         Text(
-            text = "Ask Anu about what she sees:",
+            text = "Ask $assistantName about what she sees:",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = AnuTextMuted,
@@ -2608,7 +2647,7 @@ fun AnuVisionTabScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (visionPrompt.isEmpty()) {
                         Text(
-                            text = "Ask Anu about what you see...",
+                            text = "Ask $assistantName about what you see...",
                             fontSize = 13.sp,
                             color = AnuTextMuted
                         )

@@ -39,6 +39,7 @@ fun AnuSkillsSettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var enabledSet by remember { mutableStateOf(store.enabledSkills) }
     var installedStoreSkills by remember { mutableStateOf(store.installedStoreSkills) }
 
@@ -50,9 +51,9 @@ fun AnuSkillsSettingsScreen(
         SkillItem("youtube-title-thumbnail", "youtube-title-thumbnail", "YouTube title aur thumbnail text likhna — curiosity gap banao, jhooth nahi"),
         SkillItem("youtube-upload", "youtube-upload", "Video upload se pehle ka kaam — description, chapters, tags, pinned comment ka checklist"),
         SkillItem("social-posting", "social-posting", "Photo ya poster ko Instagram/Facebook pe story ya post ki tarah daalna, sahi size aur sahi raste"),
-        SkillItem("web-design", "web-design", "Website banate waqt colour, layout aur phone-first rules — jo bhi Anu khud code karti hai uspe lagte hain"),
-        SkillItem("coding-agent", "coding-agent", "Anu khud coding karti hai — kab kaunsa coding tool, kya poochhna hai, aur user ko kya batana hai"),
-        SkillItem("code-publish", "code-publish", "Anu ka banaya project GitHub pe daalna aur Vercel/Netlify se deploy karwana"),
+        SkillItem("web-design", "web-design", "Website banate waqt colour, layout aur phone-first rules — jo bhi $assistantName khud code karti hai uspe lagte hain"),
+        SkillItem("coding-agent", "coding-agent", "$assistantName khud coding karti hai — kab kaunsa coding tool, kya poochhna hai, aur user ko kya batana hai"),
+        SkillItem("code-publish", "code-publish", "$assistantName ka banaya project GitHub pe daalna aur Vercel/Netlify se deploy karwana"),
         SkillItem("whatsapp-pro", "whatsapp-pro", "WhatsApp ka koi bhi kaam (message, reply, group, file, call) galti-free tarike se karna")
     )
 
@@ -93,7 +94,7 @@ fun AnuSkillsSettingsScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "$activeCount/25 — enabled ones go into Anu's context",
+                    text = "$activeCount/25 — enabled ones go into $assistantName's context",
                     fontSize = 11.5.sp,
                     color = colors.textSecondary
                 )

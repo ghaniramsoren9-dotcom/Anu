@@ -28,6 +28,7 @@ fun AnuTouchGuardScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var touchGuardEnabled by remember { mutableStateOf(store.touchGuardEnabled) }
     var armGuard by remember { mutableStateOf(store.touchGuardArmed) }
     var godMode by remember { mutableStateOf(store.godModeEnabled) }
@@ -68,7 +69,7 @@ fun AnuTouchGuardScreen(
                         Text("Touch Guard", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text(
-                        "Watch the phone while you are away from it. When armed, anyone who wakes the screen, picks the phone up or pulls the charger out gets photographed with the front camera. Anu then announces the intrusion and triggers defensive measures.",
+                        "Watch the phone while you are away from it. When armed, anyone who wakes the screen, picks the phone up or pulls the charger out gets photographed with the front camera. $assistantName then announces the intrusion and triggers defensive measures.",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary,
                         lineHeight = 16.sp
@@ -220,7 +221,7 @@ fun AnuTouchGuardScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Nothing recorded yet. Every trip is recorded here with the time, what set it off, where the phone was, and the photos taken. Ask Anu 'koi mera phone chhua?' and she reads this out.",
+                        "Nothing recorded yet. Every trip is recorded here with the time, what set it off, where the phone was, and the photos taken. Ask $assistantName 'koi mera phone chhua?' and she reads this out.",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary,
                         lineHeight = 16.sp

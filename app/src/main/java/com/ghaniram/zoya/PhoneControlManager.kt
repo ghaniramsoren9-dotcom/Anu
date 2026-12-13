@@ -73,6 +73,7 @@ class PhoneControlManager(private val app: Application) {
             "devicesadmin", "deviceadmin" -> return openDeviceAdminSettings()
         }
 
+        val assistantName = runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")
         val service = AccessibilityControlService.instance
         if (service == null) {
             val needsAccessibility = normalized in listOf(
@@ -87,9 +88,9 @@ class PhoneControlManager(private val app: Application) {
             )
             if (needsAccessibility) {
                 runCatching { openAccessibilitySettings() }
-                return "Anu Accessibility is not enabled. I opened Accessibility settings; enable Anu Accessibility and retry the command."
+                return "$assistantName Accessibility is not enabled. I opened Accessibility settings; enable $assistantName Accessibility and retry the command."
             }
-            return "Anu cannot perform '$action' because its required phone-control capability is not enabled."
+            return "$assistantName cannot perform '$action' because its required phone-control capability is not enabled."
         }
 
         val ok = when (normalized) {
@@ -124,7 +125,8 @@ class PhoneControlManager(private val app: Application) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {
-            app.startActivity(Intent.createChooser(intent, "Save Note with Anu").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            val assistantName = runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")
+            app.startActivity(Intent.createChooser(intent, "Save Note with $assistantName").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
             "Note sharing opened: '$title' (${fullText.length} characters)"
         } catch (_: Exception) {
             "Note could not be saved automatically: '$title' (${fullText.length} characters)"
@@ -147,7 +149,7 @@ class PhoneControlManager(private val app: Application) {
     fun githubAction(action: String, repo: String = "", path: String = "", content: String = "", message: String = ""): String {
         val store = AnuSettingsStore.getInstance(app)
         val token = store.githubToken
-        if (token.isBlank()) return "GitHub is not connected yet. Please connect your GitHub account in Anu Settings > Connectors."
+        if (token.isBlank()) return "GitHub is not connected yet. Please connect your GitHub account in ${store.resolvedAssistantName()} Settings > Connectors."
         val targetRepo = if (repo.isNotBlank()) repo else store.githubDefaultRepo
         return GitHubConnectorClient.executeAction(token, action, targetRepo, path, content, message)
     }
@@ -293,10 +295,14 @@ class PhoneControlManager(private val app: Application) {
         if (on) "flashlight turned on" else "flashlight turned off"
     } catch (e: Exception) { "could not change flashlight: ${e.message ?: "unknown error"}" }
 
-    fun setAlarm(hour: Int, minute: Int, message: String = "Anu alarm"): String {
+    fun setAlarm(hour: Int, minute: Int, message: String = ""): String {
         val h = hour.coerceIn(0, 23); val m = minute.coerceIn(0, 59)
+        val resolvedMessage = message.ifBlank {
+            val assistantName = runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")
+            "$assistantName alarm"
+        }
         return try {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply { putExtra(AlarmClock.EXTRA_HOUR, h); putExtra(AlarmClock.EXTRA_MINUTES, m); putExtra(AlarmClock.EXTRA_MESSAGE, message); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply { putExtra(AlarmClock.EXTRA_HOUR, h); putExtra(AlarmClock.EXTRA_MINUTES, m); putExtra(AlarmClock.EXTRA_MESSAGE, resolvedMessage); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             if (intent.resolveActivity(app.packageManager) == null) "no alarm app can handle this request" else { app.startActivity(intent); "opened alarm setup for %02d:%02d".format(h, m) }
         } catch (e: Exception) { "could not set alarm: ${e.message ?: "unknown error"}" }
     }

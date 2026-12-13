@@ -25,6 +25,9 @@ class ZoyaForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        val assistantName = runCatching { AnuSettingsStore.getInstance(this).resolvedAssistantName() }.getOrDefault("Anu")
+        createChannel(assistantName)
+
         val openIntent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
@@ -34,7 +37,7 @@ class ZoyaForegroundService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Anu is Active")
+            .setContentTitle("$assistantName is Active")
             .setContentText("Voice conversation and proactive assistance continue in the background")
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -65,6 +68,10 @@ class ZoyaForegroundService : Service() {
             runCatching { startForeground(NOTIFICATION_ID, notification) }
         }
 
+        if (intent?.action == ACTION_REFRESH) {
+            return START_STICKY
+        }
+
         ZoyaSessionManager.initialize(application)
         ProactiveEventEngine.startAmbientScreenAwareness(application)
 
@@ -77,10 +84,10 @@ class ZoyaForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun createChannel() {
+    private fun createChannel(assistantName: String = "Anu") {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Anu voice assistant", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Keeps an active Anu voice conversation and proactive assistance running in the background."
+            val channel = NotificationChannel(CHANNEL_ID, "$assistantName voice assistant", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Keeps an active $assistantName voice conversation and proactive assistance running in the background."
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -98,6 +105,7 @@ class ZoyaForegroundService : Service() {
         const val ACTION_START = "com.ghaniram.zoya.START_VOICE"
         const val ACTION_STOP = "com.ghaniram.zoya.STOP_VOICE"
         const val ACTION_WAKE_WORD = "com.ghaniram.zoya.START_WAKE_WORD"
+        const val ACTION_REFRESH = "com.ghaniram.zoya.REFRESH_NOTIFICATION"
         private const val CHANNEL_ID = "zoya_voice"
         private const val NOTIFICATION_ID = 4001
     }

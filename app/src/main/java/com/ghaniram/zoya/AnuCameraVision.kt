@@ -53,6 +53,9 @@ import kotlin.coroutines.resume
 @Composable
 fun AnuCameraVisionScreen() {
     val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var cameraGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -64,7 +67,7 @@ fun AnuCameraVisionScreen() {
     var video by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var recordingNow by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("ANU VISION") }
+    var status by remember(orbLabel) { mutableStateOf("$orbLabel VISION") }
     var result by remember { mutableStateOf("") }
     var analyzing by remember { mutableStateOf(false) }
     var liveVision by remember { mutableStateOf(false) }
@@ -145,7 +148,9 @@ fun AnuCameraVisionScreen() {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        val currentApiKey = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
+        val store = AnuSettingsStore.getInstance(context)
+        val currentApiKey = store.customGeminiKey.trim()
+        val liveAssistantName = store.resolvedAssistantName()
         if (currentApiKey.isBlank()) {
             status = "API KEY REQUIRED"
             result = "Gemini API key is not configured. Please add your key in Settings -> Personal."
@@ -156,6 +161,7 @@ fun AnuCameraVisionScreen() {
         liveVision = true
         val client = GeminiLiveClient(
             apiKey = currentApiKey,
+            assistantName = liveAssistantName,
             callbacks = object : GeminiLiveClient.Callbacks {
                 override fun onConnected() {
                     status = "LIVE VISION: LISTENING"
@@ -191,7 +197,7 @@ fun AnuCameraVisionScreen() {
         )
         liveClient = client
         client.connect(
-            "You are Anu Live Vision, a natural voice-and-camera assistant. Continuously understand the user's speech and the latest camera view together. Answer the user's questions about what the camera sees naturally and briefly, without inventing details. The camera frames are the only visual source. Never use Android Accessibility, screen text, UI labels, notifications, or window hierarchy as visual evidence. When the user asks you to read text, read only text visible in the camera image. Speak your answer aloud using the configured native audio voice. Maintain a natural back-and-forth conversation and wait for the user when appropriate. The user may speak Odia, English, Hindi, or mix languages; respond in the user's language.",
+            "You are $liveAssistantName Live Vision, a natural voice-and-camera assistant. Continuously understand the user's speech and the latest camera view together. Answer the user's questions about what the camera sees naturally and briefly, without inventing details. The camera frames are the only visual source. Never use Android Accessibility, screen text, UI labels, notifications, or window hierarchy as visual evidence. When the user asks you to read text, read only text visible in the camera image. Speak your answer aloud using the configured native audio voice. Maintain a natural back-and-forth conversation and wait for the user when appropriate. The user may speak Odia, English, Hindi, or mix languages; respond in the user's language.",
             JSONArray()
         )
     }
@@ -223,7 +229,9 @@ fun AnuCameraVisionScreen() {
             result = ""
             status = "VISION: ANALYZING"
             val base64 = withContext(Dispatchers.Default) { Base64.encodeToString(fileBytes, Base64.NO_WRAP) }
-            val currentApiKey = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
+            val store = AnuSettingsStore.getInstance(context)
+            val currentApiKey = store.customGeminiKey.trim()
+            val visionAssistantName = store.resolvedAssistantName()
             if (currentApiKey.isBlank()) {
                 result = "Gemini API key is not configured. Please add your key in Settings -> Personal."
                 status = "API KEY REQUIRED"
@@ -232,6 +240,7 @@ fun AnuCameraVisionScreen() {
             }
             val client = GeminiLiveClient(
                 apiKey = currentApiKey,
+                assistantName = visionAssistantName,
                 callbacks = object : GeminiLiveClient.Callbacks {
                     override fun onConnected() { visionOneShotClient?.sendVisionImage(base64, prompt) }
                     override fun onDisconnected() { analyzing = false }
@@ -246,7 +255,7 @@ fun AnuCameraVisionScreen() {
             )
             visionOneShotClient = client
             client.connect(
-                "You are Anu Vision. Analyze ONLY the supplied camera image. Do not use Android Accessibility, screen text, UI hierarchy, or any other current-screen data. For Read text, OCR the supplied camera image. For Identify, identify visible objects/scenes. For Explain, explain the supplied image. Return a useful concise answer in natural language.",
+                "You are $visionAssistantName Vision. Analyze ONLY the supplied camera image. Do not use Android Accessibility, screen text, UI hierarchy, or any other current-screen data. For Read text, OCR the supplied camera image. For Identify, identify visible objects/scenes. For Explain, explain the supplied image. Return a useful concise answer in natural language.",
                 JSONArray()
             )
         }
@@ -406,6 +415,10 @@ fun AnuChatWithAttachments(
     onDraft: (String) -> Unit,
     onSend: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     var selected by remember { mutableStateOf(listOf<String>()) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         selected = uris.map { it.toString() }
@@ -446,7 +459,7 @@ fun AnuChatWithAttachments(
                         Text("Start a Conversation", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Type your thoughts or attach images to get smart multimodal assistance from Anu.",
+                            "Type your thoughts or attach images to get smart multimodal assistance from $assistantName.",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -497,7 +510,7 @@ fun AnuChatWithAttachments(
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                                 Text(
-                                    text = if (isUser) "YOU" else "ANU",
+                                    text = if (isUser) "YOU" else orbLabel,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
@@ -568,7 +581,7 @@ fun AnuChatWithAttachments(
                     value = draft,
                     onValueChange = onDraft,
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message Anu…", fontSize = 11.sp, color = Color(0xFF64748B)) },
+                    placeholder = { Text("Message $assistantName…", fontSize = 11.sp, color = Color(0xFF64748B)) },
                     singleLine = true,
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +104,8 @@ private fun CapabilityDiagnosticsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
+                val context = LocalContext.current
+                val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("Runtime readiness", fontWeight = FontWeight.Bold)
@@ -110,7 +113,7 @@ private fun CapabilityDiagnosticsScreen(onBack: () -> Unit) {
                         Text("$healthy ready  •  $partial partial  •  $unavailable unavailable", fontSize = 13.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "This screen reports prerequisites Anu can verify on this device. A setting being ON does not automatically mean its executor is ready.",
+                            "This screen reports prerequisites $assistantName can verify on this device. A setting being ON does not automatically mean its executor is ready.",
                             fontSize = 11.sp
                         )
                     }

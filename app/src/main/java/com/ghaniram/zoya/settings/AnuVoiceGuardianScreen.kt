@@ -30,12 +30,15 @@ fun AnuVoiceGuardianScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
+    val userName = store.rememberUserName()
+    val ownerLabel = if (userName.isNotBlank()) "$userName (Owner)" else "Owner"
     var guardianOnState by remember { mutableStateOf(store.voiceGuardianOn) }
     var awayModeState by remember { mutableStateOf(store.awayGuardModeLock) }
     var listenModeState by remember { mutableStateOf(store.voiceListenMode) }
     var strictnessState by remember { mutableStateOf(store.voiceMatchStrictness) }
 
-    var enrolledVoices by remember { mutableStateOf(listOf("Ghaniram (Owner)")) }
+    val enrolledVoices = remember(ownerLabel) { listOf(ownerLabel) }
     var showRecordDialog by remember { mutableStateOf(false) }
     var showTestDialog by remember { mutableStateOf(false) }
 
@@ -65,7 +68,7 @@ fun AnuVoiceGuardianScreen(
                         Text("Voice Guardian", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text(
-                        "Anu only acts for enrolled voices, according to their role. Owner = full control; guest/unknown voices can only chat. With Away mode ON, an unknown voice gets a warning first, then the phone locks.",
+                        "$assistantName only acts for enrolled voices, according to their role. Owner = full control; guest/unknown voices can only chat. With Away mode ON, an unknown voice gets a warning first, then the phone locks.",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary,
                         lineHeight = 16.sp
@@ -191,7 +194,7 @@ fun AnuVoiceGuardianScreen(
             title = { Text("Voice Enrollment", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
                 Text(
-                    "Please say clearly: 'Hello Anu, I am the owner of this device and you take commands from me.'",
+                    "Please say clearly: 'Hello $assistantName, I am the owner of this device and you take commands from me.'",
                     color = colors.textSecondary,
                     fontSize = 13.sp
                 )
@@ -219,12 +222,12 @@ fun AnuVoiceGuardianScreen(
             onDismissRequest = { showTestDialog = false },
             title = { Text("Voice Verification Test", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
-                Text("Listening... Speak any command to Anu.", color = colors.textSecondary, fontSize = 13.sp)
+                Text("Listening... Speak any command to $assistantName.", color = colors.textSecondary, fontSize = 13.sp)
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        Toast.makeText(context, "Match: 96% — Verified as Ghaniram (Owner)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Match: 96% — Verified as $ownerLabel", Toast.LENGTH_SHORT).show()
                         showTestDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)

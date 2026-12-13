@@ -127,6 +127,9 @@ private fun AnuSettingsScreen(
     onBluetooth: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     var appearanceExpanded by remember { mutableStateOf(false) }
     var privacyExpanded by remember { mutableStateOf(false) }
     var controlExpanded by remember { mutableStateOf(false) }
@@ -136,7 +139,7 @@ private fun AnuSettingsScreen(
     Scaffold(containerColor = SettingsBg, topBar = {
         SmallTopAppBar(title = { Column {
             Text("Settings & Controls", color = SettingsText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-            Text("Configure Anu safely and comfortably", color = SettingsMuted, fontSize = 11.sp)
+            Text("Configure $assistantName safely and comfortably", color = SettingsMuted, fontSize = 11.sp)
         }}, colors = TopAppBarDefaults.smallTopAppBarColors(containerColor = SettingsBg))
     }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -145,23 +148,23 @@ private fun AnuSettingsScreen(
                     Column(Modifier.fillMaxWidth().padding(15.dp)) {
                         Text("Capability health", color = SettingsText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text("See which Anu capabilities are actually ready on this phone — not just switched on in Settings.", color = SettingsMuted, fontSize = 11.sp)
+                        Text("See which $assistantName capabilities are actually ready on this phone — not just switched on in Settings.", color = SettingsMuted, fontSize = 11.sp)
                         Spacer(Modifier.height(10.dp))
                         Button(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Open Capability Diagnostics", fontSize = 12.sp) }
                     }
                 }
             }
             item { SectionLabel("PERSONALIZATION") }
-            item { SettingsCard(Icons.Default.Brightness6, "Appearance", "Theme, motion and visual comfort", appearanceExpanded) { appearanceExpanded = !appearanceExpanded }; AnimatedVisibility(appearanceExpanded) { ExpandPanel { SettingHint("Theme", "New Anu violet & light clean system applied."); Divider(color = SettingsBorder); SettingHint("Motion", "Animations are kept short and responsive to avoid sluggish transitions.") } } }
+            item { SettingsCard(Icons.Default.Brightness6, "Appearance", "Theme, motion and visual comfort", appearanceExpanded) { appearanceExpanded = !appearanceExpanded }; AnimatedVisibility(appearanceExpanded) { ExpandPanel { SettingHint("Theme", "New $assistantName violet & light clean system applied."); Divider(color = SettingsBorder); SettingHint("Motion", "Animations are kept short and responsive to avoid sluggish transitions.") } } }
             item { SettingsCard(Icons.Default.Tune, "Voice & Conversation", "Voice, language and conversation behaviour", false) { } }
             item { SectionLabel("PRIVACY & SECURITY") }
-            item { SettingsCard(Icons.Default.Lock, "Privacy", "Memory and data controls", privacyExpanded) { privacyExpanded = !privacyExpanded }; AnimatedVisibility(privacyExpanded) { ExpandPanel { SettingHint("Memory", "Only information you explicitly approve should be retained."); Divider(color = SettingsBorder); SettingHint("Permissions", "Anu only requests access needed for an enabled feature.") } } }
+            item { SettingsCard(Icons.Default.Lock, "Privacy", "Memory and data controls", privacyExpanded) { privacyExpanded = !privacyExpanded }; AnimatedVisibility(privacyExpanded) { ExpandPanel { SettingHint("Memory", "Only information you explicitly approve should be retained."); Divider(color = SettingsBorder); SettingHint("Permissions", "$assistantName only requests access needed for an enabled feature.") } } }
             item { SectionLabel("PHONE CONTROL") }
             item { SettingsCard(Icons.Default.Security, "Accessibility & Device Control", "Phone actions and automation access", controlExpanded) { controlExpanded = !controlExpanded }; AnimatedVisibility(controlExpanded) { ExpandPanel { ActionRow(Icons.Default.AccessibilityNew, "Accessibility Service", capability(ZoyaCapabilityManager.hasAccessibility(context)), onAccessibility); ActionRow(Icons.Default.Visibility, "Display over other apps", capability(ZoyaCapabilityManager.hasOverlay(context)), onOverlay); ActionRow(Icons.Default.Settings, "Modify system settings", capability(ZoyaCapabilityManager.hasWriteSettings(context)), onWriteSettings); ActionRow(Icons.Default.Alarm, "Exact alarms & reminders", capability(ZoyaCapabilityManager.hasExactAlarms(context)), onAlarms); ActionRow(Icons.Default.FolderOpen, "All files access", capability(ZoyaCapabilityManager.hasAllFiles(context)), onFiles); ActionRow(Icons.Default.DoNotDisturbOn, "Do Not Disturb / Modes", capability(ZoyaCapabilityManager.hasNotificationPolicy(context)), onDnd); ActionRow(Icons.Default.Security, "Device Admin", capability(ZoyaCapabilityManager.hasDeviceAdmin(context)), onDeviceAdmin) } } }
             item { SectionLabel("NOTIFICATIONS & COMMUNICATION") }
             item { SettingsCard(Icons.Default.NotificationsActive, "Notifications", "Notification access and assistant alerts", permissionsExpanded) { permissionsExpanded = !permissionsExpanded }; AnimatedVisibility(permissionsExpanded) { ExpandPanel { ActionRow(Icons.Default.Notifications, "Notification access", capability(ZoyaCapabilityManager.hasNotificationAccess(context)), onNotifications); ActionRow(Icons.Default.Bluetooth, "Bluetooth event access", runtimePermission(context, Manifest.permission.BLUETOOTH_CONNECT), onBluetooth); ActionRow(Icons.Default.Place, "Location", runtimePermission(context, Manifest.permission.ACCESS_FINE_LOCATION), onLocation); ActionRow(Icons.Default.Contacts, "Contacts", runtimePermission(context, Manifest.permission.READ_CONTACTS), onContacts); ActionRow(Icons.Default.Call, "Phone calls", runtimePermission(context, Manifest.permission.CALL_PHONE), onContacts); ActionRow(Icons.Default.Sms, "SMS", runtimePermission(context, Manifest.permission.SEND_SMS), onContacts) } } }
             item { SectionLabel("ABOUT") }
-            item { Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SettingsCard), border = androidx.compose.foundation.BorderStroke(1.dp, SettingsBorder), modifier = Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Info, null, tint = AnuPrimary, modifier = Modifier.size(22.dp)); Spacer(Modifier.size(12.dp)); Column(Modifier.weight(1f)) { Text("Anu", color = SettingsText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp); Text("ANU Design System • Violet & Light", color = SettingsMuted, fontSize = 10.sp) } } } }
+            item { Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SettingsCard), border = androidx.compose.foundation.BorderStroke(1.dp, SettingsBorder), modifier = Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Info, null, tint = AnuPrimary, modifier = Modifier.size(22.dp)); Spacer(Modifier.size(12.dp)); Column(Modifier.weight(1f)) { Text(assistantName, color = SettingsText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp); Text("$orbLabel Design System • Violet & Light", color = SettingsMuted, fontSize = 10.sp) } } } }
         }
     }
 }

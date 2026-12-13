@@ -62,6 +62,7 @@ fun AnuPersonalSettingsScreen(
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
+    val assistantName = store.rememberAssistantName()
 
     var nameState by remember { mutableStateOf(store.userName) }
     var genderState by remember { mutableStateOf(store.userGender) }
@@ -125,7 +126,7 @@ fun AnuPersonalSettingsScreen(
 
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Powers Anu's real-time voice, vision camera, and conversational intelligence. Stored securely on your device.",
+                        text = "Powers $assistantName's real-time voice, vision camera, and conversational intelligence. Stored securely on your device.",
                         fontSize = 12.sp,
                         color = colors.textSecondary
                     )
@@ -342,7 +343,7 @@ fun AnuPersonalSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Your name", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("How Anu addresses you", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("How $assistantName addresses you", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(10.dp))
                     BasicInputField(
                         value = nameState,
@@ -350,7 +351,7 @@ fun AnuPersonalSettingsScreen(
                             nameState = it
                             store.userName = it
                         },
-                        placeholder = "Ghaniram"
+                        placeholder = "Your name"
                     )
                 }
             }
@@ -363,7 +364,7 @@ fun AnuPersonalSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("You are", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("So Anu uses the right words and verb conjugations for you", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("So $assistantName uses the right words and verb conjugations for you", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -382,7 +383,7 @@ fun AnuPersonalSettingsScreen(
 
                     Spacer(Modifier.height(12.dp))
                     SettingsTipBanner(
-                        text = "Hindi and Odia change their verbs with gender, so Anu needs this to speak naturally with proper respect."
+                        text = "Hindi and Odia change their verbs with gender, so $assistantName needs this to speak naturally with proper respect."
                     )
                 }
             }

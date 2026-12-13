@@ -25,6 +25,7 @@ fun AnuSocialMediaScreen(
     onBack: () -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var handleState by remember { mutableStateOf(store.socialHandle) }
     var platformState by remember { mutableStateOf(store.socialPlatform) }
     var captionVoiceState by remember { mutableStateOf(store.socialCaptionVoice) }
@@ -137,7 +138,7 @@ fun AnuSocialMediaScreen(
                     Spacer(Modifier.height(10.dp))
 
                     SettingsTipBanner(
-                        text = "Each morning Anu writes a new line about something you actually care about — picked from what she remembers of your interests — and renders a 9:16 poster ready for story."
+                        text = "Each morning $assistantName writes a new line about something you actually care about — picked from what she remembers of your interests — and renders a 9:16 poster ready for story."
                     )
 
                     Spacer(Modifier.height(10.dp))
@@ -164,7 +165,7 @@ fun AnuSocialMediaScreen(
                     Spacer(Modifier.height(10.dp))
 
                     SettingsTipBanner(
-                        text = "With this ON, Anu publishes on her own at the scheduled time. With this OFF, she renders the poster, sends you a notification with a preview, and waits for a tap before posting."
+                        text = "With this ON, $assistantName publishes on her own at the scheduled time. With this OFF, she renders the poster, sends you a notification with a preview, and waits for a tap before posting."
                     )
 
                     Spacer(Modifier.height(10.dp))
@@ -191,7 +192,7 @@ fun AnuSocialMediaScreen(
                     Spacer(Modifier.height(12.dp))
 
                     Text(
-                        text = "Nothing scheduled. Ask Anu — 'kal subah 9 baje ek story laga dena' — and it shows up here.",
+                        text = "Nothing scheduled. Ask $assistantName — 'kal subah 9 baje ek story laga dena' — and it shows up here.",
                         fontSize = 12.sp,
                         color = colors.textSecondary
                     )
@@ -210,7 +211,7 @@ fun AnuSocialMediaScreen(
                     Spacer(Modifier.height(10.dp))
 
                     SettingsTipBanner(
-                        text = "Story ideas come from what Anu remembers about your INTERESTS — the gym, coding, music. Names, family, money, health, schedules and anything private are filtered out before an idea reaches the design step."
+                        text = "Story ideas come from what $assistantName remembers about your INTERESTS — the gym, coding, music. Names, family, money, health, schedules and anything private are filtered out before an idea reaches the design step."
                     )
                 }
             }

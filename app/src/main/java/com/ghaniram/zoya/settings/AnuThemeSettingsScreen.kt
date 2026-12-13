@@ -48,6 +48,8 @@ fun AnuThemeSettingsScreen(
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val settingsVersion by store.stateVersion.collectAsState()
+    val previewUser = store.rememberUserName()
+    val assistantInitial = store.rememberAssistantName().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
 
     var selectedTheme by remember { mutableStateOf(store.themePreset) }
     var selectedTypeface by remember { mutableStateOf(store.typeface) }
@@ -167,7 +169,7 @@ fun AnuThemeSettingsScreen(
                         ) {
                             Column {
                                 Text(
-                                    "Good evening, ${store.userName}",
+                                    if (previewUser.isNotBlank()) "Good evening, $previewUser" else "Good evening",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -181,7 +183,7 @@ fun AnuThemeSettingsScreen(
                                     .background(currentPreset.accentColor),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("A", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(assistantInitial, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 

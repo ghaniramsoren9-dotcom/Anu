@@ -34,6 +34,7 @@ fun AnuScreenLockScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var wakeScreenState by remember { mutableStateOf(store.wakeScreenWhenNeeded) }
     var unlockForMeState by remember { mutableStateOf(store.unlockForMe) }
     var pinState by remember { mutableStateOf(store.savedPin) }
@@ -94,7 +95,7 @@ fun AnuScreenLockScreen(
 
                     SettingsToggleRow(
                         title = "Unlock for me",
-                        subtitle = "Let Anu unlock the phone autonomously for authorized requests",
+                        subtitle = "Let $assistantName unlock the phone autonomously for authorized requests",
                         checked = unlockForMeState,
                         onCheckedChange = {
                             unlockForMeState = it
@@ -215,7 +216,7 @@ fun AnuScreenLockScreen(
 
                     Spacer(Modifier.height(10.dp))
                     SettingsTipBanner(
-                        text = "Stored encrypted on this phone and never synced or backed up. Used purely by Anu's local accessibility gesture engine."
+                        text = "Stored encrypted on this phone and never synced or backed up. Used purely by $assistantName's local accessibility gesture engine."
                     )
                 }
             }

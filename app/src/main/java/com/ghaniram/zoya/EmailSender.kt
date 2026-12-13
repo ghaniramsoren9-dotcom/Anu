@@ -34,7 +34,8 @@ object EmailSender {
 
         val host = store.emailSmtpHost.trim().ifBlank { "smtp.gmail.com" }
         val port = store.emailSmtpPort.trim().ifBlank { "465" }
-        val senderName = store.emailSenderName.trim().ifBlank { store.userName.ifBlank { "Anu" } }
+        val assistantName = store.resolvedAssistantName()
+        val senderName = store.emailSenderName.trim().ifBlank { store.userName.trim().ifBlank { assistantName } }
         val signature = store.emailSignature.trim()
         val fullBody = if (signature.isNotBlank()) "$body\n\n$signature" else body
 
@@ -64,7 +65,7 @@ object EmailSender {
             val message = MimeMessage(session).apply {
                 setFrom(InternetAddress(from, senderName))
                 setRecipients(Message.RecipientType.TO, InternetAddress.parse(to.trim()))
-                this.subject = subject.ifBlank { "Message from Anu" }
+                this.subject = subject.ifBlank { "Message from $assistantName" }
                 setText(fullBody, "utf-8")
             }
 

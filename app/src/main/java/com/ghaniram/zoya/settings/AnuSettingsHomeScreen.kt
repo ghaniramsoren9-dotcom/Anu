@@ -37,6 +37,7 @@ fun AnuSettingsHomeScreen(
 ) {
     val colors = LocalAnuColors.current
     val settingsVersion by store.stateVersion.collectAsState()
+    val assistantName = store.rememberAssistantName()
 
     Column(
         modifier = Modifier
@@ -59,7 +60,7 @@ fun AnuSettingsHomeScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Personalize how Anu works for you",
+                    text = "Personalize how $assistantName works for you",
                     fontSize = 12.sp,
                     color = colors.textSecondary
                 )
@@ -285,7 +286,7 @@ fun AnuSettingsHomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsItemCard(
                         icon = Icons.Outlined.Headphones,
-                        title = "Anu",
+                        title = assistantName,
                         subtitle = "Persona, girlfriend mode, voice, language",
                         onClick = { onNavigate(SettingsScreenDestination.ASSISTANT_ANU) }
                     )
@@ -311,7 +312,7 @@ fun AnuSettingsHomeScreen(
                     SettingsItemCard(
                         icon = Icons.Outlined.Email,
                         title = "Email",
-                        subtitle = "Let Anu send mail from your address",
+                        subtitle = "Let $assistantName send mail from your address",
                         onClick = { onNavigate(SettingsScreenDestination.EMAIL) }
                     )
                     SettingsItemCard(
@@ -378,7 +379,7 @@ fun AnuSettingsHomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Anu v4.0.0",
+                        text = "$assistantName v4.0.0",
                         fontSize = 11.5.sp,
                         color = Color(0xFF64748B)
                     )

@@ -46,6 +46,7 @@ fun AnuVoicePickerScreen(
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
+    val assistantName = store.rememberAssistantName()
     var selectedCategory by remember { mutableStateOf(store.selectedVoiceCategory) }
     var selectedSpeaker by remember { mutableStateOf(store.selectedVoiceSpeaker) }
     var isPlayingTone by remember { mutableStateOf<String?>(null) }
@@ -124,10 +125,10 @@ fun AnuVoicePickerScreen(
         GeminiVoicePreview.stop()
         isPlayingTone = voice.speaker
         scope.launch {
-            // Short default phrase inside GeminiVoicePreview for low latency
             val err = GeminiVoicePreview.playPreview(
                 apiKey = apiKey,
-                voiceName = voice.speaker
+                voiceName = voice.speaker,
+                phrase = "Hi, I'm $assistantName."
             )
             if (isPlayingTone == voice.speaker) isPlayingTone = null
             if (err != null) {
@@ -167,7 +168,7 @@ fun AnuVoicePickerScreen(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                listOf("Anu", "Friday", "Venom").forEach { cat ->
+                listOf("Anu" to assistantName, "Friday" to "Friday", "Venom" to "Venom").forEach { (cat, displayCat) ->
                     val isCatSelected = selectedCategory.equals(cat, ignoreCase = true)
                     Box(
                         modifier = Modifier
@@ -179,7 +180,7 @@ fun AnuVoicePickerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = cat,
+                            text = displayCat,
                             fontSize = 12.5.sp,
                             fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Normal,
                             color = if (isCatSelected) Color.White else colors.textSecondary

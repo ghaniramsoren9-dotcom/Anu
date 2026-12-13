@@ -21,6 +21,7 @@ fun AnuAdvancedSettingsScreen(
     onBack: () -> Unit
 ) {
     val colors = com.ghaniram.zoya.ui.theme.LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -100,7 +101,7 @@ fun AnuAdvancedSettingsScreen(
                     SettingsItemCard(
                         icon = Icons.Outlined.Checklist,
                         title = "Permissions",
-                        subtitle = "Grant the access Anu's features need",
+                        subtitle = "Grant the access $assistantName's features need",
                         onClick = { onNavigate(SettingsScreenDestination.PERMISSIONS) }
                     )
                 }

@@ -48,6 +48,14 @@ class AnuSettingsRuntimeObserver(context: Context) : SharedPreferences.OnSharedP
             key == "assistant_name" || key == "user_name" || key == "user_gender"
         ) {
             handler.postDelayed({
+                if (key == "assistant_name" && ZoyaSessionManager.state.value.connectionState != ConnectionState.DISCONNECTED) {
+                    runCatching {
+                        ContextCompat.startForegroundService(
+                            appContext,
+                            android.content.Intent(appContext, ZoyaForegroundService::class.java).setAction(ZoyaForegroundService.ACTION_REFRESH)
+                        )
+                    }
+                }
                 if (ZoyaSessionManager.state.value.connectionState != ConnectionState.DISCONNECTED) {
                     ZoyaSessionManager.reconnectForCriticalSettings()
                 }

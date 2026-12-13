@@ -45,6 +45,7 @@ fun AnuConnectorsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var activeConnectors by remember { mutableStateOf(store.connectedAccounts) }
@@ -249,7 +250,7 @@ fun AnuConnectorsScreen(
             item {
                 Spacer(Modifier.height(8.dp))
                 SettingsTipBanner(
-                    text = "Connector credentials stay on this phone, encrypted. Anu never sends them anywhere, and disconnecting deletes them."
+                    text = "Connector credentials stay on this phone, encrypted. $assistantName never sends them anywhere, and disconnecting deletes them."
                 )
             }
         }
@@ -270,7 +271,7 @@ fun AnuConnectorsScreen(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = if (isGitHub) "Allows Anu to browse repos, create code files, and push commits"
+                        text = if (isGitHub) "Allows $assistantName to browse repos, create code files, and push commits"
                                else "Secure direct integration with ${item.name}",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary

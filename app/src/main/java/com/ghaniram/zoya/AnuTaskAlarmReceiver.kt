@@ -44,13 +44,14 @@ class AnuTaskAlarmReceiver : BroadcastReceiver() {
         private fun showNotification(context: Context, taskId: String, title: String, timeLabel: String) {
             runCatching {
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val assistantName = runCatching { AnuSettingsStore.getInstance(context).resolvedAssistantName() }.getOrDefault("Anu")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val channel = NotificationChannel(
                         CHANNEL_ID,
-                        "Anu Task Reminders",
+                        "$assistantName Task Reminders",
                         NotificationManager.IMPORTANCE_HIGH
                     ).apply {
-                        description = "Notifications for scheduled Anu task reminders and alarms"
+                        description = "Notifications for scheduled $assistantName task reminders and alarms"
                         enableLights(true)
                         enableVibration(true)
                     }
@@ -73,7 +74,7 @@ class AnuTaskAlarmReceiver : BroadcastReceiver() {
 
                 val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                    .setContentTitle("⏰ Anu Reminder")
+                    .setContentTitle("⏰ $assistantName Reminder")
                     .setContentText(contentText)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)

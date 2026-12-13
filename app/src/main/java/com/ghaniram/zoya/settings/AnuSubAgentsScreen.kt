@@ -54,6 +54,7 @@ fun AnuSubAgentsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var modelsOrderState by remember { mutableStateOf(store.codingModelsOrder) }
     var customProvidersState by remember { mutableStateOf(store.customProvidersEnabled) }
     var geminiProviderActive by remember { mutableStateOf(store.defaultGeminiProviderActive) }
@@ -249,7 +250,7 @@ fun AnuSubAgentsScreen(
 
                     Spacer(Modifier.height(10.dp))
                     SettingsTipBanner(
-                        text = "Models are evaluated sequentially. If rate limit or error occurs, Anu seamlessly falls back to the next model in the list."
+                        text = "Models are evaluated sequentially. If rate limit or error occurs, $assistantName seamlessly falls back to the next model in the list."
                     )
                 }
             }

@@ -38,10 +38,11 @@ object CapabilityRegistry {
             if (connected) State.TRUE else State.PARTIAL,
             if (connected) "Live agent session is connected" else "Agent runtime is idle/disconnected")
 
+        val assistantName = store.resolvedAssistantName()
         val accessibility = isAccessibilityEnabled(app)
         put("accessibility", "Accessibility", accessibility, accessibility,
             if (accessibility) State.TRUE else State.DISABLED,
-            if (accessibility) "AccessibilityService is enabled" else "Enable Anu Accessibility Service")
+            if (accessibility) "AccessibilityService is enabled" else "Enable $assistantName Accessibility Service")
 
         val screenReady = accessibility
         put("screen_awareness", "Screen Awareness", store.proactiveAnu, screenReady,
@@ -75,9 +76,9 @@ object CapabilityRegistry {
                 else -> "Wake Word requires microphone permission"
             })
 
-        put("proactive", "Proactive Anu", store.proactiveAnu, store.proactiveAnu,
+        put("proactive", "Proactive $assistantName", store.proactiveAnu, store.proactiveAnu,
             if (store.proactiveAnu) State.TRUE else State.DISABLED,
-            if (store.proactiveAnu) "Proactive runtime is enabled" else "Proactive Anu is OFF")
+            if (store.proactiveAnu) "Proactive runtime is enabled" else "Proactive $assistantName is OFF")
 
         val notifications = isNotificationListenerEnabled(app)
         put("notifications", "Notification Automation", notifications, notifications,

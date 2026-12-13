@@ -33,6 +33,7 @@ fun AnuBehaviourScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var floatingOrbState by remember { mutableStateOf(store.floatingOrbEnabled) }
     var edgeGlowState by remember { mutableStateOf(store.edgeGlowEnabled) }
     var echoGuardState by remember { mutableStateOf(store.echoGuardEnabled) }
@@ -93,7 +94,7 @@ fun AnuBehaviourScreen(
                     Spacer(Modifier.height(10.dp))
                     SettingsToggleRow(
                         title = "Edge glow",
-                        subtitle = "Animated frame around the screen while Anu is live",
+                        subtitle = "Animated frame around the screen while $assistantName is live",
                         checked = edgeGlowState,
                         onCheckedChange = {
                             edgeGlowState = it
@@ -111,19 +112,19 @@ fun AnuBehaviourScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Screen Vision", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Let Anu inspect the actual screen pixels, including images, video and games.", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("Let $assistantName inspect the actual screen pixels, including images, video and games.", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(10.dp))
 
                     SettingsToggleRow(
                         title = "Screen Vision",
-                        subtitle = "OFF: no screen frames are uploaded. ON: Anu samples changed screen frames while the Live session is active.",
+                        subtitle = "OFF: no screen frames are uploaded. ON: $assistantName samples changed screen frames while the Live session is active.",
                         checked = screenRecordingState,
                         onCheckedChange = {
                             screenRecordingState = it
                             store.screenRecordingMode = it
                             Toast.makeText(
                                 context,
-                                if (it) "Screen Vision ON — Anu can see screen images, video and games." else "Screen Vision OFF — screen frames are not uploaded.",
+                                if (it) "Screen Vision ON — $assistantName can see screen images, video and games." else "Screen Vision OFF — screen frames are not uploaded.",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -143,7 +144,7 @@ fun AnuBehaviourScreen(
 
                     SettingsToggleRow(
                         title = "Echo guard",
-                        subtitle = "Mute the mic while Anu speaks so she doesn't reply to herself",
+                        subtitle = "Mute the mic while $assistantName speaks so she doesn't reply to herself",
                         checked = echoGuardState,
                         onCheckedChange = {
                             echoGuardState = it
@@ -170,7 +171,7 @@ fun AnuBehaviourScreen(
                         onCheckedChange = {
                             startOnBootState = it
                             store.startOnBoot = it
-                            Toast.makeText(context, if (it) "Anu will start on device boot" else "Boot startup disabled", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, if (it) "$assistantName will start on device boot" else "Boot startup disabled", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }

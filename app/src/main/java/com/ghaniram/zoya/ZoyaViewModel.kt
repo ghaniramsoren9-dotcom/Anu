@@ -122,12 +122,13 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
                 ZoyaLanguage.SANTALI -> "Respond in natural Santali."
                 ZoyaLanguage.ENGLISH -> "Respond in clear natural English."
             }
+            val assistantName = AnuSettingsStore.getInstance(getApplication()).resolvedAssistantName()
             ZoyaSessionManager.sendText(
                 "[LIVE CAMERA VISION] $prompt $language " +
                     "Use the latest camera frame as your only visual evidence. " +
-                    "Answer aloud as Anu. Do not use screen/accessibility data and do not invent anything outside the visible camera frame."
+                    "Answer aloud as $assistantName. Do not use screen/accessibility data and do not invent anything outside the visible camera frame."
             )
-            withContext(Dispatchers.Main) { onComplete?.invoke("Anu is analyzing the live camera view and will answer aloud.") }
+            withContext(Dispatchers.Main) { onComplete?.invoke("$assistantName is analyzing the live camera view and will answer aloud.") }
         }
     }
 

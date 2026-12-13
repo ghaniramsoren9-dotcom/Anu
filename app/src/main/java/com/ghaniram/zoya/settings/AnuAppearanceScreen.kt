@@ -40,6 +40,7 @@ fun AnuAppearanceScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var orbStyleState by remember { mutableStateOf(store.orbStyle) }
     var orbColorState by remember { mutableStateOf(store.orbColorName) }
     var orbSizeState by remember { mutableStateOf(store.orbSizeDp) }
@@ -117,13 +118,13 @@ fun AnuAppearanceScreen(
             // Orb Style Header
             item {
                 Text("The orb", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                Text("How Anu looks on screen", fontSize = 11.5.sp, color = colors.textSecondary)
+                Text("How $assistantName looks on screen", fontSize = 11.5.sp, color = colors.textSecondary)
             }
 
             // Orb Style Options
             listOf(
-                Triple("Anu 2047", "Her signature — dynamic multi-ring energy field", "Anu 2047"),
-                Triple("Anu Nova", "Concentric pulsing holographic rings", "Anu Nova"),
+                Triple("$assistantName 2047", "Her signature — dynamic multi-ring energy field", "Anu 2047"),
+                Triple("$assistantName Nova", "Concentric pulsing holographic rings", "Anu Nova"),
                 Triple("J.A.R.V.I.S.", "Geometric high-tech tactical sphere wireframe", "J.A.R.V.I.S.")
             ).forEach { (title, desc, key) ->
                 item {

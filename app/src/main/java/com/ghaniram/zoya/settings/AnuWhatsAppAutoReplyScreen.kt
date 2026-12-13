@@ -27,6 +27,7 @@ fun AnuWhatsAppAutoReplyScreen(
     onBack: () -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var autoReplyEnabled by remember { mutableStateOf(store.whatsAppAutoReplyEnabled) }
     var onlyWhileAsleep by remember { mutableStateOf(store.replyOnlyWhileAsleep) }
     var includeGroups by remember { mutableStateOf(store.replyIncludeGroups) }
@@ -58,7 +59,7 @@ fun AnuWhatsAppAutoReplyScreen(
             // Explanatory Banner
             item {
                 SettingsTipBanner(
-                    text = "When this is on, Anu answers incoming WhatsApp messages for you — while she is asleep and while the phone is locked. The reply is written by a helper model following your instructions below and sent through WhatsApp's own notification reply. Notification access is required."
+                    text = "When this is on, $assistantName answers incoming WhatsApp messages for you — while she is asleep and while the phone is locked. The reply is written by a helper model following your instructions below and sent through WhatsApp's own notification reply. Notification access is required."
                 )
             }
 
@@ -76,7 +77,7 @@ fun AnuWhatsAppAutoReplyScreen(
 
                     Spacer(Modifier.height(8.dp))
                     SettingsToggleRow(
-                        title = "Only while Anu is asleep",
+                        title = "Only while $assistantName is asleep",
                         checked = onlyWhileAsleep,
                         onCheckedChange = {
                             onlyWhileAsleep = it
@@ -127,7 +128,7 @@ fun AnuWhatsAppAutoReplyScreen(
                             fallbackNoInternetState = it
                             store.replyFallbackNoInternet = it
                         },
-                        placeholder = "Abhi busy hoon, thodi der me reply karta hoon."
+                        placeholder = "Busy right now, will reply soon."
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -139,7 +140,7 @@ fun AnuWhatsAppAutoReplyScreen(
                             signatureNoteState = it
                             store.replySignatureNote = it
                         },
-                        placeholder = "- Anu (auto-reply)"
+                        placeholder = "- $assistantName (auto-reply)"
                     )
                 }
             }
@@ -196,7 +197,7 @@ fun AnuWhatsAppAutoReplyScreen(
 
                     Spacer(Modifier.height(10.dp))
                     SettingsTipBanner(
-                        text = "Anu never answers any message that looks like an OTP, a bank alert, or any one-time security code."
+                        text = "$assistantName never answers any message that looks like an OTP, a bank alert, or any one-time security code."
                     )
                 }
             }

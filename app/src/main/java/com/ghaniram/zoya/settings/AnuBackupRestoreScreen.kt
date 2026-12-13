@@ -34,6 +34,7 @@ fun AnuBackupRestoreScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var lastBackupStatus by remember { mutableStateOf<String?>(null) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreJsonInput by remember { mutableStateOf("") }
@@ -67,7 +68,7 @@ fun AnuBackupRestoreScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("What gets backed up", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Everything Anu has learned about you", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("Everything $assistantName has learned about you", fontSize = 11.5.sp, color = colors.textSecondary)
 
                     Spacer(Modifier.height(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,7 +132,7 @@ fun AnuBackupRestoreScreen(
                                     putExtra(Intent.EXTRA_TEXT, json)
                                     type = "application/json"
                                 }
-                                val shareIntent = Intent.createChooser(sendIntent, "Share Anu Backup")
+                                val shareIntent = Intent.createChooser(sendIntent, "Share $assistantName Backup")
                                 context.startActivity(shareIntent)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.chipBackground),

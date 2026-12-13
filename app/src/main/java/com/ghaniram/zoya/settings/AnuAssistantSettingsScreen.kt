@@ -37,6 +37,7 @@ fun AnuAssistantSettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
 
     var assistantNameState by remember { mutableStateOf(store.assistantName) }
     var personaState by remember { mutableStateOf(store.persona) }
@@ -59,7 +60,7 @@ fun AnuAssistantSettingsScreen(
             .background(colors.background)
     ) {
         SettingsTopBar(
-            title = "Anu Assistant",
+            title = "$assistantName Assistant",
             onBack = onBack
         )
 
@@ -85,6 +86,9 @@ fun AnuAssistantSettingsScreen(
                         onValueChange = {
                             assistantNameState = it
                             store.assistantName = it
+                            if (!store.hasCustomDrivingAutoReplyText()) {
+                                drivingReplyTextState = store.drivingAutoReplyText
+                            }
                             ZoyaSessionManager.onSettingsUpdated()
                         },
                         placeholder = "Anu"
@@ -115,7 +119,8 @@ fun AnuAssistantSettingsScreen(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(personaState, color = colors.textPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            val displayPersona = if (personaState == "Anu") assistantName else personaState
+                            Text(displayPersona, color = colors.textPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
                             Icon(Icons.Outlined.ArrowDropDown, null, tint = colors.textSecondary)
                         }
                     }
@@ -125,8 +130,9 @@ fun AnuAssistantSettingsScreen(
                         onDismissRequest = { showPersonaDropdown = false }
                     ) {
                         listOf("Anu", "Friendly", "Professional", "Chill", "Empathetic", "Inquisitive").forEach { p ->
+                            val label = if (p == "Anu") assistantName else p
                             DropdownMenuItem(
-                                text = { Text(p, color = colors.textPrimary) },
+                                text = { Text(label, color = colors.textPrimary) },
                                 onClick = {
                                     personaState = p
                                     store.persona = p
@@ -147,12 +153,12 @@ fun AnuAssistantSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Girlfriend mode", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Anu's affectionate companion mode", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("$assistantName's affectionate companion mode", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     SettingsToggleRow(
                         title = "Enable girlfriend mode",
-                        subtitle = "Anu speaks like a loving, caring companion — warm, sweet, and supportive.",
+                        subtitle = "$assistantName speaks like a loving, caring companion — warm, sweet, and supportive.",
                         checked = girlfriendModeState,
                         onCheckedChange = {
                             girlfriendModeState = it
@@ -176,11 +182,11 @@ fun AnuAssistantSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Memory", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("What Anu is allowed to remember", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("What $assistantName is allowed to remember", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     SettingsToggleRow(
-                        title = "Let Anu remember on her own",
+                        title = "Let $assistantName remember on her own",
                         subtitle = "She saves durable things she picks up — people, preferences, routine.",
                         checked = rememberOnHerOwnState,
                         onCheckedChange = {
@@ -238,7 +244,7 @@ fun AnuAssistantSettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Category: ${store.selectedVoiceCategory}",
+                                    text = "Category: ${if (store.selectedVoiceCategory == "Anu") assistantName else store.selectedVoiceCategory}",
                                     color = colors.textSecondary,
                                     fontSize = 11.sp
                                 )
@@ -312,12 +318,12 @@ fun AnuAssistantSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Auto start", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("What the wake word does after you stop Anu", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("What the wake word does after you stop $assistantName", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     SettingsToggleRow(
                         title = "Bring the wake word back after a stop",
-                        subtitle = "The mic button switches Anu off completely — nothing listens until you press it again.",
+                        subtitle = "The mic button switches $assistantName off completely — nothing listens until you press it again.",
                         checked = wakeWordBackState,
                         onCheckedChange = {
                             wakeWordBackState = it
@@ -338,7 +344,7 @@ fun AnuAssistantSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.AutoAwesome, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Proactive Anu", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        Text("Proactive $assistantName", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text("Let her start conversations on her own", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
@@ -362,7 +368,7 @@ fun AnuAssistantSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Call announcement", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Anu announces incoming calls and lets you answer hands-free", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("$assistantName announces incoming calls and lets you answer hands-free", fontSize = 11.5.sp, color = colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
 
                     SettingsToggleRow(
@@ -377,7 +383,7 @@ fun AnuAssistantSettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     SettingsToggleRow(
                         title = "Keep my ringtone playing",
-                        subtitle = "Anu turns ringtone down while announcing. Switch this on to keep hearing it underneath her.",
+                        subtitle = "$assistantName turns ringtone down while announcing. Switch this on to keep hearing it underneath her.",
                         checked = keepRingtoneState,
                         onCheckedChange = {
                             keepRingtoneState = it

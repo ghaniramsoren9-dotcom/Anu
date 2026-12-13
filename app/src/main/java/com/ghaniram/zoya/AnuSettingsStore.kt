@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Central persistent store for all Anu settings, options, configurations, and triggers.
@@ -30,8 +31,18 @@ class AnuSettingsStore private constructor(context: Context) {
     // PERSONAL
     // -------------------------------------------------------------
     var userName: String
-        get() = prefs.getString("user_name", "Ghaniram") ?: "Ghaniram"
+        get() = prefs.getString("user_name", "") ?: ""
         set(value) { prefs.edit().putString("user_name", value).apply(); notifyChanged() }
+
+    fun resolvedUserName(): String = userName.trim()
+
+    fun resolvedUserNameOr(fallback: String): String = userName.trim().ifBlank { fallback }
+
+    @Composable
+    fun rememberUserName(): String {
+        val version by stateVersion.collectAsState()
+        return remember(version) { resolvedUserName() }
+    }
 
     var userGender: String
         get() = prefs.getString("user_gender", "Male") ?: "Male"
@@ -46,7 +57,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("music_app", value).apply(); notifyChanged() }
 
     var favoriteSong: String
-        get() = prefs.getString("favorite_song", "Bye Bye") ?: "Bye Bye"
+        get() = prefs.getString("favorite_song", "") ?: ""
         set(value) { prefs.edit().putString("favorite_song", value).apply(); notifyChanged() }
 
     var customGeminiKey: String
@@ -67,6 +78,24 @@ class AnuSettingsStore private constructor(context: Context) {
     var assistantName: String
         get() = prefs.getString("assistant_name", "Anu") ?: "Anu"
         set(value) { prefs.edit().putString("assistant_name", value).apply(); notifyChanged() }
+
+    fun resolvedAssistantName(): String = assistantName.trim().ifBlank { "Anu" }
+
+    fun resolvedOrbLabel(): String = resolvedAssistantName().uppercase(Locale.ROOT)
+
+    @Composable
+    fun rememberAssistantName(): String {
+        val version by stateVersion.collectAsState()
+        return remember(version) { resolvedAssistantName() }
+    }
+
+    @Composable
+    fun rememberOrbLabel(): String {
+        val version by stateVersion.collectAsState()
+        return remember(version) { resolvedOrbLabel() }
+    }
+
+    fun hasCustomDrivingAutoReplyText(): Boolean = prefs.contains("driving_auto_reply_text")
 
     var persona: String
         get() = prefs.getString("persona", "Anu") ?: "Anu"
@@ -117,10 +146,8 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("driving_mode_reject_calls", value).apply(); notifyChanged() }
 
     var drivingAutoReplyText: String
-        get() = prefs.getString(
-            "driving_auto_reply_text",
-            "{name} abhi drive kar rahe hain, isliye call nahi utha paye. Free hote hi call karenge. - Anu (auto reply)"
-        ) ?: "{name} abhi drive kar rahe hain, isliye call nahi utha paye. Free hote hi call karenge. - Anu (auto reply)"
+        get() = prefs.getString("driving_auto_reply_text", null)
+            ?: "{name} abhi drive kar rahe hain, isliye call nahi utha paye. Free hote hi call karenge. - ${resolvedAssistantName()} (auto reply)"
         set(value) { prefs.edit().putString("driving_auto_reply_text", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
@@ -195,8 +222,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("email_sender_name", value).apply(); notifyChanged() }
 
     var emailSignature: String
-        get() = prefs.getString("email_signature", "Regards,\nYour Name\n+91 90000 00000")
-            ?: "Regards,\nYour Name\n+91 90000 00000"
+        get() = prefs.getString("email_signature", "") ?: ""
         set(value) { prefs.edit().putString("email_signature", value).apply(); notifyChanged() }
 
     var emailSmtpHost: String
@@ -266,8 +292,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("social_platform", value).apply(); notifyChanged() }
 
     var socialCaptionVoice: String
-        get() = prefs.getString("social_caption_voice", "funny, seedha simple, motivational")
-            ?: "funny, seedha simple, motivational"
+        get() = prefs.getString("social_caption_voice", "") ?: ""
         set(value) { prefs.edit().putString("social_caption_voice", value).apply(); notifyChanged() }
 
     var dailyStoryEnabled: Boolean
@@ -567,12 +592,12 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("reply_instructions", value).apply(); notifyChanged() }
 
     var replyFallbackNoInternet: String
-        get() = prefs.getString("reply_fallback_no_internet", "Abhi busy hoon, thodi der me reply karta hoon.")
-            ?: "Abhi busy hoon, thodi der me reply karta hoon."
+        get() = prefs.getString("reply_fallback_no_internet", "") ?: ""
         set(value) { prefs.edit().putString("reply_fallback_no_internet", value).apply(); notifyChanged() }
 
     var replySignatureNote: String
-        get() = prefs.getString("reply_signature_note", "- Anu (auto-reply)") ?: "- Anu (auto-reply)"
+        get() = prefs.getString("reply_signature_note", null)
+            ?: "- ${resolvedAssistantName()} (auto-reply)"
         set(value) { prefs.edit().putString("reply_signature_note", value).apply(); notifyChanged() }
 
     var replyOnlyChats: String
@@ -580,7 +605,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("reply_only_chats", value).apply(); notifyChanged() }
 
     var replyNeverChats: String
-        get() = prefs.getString("reply_never_chats", "Mummy, Boss") ?: "Mummy, Boss"
+        get() = prefs.getString("reply_never_chats", "") ?: ""
         set(value) { prefs.edit().putString("reply_never_chats", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
@@ -669,6 +694,7 @@ class AnuSettingsStore private constructor(context: Context) {
         root.put("sos_contacts", sosArray)
 
         val settingsObj = JSONObject()
+        settingsObj.put("assistantName", resolvedAssistantName())
         settingsObj.put("userName", userName)
         settingsObj.put("userGender", userGender)
         settingsObj.put("musicApp", musicApp)

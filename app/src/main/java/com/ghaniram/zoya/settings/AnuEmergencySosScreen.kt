@@ -34,6 +34,7 @@ fun AnuEmergencySosScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var countryCodeState by remember { mutableStateOf(store.sosCountryCode) }
     var contactsList by remember { mutableStateOf(store.getSosContacts()) }
 
@@ -115,7 +116,7 @@ fun AnuEmergencySosScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Favorite & SOS contacts", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Anu can call or SMS these contacts in emergency", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("$assistantName can call or SMS these contacts in emergency", fontSize = 11.5.sp, color = colors.textSecondary)
 
                     Spacer(Modifier.height(14.dp))
                     if (contactsList.isEmpty()) {

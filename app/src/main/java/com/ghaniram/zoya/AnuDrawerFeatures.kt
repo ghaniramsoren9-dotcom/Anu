@@ -62,6 +62,9 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var extraRoute by rememberSaveable { mutableStateOf<AnuDrawerRoute?>(null) }
     val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micGranted = granted; if (granted) viewModel.connect() }
@@ -128,7 +131,7 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
             enter = fadeIn(tween(360)) + slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(420, easing = FastOutSlowInEasing)),
             exit = fadeOut(tween(300)) + slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(340, easing = FastOutSlowInEasing))
         ) {
-            AnuSideDrawer(currentTab, { drawerOpen = false }) { route ->
+            AnuSideDrawer(currentTab, assistantName, orbLabel, { drawerOpen = false }) { route ->
                 drawerOpen = false
                 when (route) {
                     AnuDrawerRoute.HOME -> currentTab = AnuNavTab.HOME
@@ -143,13 +146,13 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
         }
 
         when (extraRoute) {
-            AnuDrawerRoute.MEMORIES -> AnuInfoDialog("Memories", { extraRoute = null }) { Text("Anu memory controls use the existing local memory system.", color = colors.textSecondary); Button({ viewModel.clearMemories(); extraRoute = null }) { Text("Clear memories") } }
+            AnuDrawerRoute.MEMORIES -> AnuInfoDialog("Memories", { extraRoute = null }) { Text("$assistantName memory controls use the existing local memory system.", color = colors.textSecondary); Button({ viewModel.clearMemories(); extraRoute = null }) { Text("Clear memories") } }
             AnuDrawerRoute.DOCUMENTS -> AnuDocumentsDialog(viewModel) { extraRoute = null }
             AnuDrawerRoute.STUDY -> AnuStudyWhiteboardDialog(viewModel) { extraRoute = null }
-            AnuDrawerRoute.MARKETS -> AnuInfoDialog("Markets", { extraRoute = null }) { Text("Ask Anu in Chat for market research, comparisons, watchlists or explanations.", color = colors.textSecondary); Button({ extraRoute = null; currentTab = AnuNavTab.CHAT; viewModel.sendText("Open my markets workspace and help me with market research.") }) { Text("Ask Anu") } }
-            AnuDrawerRoute.RULES -> AnuInfoDialog("Anu Rules", { extraRoute = null }) { Text("Anu follows the existing assistant, safety and device-permission rules.", color = colors.textSecondary) }
+            AnuDrawerRoute.MARKETS -> AnuInfoDialog("Markets", { extraRoute = null }) { Text("Ask $assistantName in Chat for market research, comparisons, watchlists or explanations.", color = colors.textSecondary); Button({ extraRoute = null; currentTab = AnuNavTab.CHAT; viewModel.sendText("Open my markets workspace and help me with market research.") }) { Text("Ask $assistantName") } }
+            AnuDrawerRoute.RULES -> AnuInfoDialog("$assistantName Rules", { extraRoute = null }) { Text("$assistantName follows the existing assistant, safety and device-permission rules.", color = colors.textSecondary) }
             AnuDrawerRoute.PRIVACY -> AnuInfoDialog("Privacy Policy", { extraRoute = null }) { Text("Selected documents are read locally and only the extracted content required for the requested analysis is sent to Gemini using the configured API key.", color = colors.textSecondary) }
-            AnuDrawerRoute.ABOUT -> AnuInfoDialog("About Anu", { extraRoute = null }) { Text("Anu — your personal AI assistant.", color = colors.textPrimary) }
+            AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) { Text("$assistantName — your personal AI assistant.", color = colors.textPrimary) }
             AnuDrawerRoute.UPGRADE -> AnuInfoDialog("Upgrade", { extraRoute = null }) { Text("Upgrade options are shown without changing existing assistant configuration.", color = colors.textSecondary) }
             AnuDrawerRoute.NOTIFICATIONS -> AnuInfoDialog("Notifications", { extraRoute = null }) { Text("Notification access remains controlled by Android Settings.", color = colors.textSecondary) }
             else -> Unit
@@ -158,16 +161,16 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
 }
 
 @Composable
-private fun AnuSideDrawer(selectedTab: AnuNavTab, onDismiss: () -> Unit, onRoute: (AnuDrawerRoute) -> Unit) {
+private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabel: String, onDismiss: () -> Unit, onRoute: (AnuDrawerRoute) -> Unit) {
     val colors = LocalAnuColors.current
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)).clickable { onDismiss() })
         Surface(Modifier.fillMaxHeight().widthIn(max = 360.dp).fillMaxWidth(0.82f), color = colors.cardBackground, shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), shadowElevation = 12.dp) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { Text("ANU", color = colors.accentPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp)) }
+                item { Text(orbLabel, color = colors.accentPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp)) }
                 item { Text("HOME", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
-                item { drawerEntry("Anu Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
+                item { drawerEntry("$assistantName Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
                 item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
                 item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -176,7 +179,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, onDismiss: () -> Unit, onRoute
                 item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) } }
                 item { Text("SYSTEM", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Settings", Icons.Default.Settings, selectedTab == AnuNavTab.SETTINGS, colors) { onRoute(AnuDrawerRoute.SETTINGS) } }
-                item { drawerEntry("Anu Rules", Icons.Default.VerifiedUser, false, colors) { onRoute(AnuDrawerRoute.RULES) } }
+                item { drawerEntry("$assistantName Rules", Icons.Default.VerifiedUser, false, colors) { onRoute(AnuDrawerRoute.RULES) } }
                 item { drawerEntry("PC ↔ Phone", Icons.Default.SwapHoriz, false, colors) { onRoute(AnuDrawerRoute.CONTROL) } }
                 item { Text("OTHER", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Privacy Policy", Icons.Default.Lock, false, colors) { onRoute(AnuDrawerRoute.PRIVACY) } }
@@ -243,6 +246,7 @@ internal object AnuDocumentContextStore {
 @Composable
 private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -277,7 +281,7 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
             AnuDocumentContextStore.save(context, record.name, content)
             viewModel.onDocumentContextUpdated()
             documents = AnuDocumentStore.list(context)
-            status = "Document saved. Ask Anu about it in Chat."
+            status = "Document saved. Ask $assistantName about it in Chat."
             busy = false
         }
     }
@@ -299,7 +303,7 @@ private fun AnuDocumentsDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
                     }
                 }
                 Text(
-                    "Upload up to 250 MB. Anu saves the original file in Documents/Anu and extracts readable content for Chat.",
+                    "Upload up to 250 MB. $assistantName saves the original file in Documents/Anu and extracts readable content for Chat.",
                     color = colors.textSecondary
                 )
                 if (status.isNotBlank()) Text(status, color = colors.textSecondary)
@@ -374,6 +378,7 @@ private data class AnuBoardStroke(
 @Composable
 private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
     val strokes = remember { mutableStateListOf<AnuBoardStroke>() }
@@ -398,7 +403,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
         strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size), Offset(cx - size, cy + size), Offset(cx + size, cy + size), Offset(cx, cy - size)), selectedColor, 6f, AnuBoardTool.PEN))
         strokes.add(AnuBoardStroke(listOf(Offset(cx - size * 0.82f, cy + size * 0.88f), Offset(cx + size * 0.82f, cy + size * 0.88f)), Color(0xFF10B981), 8f, AnuBoardTool.HIGHLIGHTER))
         strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size * 0.75f), Offset(cx, cy + size * 0.65f)), Color(0xFFF59E0B), 5f, AnuBoardTool.ARROW))
-        result = "Anu is demonstrating the concept on the board. Ask a question below to continue the lesson."
+        result = "$assistantName is demonstrating the concept on the board. Ask a question below to continue the lesson."
     }
 
     fun makeBitmap(): Bitmap {
@@ -427,7 +432,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Study / Whiteboard", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("Draw, teach, gesture and explain with Anu.", color = colors.textSecondary, fontSize = 13.sp)
+                        Text("Draw, teach, gesture and explain with $assistantName.", color = colors.textSecondary, fontSize = 13.sp)
                     }
                     IconButton(onClick = onClose, enabled = !analyzing) { Icon(Icons.Default.Close, "Close", tint = colors.textSecondary) }
                 }
@@ -485,7 +490,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { addTeachingDemo() }, Modifier.weight(1f), enabled = !analyzing) { Text("Anu Teach on Board") }
+                    OutlinedButton(onClick = { addTeachingDemo() }, Modifier.weight(1f), enabled = !analyzing) { Text("$assistantName Teach on Board") }
                     Button(onClick = {
                         if (strokes.isEmpty()) { Toast.makeText(context, "Draw something first.", Toast.LENGTH_SHORT).show(); return@Button }
                         analyzing = true
@@ -497,10 +502,10 @@ private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Un
                             override fun onSuccess(text: String) { scope.launch { result = text; analyzing = false; viewModel.sendText("[STUDY / WHITEBOARD ANALYSIS]\n$text\n\nExplain the result naturally and step by step to the student.") } }
                             override fun onError(message: String) { scope.launch { result = message; analyzing = false } }
                         })
-                    }, Modifier.weight(1f), enabled = !analyzing) { Text(if (analyzing) "Analyzing…" else "Ask Anu") }
+                    }, Modifier.weight(1f), enabled = !analyzing) { Text(if (analyzing) "Analyzing…" else "Ask $assistantName") }
                 }
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask Anu: solve this, explain it, make notes…") }, maxLines = 3)
+                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask $assistantName: solve this, explain it, make notes…") }, maxLines = 3)
                 if (result.isNotBlank()) Surface(Modifier.fillMaxWidth().heightIn(max = 180.dp), RoundedCornerShape(16.dp), colors.chipBackground) { Text(result, Modifier.padding(12.dp).verticalScroll(rememberScrollState()), color = colors.textPrimary, fontSize = 13.sp) }
             }
         }

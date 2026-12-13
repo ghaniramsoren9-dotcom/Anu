@@ -19,9 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.ui.theme.*
 
 // Expose LocalAnuColors to all files in com.ghaniram.zoya.settings package
@@ -114,6 +117,8 @@ fun SettingsTopBar(
         if (trailingContent != null) {
             trailingContent()
         } else if (showNotificationBell) {
+            val context = LocalContext.current
+            val orbLabel = AnuSettingsStore.getInstance(context).rememberOrbLabel()
             Icon(
                 imageVector = Icons.Outlined.Notifications,
                 contentDescription = "Notifications",
@@ -122,16 +127,25 @@ fun SettingsTopBar(
             )
             Spacer(Modifier.width(10.dp))
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(15.dp),
                 color = colors.accentPrimary,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 30.dp)
+                    .height(30.dp)
+                    .widthIn(max = 96.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = if (orbLabel.length <= 3) 4.dp else 9.dp)
+                ) {
                     Text(
-                        text = "ANU",
+                        text = orbLabel,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -39,6 +39,9 @@ import kotlin.coroutines.resume
 @Composable
 fun AnuSharedLiveVisionScreen(viewModel: ZoyaViewModel) {
     val context = LocalContext.current
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
+    val orbLabel = settingsStore.rememberOrbLabel()
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsState()
     var cameraGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -106,23 +109,23 @@ fun AnuSharedLiveVisionScreen(viewModel: ZoyaViewModel) {
                 }
                 Surface(Modifier.align(Alignment.TopCenter).padding(10.dp), RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = .62f)) {
                     Text(when {
-                        live && state.connectionState == ConnectionState.SPEAKING -> "ANU • SPEAKING"
-                        live && state.connectionState == ConnectionState.LISTENING -> "ANU • SEEING + LISTENING"
-                        live -> "ANU • CONNECTING"
-                        else -> "ANU VISION"
+                        live && state.connectionState == ConnectionState.SPEAKING -> "$orbLabel • SPEAKING"
+                        live && state.connectionState == ConnectionState.LISTENING -> "$orbLabel • SEEING + LISTENING"
+                        live -> "$orbLabel • CONNECTING"
+                        else -> "$orbLabel VISION"
                     }, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(if (live) "Anu is using the camera as her eyes. Talk naturally — no separate Vision chat." else "Let Anu see the real world and talk with you in the same conversation.", color = Color(0xFF9AA4B8), fontSize = 10.sp)
+        Text(if (live) "$assistantName is using the camera as her eyes. Talk naturally — no separate Vision chat." else "Let $assistantName see the real world and talk with you in the same conversation.", color = Color(0xFF9AA4B8), fontSize = 10.sp)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { if (live) live = false; lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
                 Icon(Icons.Filled.Cameraswitch, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("FLIP", fontSize = 10.sp)
             }
             Button(onClick = { if (!cameraGranted) cameraPermission.launch(Manifest.permission.CAMERA) else live = !live }, modifier = Modifier.weight(2f), shape = RoundedCornerShape(24.dp)) {
-                Icon(if (live) Icons.Filled.StopCircle else Icons.Filled.Visibility, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text(if (live) "END LIVE VISION" else "ANU LIVE VISION", fontSize = 10.sp)
+                Icon(if (live) Icons.Filled.StopCircle else Icons.Filled.Visibility, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text(if (live) "END LIVE VISION" else "$orbLabel LIVE VISION", fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(8.dp))

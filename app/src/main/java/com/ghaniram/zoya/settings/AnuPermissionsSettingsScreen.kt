@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 
 data class PermissionItem(
@@ -48,6 +49,7 @@ fun AnuPermissionsSettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
     var refreshTrigger by remember { mutableStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -57,7 +59,7 @@ fun AnuPermissionsSettingsScreen(
     }
 
     val permissionsList = listOf(
-        PermissionItem("assistant", "Default assistant", "Let Anu be your primary voice assistant", isSpecialIntent = true),
+        PermissionItem("assistant", "Default assistant", "Let $assistantName be your primary voice assistant", isSpecialIntent = true),
         PermissionItem("mic", "Microphone", "Voice commands and live speech conversations", Manifest.permission.RECORD_AUDIO),
         PermissionItem("camera", "Camera", "Visual perception, scanning, and multimodal AI", Manifest.permission.CAMERA),
         PermissionItem("calls", "Phone calls", "Make autonomous and requested phone calls", Manifest.permission.CALL_PHONE),
@@ -69,7 +71,7 @@ fun AnuPermissionsSettingsScreen(
         PermissionItem("notif", "App notifications", "Task reminders, status, and alerts", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null),
         PermissionItem("notif_listener", "Notification access", "WhatsApp auto-reply and event reading", isSpecialIntent = true),
         PermissionItem("accessibility", "Accessibility service", "Screen reading, autonomous actions, unlock gestures", isSpecialIntent = true),
-        PermissionItem("battery", "Battery — no optimization", "Keep Anu awake for background triggers", isSpecialIntent = true),
+        PermissionItem("battery", "Battery — no optimization", "Keep $assistantName awake for background triggers", isSpecialIntent = true),
         PermissionItem("overlay", "Display over other apps", "Floating orb and visual head-up display", isSpecialIntent = true)
     )
 
@@ -121,7 +123,7 @@ fun AnuPermissionsSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Anu needs these permissions to do everything for you. Allow only what you want.",
+                    text = "$assistantName needs these permissions to do everything for you. Allow only what you want.",
                     fontSize = 12.sp,
                     color = colors.textSecondary,
                     lineHeight = 16.5.sp

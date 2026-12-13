@@ -16,8 +16,11 @@ import java.util.TimeZone
 
 /** Local device data for explicit user requests: contacts, direct calls, location and India time. */
 class DeviceContactLocationManager(private val app: Application) {
+    private fun assistantName(): String =
+        runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")
+
     fun findContact(query: String): String {
-        if (!has(Manifest.permission.READ_CONTACTS)) return "Contacts permission is not enabled for Anu."
+        if (!has(Manifest.permission.READ_CONTACTS)) return "Contacts permission is not enabled for ${assistantName()}."
         if (query.isBlank()) return "contact name is missing"
         val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
         val matches = mutableListOf<Pair<String, String>>()
@@ -32,8 +35,8 @@ class DeviceContactLocationManager(private val app: Application) {
     fun directCall(query: String): String {
         val raw = query.trim()
         if (raw.isBlank()) return "Please provide the exact contact name or phone number. I will not place a call without a specific target."
-        if (!has(Manifest.permission.READ_CONTACTS)) return "Contacts permission is not enabled for Anu."
-        if (!has(Manifest.permission.CALL_PHONE)) return "Phone call permission is not enabled for Anu."
+        if (!has(Manifest.permission.READ_CONTACTS)) return "Contacts permission is not enabled for ${assistantName()}."
+        if (!has(Manifest.permission.CALL_PHONE)) return "Phone call permission is not enabled for ${assistantName()}."
 
         val compactNumber = raw.filter { it.isDigit() || it == '+' }
         val looksLikeNumber = compactNumber.count { it.isDigit() } >= 5
@@ -73,7 +76,7 @@ class DeviceContactLocationManager(private val app: Application) {
     }
 
     fun currentLocation(): String {
-        if (!has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION)) return "Location permission is not enabled for Anu."
+        if (!has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION)) return "Location permission is not enabled for ${assistantName()}."
         val lm = app.getSystemService(LocationManager::class.java) ?: return "Location service is unavailable."
         val location = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }

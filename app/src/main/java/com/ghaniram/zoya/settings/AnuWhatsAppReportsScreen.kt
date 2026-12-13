@@ -36,6 +36,7 @@ fun AnuWhatsAppReportsScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
+    val assistantName = store.rememberAssistantName()
     var groupInput by remember { mutableStateOf("") }
     var groupsList by remember { mutableStateOf(store.getWhatsAppGroups()) }
     var reportFormats by remember { mutableStateOf(store.getReportFormats()) }
@@ -69,11 +70,11 @@ fun AnuWhatsAppReportsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Your WhatsApp groups", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
-                    Text("Chats Anu must treat as a group", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Text("Chats $assistantName must treat as a group", fontSize = 11.5.sp, color = colors.textSecondary)
 
                     Spacer(Modifier.height(10.dp))
                     SettingsTipBanner(
-                        text = "Anu never posts in a group without reading the exact message to you first and getting a clear yes. That can't be switched off — a message in a work group can't be unsent.",
+                        text = "$assistantName never posts in a group without reading the exact message to you first and getting a clear yes. That can't be switched off — a message in a work group can't be unsent.",
                         isWarning = true
                     )
 
@@ -150,7 +151,7 @@ fun AnuWhatsAppReportsScreen(
                         Text("Report formats", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                     Text(
-                        "${reportFormats.size}/20 saved — Save the message your work group expects, with {curly braces} where values change. Then just say 'us group me report daal do' — Anu asks for the values and formats it.",
+                        "${reportFormats.size}/20 saved — Save the message your work group expects, with {curly braces} where values change. Then just say 'us group me report daal do' — $assistantName asks for the values and formats it.",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary,
                         lineHeight = 16.sp

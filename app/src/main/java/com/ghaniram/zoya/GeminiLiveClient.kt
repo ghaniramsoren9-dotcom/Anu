@@ -21,6 +21,7 @@ class GeminiLiveClient(
     private val apiKey: String,
     private val model: String = "models/gemini-3.1-flash-live-preview",
     private val voiceName: String = "Kore",
+    private val assistantName: String = "Anu",
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
@@ -56,7 +57,7 @@ class GeminiLiveClient(
     fun connect(systemInstruction: String, tools: JSONArray) {
         disconnectSilently()
         if (apiKey.isBlank()) {
-            callbacks.onError("Gemini Live API key is missing. Please add your key in Anu Settings -> Personal.")
+            callbacks.onError("Gemini Live API key is missing. Please add your key in $assistantName Settings -> Personal.")
             callbacks.onDisconnected()
             return
         }
@@ -78,7 +79,7 @@ class GeminiLiveClient(
                     })
                     put("outputAudioTranscription", JSONObject())
                     put("inputAudioTranscription", JSONObject())
-                    put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction + " You are Anu, a proactive personal assistant. You may speak freely and assist the user with any task."))))
+                    put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction + " You are $assistantName, a proactive personal assistant. You may speak freely and assist the user with any task."))))
                     if (tools.length() > 0) put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
                 }
                 if (!ws.send(JSONObject().put("setup", setupConfig).toString())) {
@@ -111,7 +112,7 @@ class GeminiLiveClient(
             if (update.optBoolean("resumable", false)) update.optString("newHandle").takeIf { it.isNotBlank() }?.let { latestResumptionHandle = it }
         }
         json.optJSONObject("goAway")?.let {
-            callbacks.onError("Gemini Live session is renewing; reconnecting Anu…")
+            callbacks.onError("Gemini Live session is renewing; reconnecting $assistantName…")
             webSocket?.close(1000, "Live API GoAway")
             return
         }
