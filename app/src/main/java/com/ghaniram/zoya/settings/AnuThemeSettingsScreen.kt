@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,9 +42,11 @@ data class ThemePresetItem(
  * Theme Customization Screen matching Page 22 of the specification.
  * Interactive live preview card, Light/Dark/System mode selection, presets, typography, and surface shape selector.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnuThemeSettingsScreen(
     store: AnuSettingsStore,
+    listState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -81,11 +85,13 @@ fun AnuThemeSettingsScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
+            contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp)
         ) {
             // Theme Mode Selector (Light / Dark / System Default)
             item {
@@ -97,10 +103,10 @@ fun AnuThemeSettingsScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
                     color = colors.cardBackground,
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+                    border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
+                    shadowElevation = colors.cardElevationDp.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -222,10 +228,10 @@ fun AnuThemeSettingsScreen(
             items(presets, key = { it.name }) { preset ->
                 val isSelected = selectedTheme == preset.name
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
                     color = colors.cardBackground,
-                    border = BorderStroke(1.dp, if (isSelected) preset.accentColor else colors.cardBorder),
-                    shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+                    border = BorderStroke(colors.cardBorderWidthDp.dp, if (isSelected) preset.accentColor else colors.cardBorder),
+                    shadowElevation = colors.cardElevationDp.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
@@ -266,8 +272,11 @@ fun AnuThemeSettingsScreen(
                 SettingsCardContainer {
                     Text("Typeface", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("Inter", "System", "Serif", "Monospace", "Handwritten")) { font ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Inter", "System", "Serif", "Monospace", "Handwritten").forEach { font ->
                             ChoiceChipPill(
                                 label = font,
                                 isSelected = selectedTypeface == font,
@@ -282,8 +291,11 @@ fun AnuThemeSettingsScreen(
                     Spacer(Modifier.height(14.dp))
                     Text("Text Size", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("Compact", "Default", "Large", "Larger")) { sz ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Compact", "Default", "Large", "Larger").forEach { sz ->
                             ChoiceChipPill(
                                 label = sz,
                                 isSelected = selectedTextSize == sz,
@@ -302,8 +314,11 @@ fun AnuThemeSettingsScreen(
                 SettingsCardContainer {
                     Text("Surface Style", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("Flat", "Glass", "Soft", "Clay")) { sty ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Flat", "Glass", "Soft", "Clay").forEach { sty ->
                             ChoiceChipPill(
                                 label = sty,
                                 isSelected = selectedSurfaceStyle == sty,
@@ -318,8 +333,11 @@ fun AnuThemeSettingsScreen(
                     Spacer(Modifier.height(14.dp))
                     Text("Corners", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("Sharp", "Soft", "Rounded", "Pillowy")) { cor ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Sharp", "Soft", "Rounded", "Pillowy").forEach { cor ->
                             ChoiceChipPill(
                                 label = cor,
                                 isSelected = selectedCorners == cor,

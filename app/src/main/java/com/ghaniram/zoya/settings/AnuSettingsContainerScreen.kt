@@ -2,6 +2,7 @@ package com.ghaniram.zoya.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,12 +12,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.ZoyaLanguage
+import com.ghaniram.zoya.ZoyaSessionManager
 import com.ghaniram.zoya.ZoyaUiState
 
 /**
  * Host container for the Anu Settings hierarchy.
- * Keeps the destination stack in saveable state so leaving Settings for Chat/Home
- * and returning later restores the exact settings sub-page instead of HOME.
+ * Preserves destination stack and scroll positions across sub-screens and tabs.
  */
 @Composable
 fun AnuSettingsContainerScreen(
@@ -28,16 +29,23 @@ fun AnuSettingsContainerScreen(
     val context = LocalContext.current
     val store = remember { AnuSettingsStore.getInstance(context) }
 
-    // Store stable enum names rather than enum instances so the stack survives
-    // Compose disposal/recreation and the outer tab's SaveableStateHolder.
     var navNames by rememberSaveable { mutableStateOf(listOf(SettingsScreenDestination.HOME.name)) }
     val navStack = navNames.mapNotNull { name -> runCatching { SettingsScreenDestination.valueOf(name) }.getOrNull() }
         .ifEmpty { listOf(SettingsScreenDestination.HOME) }
     val currentScreen = navStack.last()
+
     val settingsHomeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val advancedListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val themeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val memoryListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    var lastStackSize by remember { mutableIntStateOf(navStack.size) }
+    val isGoingForward = navStack.size >= lastStackSize
+    SideEffect { lastStackSize = navStack.size }
 
     fun navigateTo(dest: SettingsScreenDestination) {
-        navNames = navNames + dest.name
+        if (navNames.lastOrNull() != dest.name) {
+            navNames = navNames + dest.name
+        }
     }
 
     fun navigateBack() {
@@ -52,7 +60,13 @@ fun AnuSettingsContainerScreen(
         AnimatedContent(
             targetState = currentScreen,
             transitionSpec = {
-                fadeIn() togetherWith fadeOut()
+                if (isGoingForward) {
+                    (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 6 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { -it / 6 })
+                } else {
+                    (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { -it / 6 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 6 })
+                }
             },
             label = "settingsNavTransition"
         ) { target ->
@@ -60,6 +74,7 @@ fun AnuSettingsContainerScreen(
                 SettingsScreenDestination.HOME -> AnuSettingsHomeScreen(
                     store = store,
                     listState = settingsHomeListState,
+                    memoriesCount = state.memories.size,
                     onNavigate = { navigateTo(it) }
                 )
                 SettingsScreenDestination.PERSONAL -> AnuPersonalSettingsScreen(
@@ -81,8 +96,26 @@ fun AnuSettingsContainerScreen(
                 SettingsScreenDestination.SOCIAL_MEDIA -> AnuSocialMediaScreen(store = store, onBack = { navigateBack() })
                 SettingsScreenDestination.CONNECTORS -> AnuConnectorsScreen(store = store, onBack = { navigateBack() })
                 SettingsScreenDestination.BACKUP_RESTORE -> AnuBackupRestoreScreen(store = store, state = state, onBack = { navigateBack() })
-                SettingsScreenDestination.ADVANCED -> AnuAdvancedSettingsScreen(store = store, onNavigate = { navigateTo(it) }, onBack = { navigateBack() })
-                SettingsScreenDestination.THEME_CUSTOMIZATION -> AnuThemeSettingsScreen(store = store, onBack = { navigateBack() })
+                SettingsScreenDestination.MEMORY -> AnuMemorySettingsScreen(
+                    store = store,
+                    memories = state.memories,
+                    listState = memoryListState,
+                    onAddMemory = { ZoyaSessionManager.addMemory(it) },
+                    onRemoveMemory = { ZoyaSessionManager.removeMemory(it) },
+                    onClearAll = onClearMemory,
+                    onBack = { navigateBack() }
+                )
+                SettingsScreenDestination.ADVANCED -> AnuAdvancedSettingsScreen(
+                    store = store,
+                    listState = advancedListState,
+                    onNavigate = { navigateTo(it) },
+                    onBack = { navigateBack() }
+                )
+                SettingsScreenDestination.THEME_CUSTOMIZATION -> AnuThemeSettingsScreen(
+                    store = store,
+                    listState = themeListState,
+                    onBack = { navigateBack() }
+                )
                 SettingsScreenDestination.APPEARANCE_ORB -> AnuAppearanceScreen(store = store, onBack = { navigateBack() })
                 SettingsScreenDestination.BEHAVIOUR -> AnuBehaviourScreen(store = store, onBack = { navigateBack() })
                 SettingsScreenDestination.TYPING -> AnuTypingScreen(store = store, onBack = { navigateBack() })

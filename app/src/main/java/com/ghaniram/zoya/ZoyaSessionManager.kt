@@ -129,6 +129,84 @@ object ZoyaSessionManager {
     fun onSettingsUpdated() { if (isConnected()) reconnect() }
     fun reconnectForCriticalSettings() { if (isConnected()) reconnect() }
     fun clearMemories() { ensureInitialized(); scope.launch { repository.clearMemories() }; _state.update { it.copy(memories = emptyList()) } }
+    fun addMemory(fact: String) {
+        ensureInitialized()
+        val clean = fact.trim()
+        if (clean.isBlank()) return
+        scope.launch { repository.saveMemory(clean) }
+    }
+    fun removeMemory(fact: String) {
+        ensureInitialized()
+        val clean = fact.trim()
+        if (clean.isBlank()) return
+        scope.launch { repository.removeMemory(clean) }
+    }
+
+    fun sendSilentChat(text: String) {
+        ensureInitialized()
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        ProactiveEventEngine.noteUserActivity()
+        val userMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, clean, System.currentTimeMillis())
+        val snapshotHistory = _state.value.chatMessages
+        _state.update { it.copy(chatMessages = it.chatMessages + userMsg, error = null, isAnuResponding = true) }
+        scope.launch(Dispatchers.IO) {
+            repository.saveChatMessage(userMsg)
+            val reminderReply = AnuReminderCommand.trySchedule(app, clean)
+            if (reminderReply != null) {
+                val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, "Reminder set: $clean", System.currentTimeMillis())
+                repository.saveChatMessage(replyMsg)
+                _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+                return@launch
+            }
+            val apiKey = runCatching { AnuSettingsStore.getInstance(app).customGeminiKey.trim() }.getOrDefault("")
+            val replyText = if (apiKey.isBlank()) {
+                "Please add your Gemini API key in Settings -> Personal."
+            } else {
+                AnuTextChatClient.generateReply(
+                    apiKey = apiKey,
+                    systemInstruction = buildSystemInstruction(),
+                    history = snapshotHistory + userMsg,
+                    latestUserPrompt = clean,
+                    tools = buildToolDeclarations(),
+                    executeTool = { name, args -> executeTool(name, args) }
+                ).getOrElse { err -> "Could not reply right now: ${err.message ?: "unknown error"}" }
+            }
+            val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
+            repository.saveChatMessage(replyMsg)
+            _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+        }
+    }
+
+    fun sendSilentAttachment(name: String, mimeType: String, bytes: ByteArray, prompt: String) {
+        ensureInitialized()
+        ProactiveEventEngine.noteUserActivity()
+        val cleanPrompt = prompt.trim()
+        val userText = if (cleanPrompt.isBlank()) "[Attachment: $name]" else "[Attachment: $name]\n$cleanPrompt"
+        val userMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, userText, System.currentTimeMillis())
+        _state.update { it.copy(chatMessages = it.chatMessages + userMsg, error = null, isAnuResponding = true) }
+        scope.launch { repository.saveChatMessage(userMsg) }
+
+        val apiKey = runCatching { AnuSettingsStore.getInstance(app).customGeminiKey.trim() }.getOrDefault("")
+        val instruction = if (cleanPrompt.isBlank()) {
+            "Analyze this attachment ($name) and explain the key content clearly in the user's preferred language."
+        } else {
+            cleanPrompt
+        }
+        GeminiVisionClient(apiKey).analyze(bytes, mimeType, instruction, object : GeminiVisionClient.Callback {
+            override fun onSuccess(text: String) {
+                val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, text, System.currentTimeMillis())
+                scope.launch { repository.saveChatMessage(replyMsg) }
+                _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+            }
+
+            override fun onError(message: String) {
+                val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, "Could not analyze $name: $message", System.currentTimeMillis())
+                scope.launch { repository.saveChatMessage(replyMsg) }
+                _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+            }
+        })
+    }
     fun clearChatHistory() { ensureInitialized(); scope.launch { repository.clearChatMessages() }; _state.update { it.copy(chatMessages = emptyList()) } }
     fun dismissError() { ensureInitialized(); _state.update { it.copy(error = null) } }
 
@@ -154,6 +232,13 @@ object ZoyaSessionManager {
                 append("ACTIVE DOCUMENT CONTEXT. The user uploaded this document for later questions. Do NOT display, dump, quote, summarize, or analyze the document merely because it was uploaded. Keep it as private working context and use it only when answering the user's later question. If the question is unrelated, ignore the document. If the requested fact is not present, say so.\n")
                 append(documentContext)
                 append("\nEND ACTIVE DOCUMENT CONTEXT.\n")
+            }
+            val browserSnap = AnuBrowserBridge.state.value
+            if (browserSnap.pageText.isNotBlank()) {
+                append("ACTIVE BUILT-IN BROWSER PAGE:\n")
+                if (browserSnap.title.isNotBlank()) append("Title: ${browserSnap.title}\n")
+                append("URL: ${browserSnap.currentUrl}\n")
+                append("Page text excerpt:\n${browserSnap.pageText.take(6000)}\nEND BUILT-IN BROWSER PAGE.\n")
             }
             append("Use stored history when the user asks what was discussed before. Never invent a memory. If a fact is absent, say it is not in memory.\n")
             append("AUTOMATION VERIFICATION RULES: For any multi-step phone/UI task, treat the user request as a goal, not as a single action. After every UI action, inspect POST_ACTION_SCREEN/readScreen to confirm the expected state. If the expected state is not present, determine what actually happened from the current screen, correct the mistake with the appropriate visible control, and verify again. Do not blindly repeat a failed or wrong action. Continue one verified step at a time until the requested goal is complete. If a step changes the screen unexpectedly, recover from the actual current screen before continuing. Never report the overall task as complete unless the final target state is visibly verified.\n")
@@ -192,10 +277,12 @@ object ZoyaSessionManager {
             }
             override fun onDisconnected() {
                 if (connectionGeneration != generation) return
+                if (!prefs.getBoolean("active", false)) proactivePlaybackOnly = false
                 modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
             override fun onError(message: String) {
                 if (connectionGeneration != generation) return
+                if (!prefs.getBoolean("active", false)) proactivePlaybackOnly = false
                 modelSpeaking = false; audioEngine?.stopRecording(); audioEngine?.flushPlayback(); _state.update { it.copy(error = message, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false, connectionState = if (prefs.getBoolean("active", false)) ConnectionState.CONNECTING else ConnectionState.DISCONNECTED) }; if (prefs.getBoolean("active", false)) scheduleReconnect(generation)
             }
             override fun onAudioChunk(base64Pcm: String) {
@@ -263,7 +350,34 @@ object ZoyaSessionManager {
     private fun executeTool(name: String, args: JSONObject): String {
         AnuVoiceGuardianManager.checkToolAuthorization(app, name)?.let { return it }
         return when (name) {
-        "openWebsite" -> { val url = args.optString("url").trim(); val label = args.optString("name", url); if (url.isBlank()) "invalid URL" else runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Opened website: $label" }.getOrElse { "Failed to open website: ${it.message}" } }
+        "openWebsite" -> {
+            val raw = args.optString("url").trim()
+            if (raw.isBlank()) "invalid URL"
+            else if (raw.startsWith("tel:", true) || raw.startsWith("mailto:", true) || raw.startsWith("whatsapp:", true) || raw.startsWith("intent:", true)) {
+                runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Opened: $raw" }
+                    .getOrElse { "Failed to open link: ${it.message}" }
+            } else {
+                val url = AnuBrowserBridge.open(raw)
+                AnuBrowserBridge.fetchReadableText(url)
+            }
+        }
+        "browseWeb", "searchWeb" -> {
+            val target = args.optString("query").ifBlank { args.optString("url") }.trim()
+            if (target.isBlank()) "Query or URL is empty."
+            else {
+                val url = AnuBrowserBridge.open(target)
+                AnuBrowserBridge.fetchReadableText(url)
+            }
+        }
+        "readBrowserPage", "readBrowser" -> AnuBrowserBridge.readCurrentPageSummary()
+        "saveMemory", "rememberFact" -> {
+            val fact = args.optString("fact").ifBlank { args.optString("text") }.trim()
+            if (fact.isBlank()) "Nothing provided to remember."
+            else {
+                addMemory(fact)
+                "Saved to ${currentAssistantName()} Memory: $fact"
+            }
+        }
         "openApp" -> verifyUiAfterAction(phoneControls.openApp(args.optString("appName")))
         "createTaskReminder", "setReminder", "addTask" -> { val title = args.optString("title").ifBlank { "Reminder" }; val time = args.optString("time").ifBlank { "8:00 PM" }; addTask(title, time); "Successfully created and scheduled task reminder '$title' for $time. It is now saved in the user's Tasks section." }
         "phoneAction", "modifySystem", "systemAction", "controlPhone" -> verifyUiAfterAction(phoneControls.accessibilityAction(args.optString("action").ifBlank { args.optString("command") }, args.optString("text"), args.optString("value").ifBlank { args.optString("percent") }))
@@ -296,14 +410,17 @@ object ZoyaSessionManager {
             }); put("required", JSONArray().put("action"))
         })
         val appTool = JSONObject().put("name", "openApp").put("description", "Open an installed Android app by its visible name. Use the exact appName understood from the user's natural-language request. Do not claim success unless the tool returns opened.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("appName", prop("string", "Visible name of the Android app to open."))); put("required", JSONArray().put("appName")) })
-        val web = JSONObject().put("name", "openWebsite").put("description", "Open a website or web page explicitly requested by the user.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("url", prop("string", "Complete URL to open.")).put("name", prop("string", "Human-readable page/site name."))); put("required", JSONArray().put("url")) })
+        val web = JSONObject().put("name", "openWebsite").put("description", "Open a website or web page inside $assistantName's built-in browser and read its page information so $assistantName can summarize and answer from it.").put("parameters", JSONObject().apply { put("type", "object").put("properties", JSONObject().put("url", prop("string", "Complete URL or domain to open in built-in browser.")).put("name", prop("string", "Human-readable page/site name."))); put("required", JSONArray().put("url")) })
+        val browseTool = JSONObject().put("name", "browseWeb").put("description", "Search the web or open a URL in $assistantName's built-in browser and extract readable page content to answer questions directly.").put("parameters", JSONObject().apply { put("type", "object").put("properties", JSONObject().put("query", prop("string", "Search query or URL to browse.")).put("url", prop("string", "Optional URL if already known."))); put("required", JSONArray().put("query")) })
+        val readBrowserTool = JSONObject().put("name", "readBrowserPage").put("description", "Read the current web page text open inside $assistantName's built-in browser.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()))
+        val memoryTool = JSONObject().put("name", "saveMemory").put("description", "Save an important personal fact, preference, or note to $assistantName's persistent Memory when the user asks to remember something.").put("parameters", JSONObject().apply { put("type", "object").put("properties", JSONObject().put("fact", prop("string", "The fact or note to remember."))); put("required", JSONArray().put("fact")) })
         val access = JSONObject().put("name", "accessibilityAction").put("description", "Perform a concrete UI action through $assistantName Accessibility. For click, long-click, typing, and scrolling, inspect the current screen first when needed. Supported scrolling includes up, down, left, and right. After every UI action, inspect the returned POST_ACTION_SCREEN and continue, correct, retry, or choose another visible target until the requested task goal is actually reached. Never invent a target label.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().put("action", prop("string", "One UI action: click, longclick, settext, typetext, scroll, scrollup, scrolldown, scrollleft, scrollright, back, home, recents, notifications, quicksettings, power, or lock.")).put("text", prop("string", "Visible UI label or text target.")).put("value", prop("string", "Text/value to enter when using settext or typetext."))); put("required", JSONArray().put("action")) })
         val githubTool = JSONObject().put("name", "githubAction").put("description", "Read or modify the connected GitHub repository. Use this for explicit repository/file/commit requests. Never claim success unless the tool returns a successful GitHub result.").put("parameters", JSONObject().apply { put("type", "object"); put("properties", JSONObject().apply { put("action", prop("string", "GitHub operation: test, list_repos, read, write, create, or delete.")); put("repo", prop("string", "Repository in owner/name form. Leave blank to use $assistantName's configured default repository.")); put("path", prop("string", "Repository file path for read/write/create/delete operations.")); put("content", prop("string", "Complete UTF-8 file content for write/create operations.")); put("message", prop("string", "Commit message for write/create/delete operations.")) }); put("required", JSONArray().put("action")) })
         val screen = JSONObject().put("name", "readScreen").put("description", "Read the CURRENT visible Android screen using $assistantName Accessibility. ALWAYS use this before deciding which UI control to interact with or what is displayed.")
         val device = JSONObject().put("name", "getDeviceInfo").put("description", "Read fresh LOCAL device telemetry. Treat returned values as ground truth. NEVER guess device specifications.")
         val taskTool = JSONObject().put("name", "createTaskReminder").put("description", "Create and schedule a task reminder in $assistantName's Tasks list. ALWAYS call this tool whenever the user asks to set a reminder or alarm, so that it is saved and shown in the task UI.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("title", prop("string", "Title or description of the task.")).put("time", prop("string", "Time label, e.g. 7:00 PM, 8:30 AM, 19:00"))).put("required", JSONArray().put("title").put("time")))
         val sosTool = JSONObject().put("name", "emergencySos").put("description", "Send an Emergency SOS SMS with last known location to configured SOS contacts and optionally call the first SOS contact.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("reason", prop("string", "Short description of the emergency.")).put("call", prop("boolean", "Whether to also dial the primary SOS contact."))).put("required", JSONArray()))
-        return JSONArray().put(phone).put(appTool).put(web).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool)
+        return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(readBrowserTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool)
     }
 
     private fun buildSystemInstruction(): String {

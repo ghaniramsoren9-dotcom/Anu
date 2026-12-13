@@ -45,6 +45,7 @@ enum class SettingsScreenDestination {
     SOCIAL_MEDIA,
     CONNECTORS,
     BACKUP_RESTORE,
+    MEMORY,
     ADVANCED,
     THEME_CUSTOMIZATION,
     APPEARANCE_ORB,
@@ -87,12 +88,17 @@ fun SettingsTopBar(
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val colors = LocalAnuColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        color = colors.background,
+        modifier = Modifier.fillMaxWidth()
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
         IconButton(
             onClick = onBack,
             modifier = Modifier.size(36.dp)
@@ -149,6 +155,9 @@ fun SettingsTopBar(
                     )
                 }
             }
+        }
+            }
+            HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.55f), thickness = 1.dp)
         }
     }
 }

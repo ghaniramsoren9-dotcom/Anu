@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -56,7 +57,7 @@ import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import kotlin.math.max
 
-private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, STUDY, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
+private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
 
 @Composable
 fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
@@ -70,6 +71,8 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
     val edgeGlowEnabled = remember(settingsVersion) { settingsStore.edgeGlowEnabled }
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
+    val browserState by AnuBrowserBridge.state.collectAsState()
+    val tabSaveableHolder = rememberSaveableStateHolder()
     val colors = LocalAnuColors.current
     var micGranted by remember { mutableStateOf(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micGranted = granted; if (granted) viewModel.connect() }
@@ -89,12 +92,14 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                     },
                     label = "AnuMainNavigation"
                 ) { tab ->
-                    when (tab) {
-                        AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text); currentTab = AnuNavTab.CHAT }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
-                        AnuNavTab.CHAT -> AnuChatScreen(state, { viewModel.sendText(it) }, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { viewModel.clearChatHistory() }, { viewModel.restoreChatHistory(it) })
-                        AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
-                        AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
-                        AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
+                    tabSaveableHolder.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            AnuNavTab.HOME -> AnuHomeScreen(state, { if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect() else viewModel.disconnect() }, { text -> viewModel.sendText(text) }, { action -> when (action) { "call" -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL)) }; "message" -> currentTab = AnuNavTab.CHAT; "reminder" -> currentTab = AnuNavTab.TASKS; "control" -> onOpenControlCenter() } })
+                            AnuNavTab.CHAT -> AnuChatScreen(state, { text -> viewModel.sendSilentChat(text) }, {}, { viewModel.clearChatHistory() }, { messages -> viewModel.restoreChatHistory(messages) }, { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) }, { extraRoute = AnuDrawerRoute.DOCUMENTS })
+                            AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
+                            AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
+                            AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
+                        }
                     }
                 }
                 if (currentTab == AnuNavTab.HOME && !drawerOpen) {
@@ -122,11 +127,6 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                             }
                     )
                 }
-                if (currentTab == AnuNavTab.CHAT && !drawerOpen) {
-                    Surface(onClick = { extraRoute = AnuDrawerRoute.DOCUMENTS }, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(50.dp), shape = RoundedCornerShape(17.dp), color = colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder), shadowElevation = 5.dp) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.AttachFile, "Upload document", tint = colors.accentPrimary) }
-                    }
-                }
             }
             if (!keyboardVisible) AnuBottomNavBar(currentTab) { currentTab = it }
         }
@@ -145,9 +145,29 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                     AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
                     AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
                     AnuDrawerRoute.CONTROL -> onOpenControlCenter()
+                    AnuDrawerRoute.BROWSER -> {
+                        AnuBrowserBridge.open()
+                        extraRoute = AnuDrawerRoute.BROWSER
+                    }
                     else -> extraRoute = route
                 }
             }
+        }
+
+        if (browserState.isOpen || extraRoute == AnuDrawerRoute.BROWSER) {
+            AnuBuiltInBrowserDialog(
+                assistantName = assistantName,
+                onAskAboutPage = { question ->
+                    AnuBrowserBridge.close()
+                    if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
+                    if (currentTab == AnuNavTab.CHAT) viewModel.sendSilentChat(question)
+                    else viewModel.sendText(question)
+                },
+                onClose = {
+                    AnuBrowserBridge.close()
+                    if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
+                }
+            )
         }
 
         when (extraRoute) {
@@ -228,6 +248,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
                 item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
+                item { drawerEntry("Built-in Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
                 item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) } }
                 item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) } }
                 item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) } }
@@ -578,46 +599,16 @@ private fun createWhiteboardBitmap(paths: List<List<Offset>>, width: Int, height
 private fun displayName(context: Context, uri: Uri): String = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else uri.lastPathSegment.orEmpty() } ?: uri.lastPathSegment.orEmpty() }.getOrDefault("document")
 
 private object AnuDocumentReader {
-    private const val MAX_BYTES = 250L * 1024L * 1024L
     private const val MAX_TEXT = 8L * 1024L * 1024L
 
-    fun read(context: Context, uri: Uri): Result<String> = runCatching {
-        val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-        if (size > MAX_BYTES) error("This file is larger than 250 MB. Please choose a smaller document.")
-        val name = displayName(context, uri).lowercase()
-        val text = when {
-            name.endsWith(".pdf") -> readPdf(context, uri)
-            name.endsWith(".docx") || name.endsWith(".pptx") || name.endsWith(".xlsx") -> readOffice(context, uri)
-            else -> readText(context, uri)
-        }
-        text.take(MAX_TEXT.toInt())
-    }
-
-    private fun readText(context: Context, uri: Uri): String = buildString {
-        context.contentResolver.openInputStream(uri)?.use { input -> BufferedReader(InputStreamReader(input, Charsets.UTF_8)).forEachLine { if (length < MAX_TEXT) appendLine(it) } } ?: error("Could not open this document.")
-    }
-
-    private fun readOffice(context: Context, uri: Uri): String = buildString {
-        context.contentResolver.openInputStream(uri)?.use { input -> ZipInputStream(input).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null && length < MAX_TEXT) {
-                val entryName = entry.name.lowercase()
-                if (!entry.isDirectory && entryName.endsWith(".xml")) {
-                    val raw = zip.readBytes().toString(Charsets.UTF_8)
-                    val cleaned = raw.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-                    if (cleaned.isNotBlank()) appendLine(cleaned)
-                }
-                zip.closeEntry(); entry = zip.nextEntry
+    fun read(context: Context, uri: Uri): Result<String> = AnuAttachmentProcessor.read(context, uri).mapCatching { payload ->
+        when {
+            !payload.text.isNullOrBlank() -> payload.text.take(MAX_TEXT.toInt())
+            payload.bytes != null -> buildString {
+                appendLine("Attachment saved: ${payload.name} (${payload.mimeType}, ${(payload.bytes.size / 1024).coerceAtLeast(1)} KB).")
+                append("It can also be analyzed directly by attaching it in Chat.")
             }
-        } } ?: error("Could not open this document.")
-    }
-
-    private fun readPdf(context: Context, uri: Uri): String {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val document = com.tom_roush.pdfbox.pdmodel.PDDocument.load(input)
-            document.use { return com.tom_roush.pdfbox.text.PDFTextStripper().getText(it) }
+            else -> "File saved: ${payload.name} (${payload.mimeType})."
         }
-        error("Could not open this PDF.")
     }
 }

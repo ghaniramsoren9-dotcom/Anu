@@ -64,6 +64,12 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendSilentChat(text: String) = ZoyaSessionManager.sendSilentChat(text)
+    fun sendSilentAttachment(name: String, mimeType: String, bytes: ByteArray, prompt: String) =
+        ZoyaSessionManager.sendSilentAttachment(name, mimeType, bytes, prompt)
+
+    fun addMemory(fact: String) = ZoyaSessionManager.addMemory(fact)
+    fun removeMemory(fact: String) = ZoyaSessionManager.removeMemory(fact)
     fun clearMemories() = ZoyaSessionManager.clearMemories()
     fun clearChatHistory() = ZoyaSessionManager.clearChatHistory()
     fun restoreChatHistory(messages: List<ChatMessage>) = ZoyaSessionManager.restoreChatHistory(messages)

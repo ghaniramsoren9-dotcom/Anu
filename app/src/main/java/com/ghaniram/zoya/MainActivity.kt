@@ -115,13 +115,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val store = remember { AnuSettingsStore.getInstance(this) }
-            val settingsCount by store.stateVersion.collectAsState()
-            val systemDark = isSystemInDarkTheme()
-            val isDark = when (store.themeMode) {
-                "Dark" -> true
-                "Light" -> false
-                else -> systemDark
-            }
             ZoyaTheme(darkTheme = isDark) {
                 AnuMainScreen(
                     viewModel = viewModel,
@@ -320,11 +313,18 @@ fun AnuHomeScreen(
     val userName = settingsStore.rememberUserName()
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
-    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")).get(Calendar.HOUR_OF_DAY)) }
+    var indiaDateTimeLabel by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
+        val istZone = TimeZone.getTimeZone("Asia/Kolkata")
+        val formatter = SimpleDateFormat("EEEE, dd MMMM • h:mm a 'IST'", Locale.ENGLISH).apply {
+            timeZone = istZone
+        }
         while (true) {
-            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            delay(30_000L)
+            val now = Calendar.getInstance(istZone)
+            currentHour = now.get(Calendar.HOUR_OF_DAY)
+            indiaDateTimeLabel = formatter.format(now.time)
+            delay(15_000L)
         }
     }
 
@@ -358,6 +358,33 @@ fun AnuHomeScreen(
                     color = AnuTextMuted,
                     fontWeight = FontWeight.Normal
                 )
+                if (indiaDateTimeLabel.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AnuLavenderBg.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, AnuBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = AnuPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = indiaDateTimeLabel,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AnuTextDark
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -679,7 +706,8 @@ private fun anuSendAttachments(
     context: android.content.Context,
     attachments: List<AnuChatAttachment>,
     prompt: String,
-    onSendMessage: (String) -> Unit
+    onSendMessage: (String) -> Unit,
+    onSendAttachment: ((String, String, ByteArray, String) -> Unit)? = null
 ) {
     val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
     val names = attachments.joinToString(", ") { it.name }
@@ -706,8 +734,12 @@ private fun anuSendAttachments(
                             else promptText
                     )
                 }
+                payload.bytes != null && onSendAttachment != null -> {
+                    onSendAttachment(payload.name, payload.mimeType, payload.bytes, promptText)
+                }
                 payload.bytes != null -> GeminiVisionClient(key).analyze(
                     payload.bytes,
+                    payload.mimeType,
                     if (promptText.isBlank()) "Analyze this attachment (" + payload.name + ") and explain the important content." else promptText,
                     object : GeminiVisionClient.Callback {
                         override fun onSuccess(text: String) {
@@ -719,7 +751,7 @@ private fun anuSendAttachments(
                     }
                 )
                 else -> onSendMessage(
-                    "[Attachment: " + payload.name + "] " + payload.mimeType + " was selected, but this file type is not directly readable yet."
+                    "[Attachment: " + payload.name + "] Uploaded and saved (" + payload.mimeType + ")."
                 )
             }
         }.onFailure { error ->
@@ -736,9 +768,11 @@ private fun anuSendAttachments(
 fun AnuChatScreen(
     state: ZoyaUiState,
     onSendMessage: (String) -> Unit,
-    onVoiceClick: () -> Unit,
+    onVoiceClick: () -> Unit = {},
     onClearChat: () -> Unit,
-    onRestoreChat: (List<ChatMessage>) -> Unit = {}
+    onRestoreChat: (List<ChatMessage>) -> Unit = {},
+    onSendAttachment: ((String, String, ByteArray, String) -> Unit)? = null,
+    onOpenDocuments: (() -> Unit)? = null
 ) {
     var messageText by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
@@ -837,7 +871,7 @@ fun AnuChatScreen(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Room-persisted private memory & conversation",
+                    text = "Silent text chat • Private local memory & documents",
                     fontSize = 11.5.sp,
                     color = AnuTextMuted
                 )
@@ -886,6 +920,13 @@ fun AnuChatScreen(
                         onClick = { showMenu = false; restorePicker.launch(arrayOf("application/json", "text/json", "text/plain")) },
                         leadingIcon = { Icon(Icons.Outlined.Restore, null, tint = AnuPrimary) }
                     )
+                    if (onOpenDocuments != null) {
+                        DropdownMenuItem(
+                            text = { Text("Saved Documents", color = AnuTextDark, fontWeight = FontWeight.Medium) },
+                            onClick = { showMenu = false; onOpenDocuments() },
+                            leadingIcon = { Icon(Icons.Outlined.Description, null, tint = AnuPrimary) }
+                        )
+                    }
                     HorizontalDivider(color = AnuBorder.copy(alpha = 0.5f))
                     DropdownMenuItem(
                         text = { Text("Clear Chat History", color = Color(0xFFDC2626), fontWeight = FontWeight.Medium) },
@@ -1215,10 +1256,10 @@ fun AnuChatScreen(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
-                                if (messageText.isNotBlank()) {
+                                if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
                                     val prompt = messageText.trim()
                                     if (selectedAttachments.isEmpty()) onSendMessage(prompt)
-                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)
+                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage, onSendAttachment)
                                     messageText = ""
                                     selectedAttachments = emptyList()
                                 }
@@ -1251,7 +1292,7 @@ fun AnuChatScreen(
                                 if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
                                     val prompt = messageText.trim()
                                     if (selectedAttachments.isEmpty()) onSendMessage(prompt)
-                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage)
+                                    else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage, onSendAttachment)
                                     messageText = ""
                                     selectedAttachments = emptyList()
                                 }

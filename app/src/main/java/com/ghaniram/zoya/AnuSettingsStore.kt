@@ -367,7 +367,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("text_size_choice", value).apply(); notifyChanged() }
 
     var surfaceStyle: String
-        get() = prefs.getString("surface_style_choice", "Glass") ?: "Glass"
+        get() = prefs.getString("surface_style_choice", "Flat") ?: "Flat"
         set(value) { prefs.edit().putString("surface_style_choice", value).apply(); notifyChanged() }
 
     var surfaceCorners: String

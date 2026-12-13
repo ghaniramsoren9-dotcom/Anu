@@ -29,14 +29,13 @@ object ProactiveEventEngine {
     @Volatile private var currentTransport = -1
 
     fun dispatch(context: Context, event: String, key: String = event) {
-        // Accessibility foreground/screen events must never take over an active
-        // Gemini Live conversation or resurrect a session after the user turned
-        // the microphone off. Explicit reminders use dispatchReminder() instead.
+        val isAmbientOrSwitch = key.startsWith("app-switch:") || key.startsWith("ambient") || key == "idle-nudge"
         val sessionPrefs = context.applicationContext.getSharedPreferences("anu_session", Context.MODE_PRIVATE)
-        if (sessionPrefs.getBoolean("active", false) || sessionPrefs.getBoolean("manual_mic_off", false)) return
+        if (isAmbientOrSwitch && (sessionPrefs.getBoolean("active", false) || sessionPrefs.getBoolean("manual_mic_off", false))) {
+            return
+        }
         val store = runCatching { AnuSettingsStore.getInstance(context) }.getOrNull()
         if (store != null) {
-            val isAmbientOrSwitch = key.startsWith("app-switch:") || key.startsWith("ambient") || key == "idle-nudge"
             if (!isAmbientOrSwitch && !store.eventAnnouncementsMaster) return
             if (!store.speakWhileAsleep) {
                 val pm = context.getSystemService(android.os.PowerManager::class.java)
@@ -46,18 +45,23 @@ object ProactiveEventEngine {
                 val am = context.getSystemService(android.media.AudioManager::class.java)
                 if (am != null && am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
             }
+            if (store.customGeminiKey.isBlank()) return
         }
         val now = SystemClock.elapsedRealtime()
         val stamp = lastDispatch.getOrPut(key) { AtomicLong(0L) }
         val previous = stamp.get()
-        // Only block exact duplicate within ~0.8s — no long cooldown
-        if (now - previous < DEBOUNCE_MS || !stamp.compareAndSet(previous, now)) return
-        ProactiveVoiceBridge.dispatch(
-            context,
+        val minDebounce = if (isAmbientOrSwitch) DEBOUNCE_MS else 2500L
+        if (now - previous < minDebounce || !stamp.compareAndSet(previous, now)) return
+
+        val prompt = if (isAmbientOrSwitch) {
             "[PROACTIVE SYSTEM EVENT] $event\n" +
                 "Speak to the user proactively in one short, natural sentence when useful. " +
                 "If nothing useful, stay silent. Do not narrate the whole screen."
-        )
+        } else {
+            "[PROACTIVE SYSTEM EVENT] DEVICE EVENT TRIGGERED: $event\n" +
+                "Briefly and naturally inform the user aloud about this device event in one concise sentence using their selected language."
+        }
+        ProactiveVoiceBridge.dispatch(context, prompt)
     }
 
     fun dispatchReminder(context: Context, title: String, timeLabel: String, taskId: String) {

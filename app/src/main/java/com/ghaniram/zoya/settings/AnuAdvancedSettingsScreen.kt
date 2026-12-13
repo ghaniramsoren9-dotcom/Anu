@@ -3,10 +3,13 @@ package com.ghaniram.zoya.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import com.ghaniram.zoya.AnuSettingsStore
 
@@ -17,6 +20,7 @@ import com.ghaniram.zoya.AnuSettingsStore
 @Composable
 fun AnuAdvancedSettingsScreen(
     store: AnuSettingsStore,
+    listState: LazyListState = rememberLazyListState(),
     onNavigate: (SettingsScreenDestination) -> Unit,
     onBack: () -> Unit
 ) {
@@ -33,11 +37,13 @@ fun AnuAdvancedSettingsScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
         ) {
             // LOOK AND FEEL
             item {

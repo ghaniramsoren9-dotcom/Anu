@@ -195,27 +195,28 @@ fun ZoyaTheme(
     val surfaceStyle = store.surfaceStyle
 
     val styledCardBackground = when (surfaceStyle) {
-        "Glass" -> palette.card.copy(alpha = if (effectiveDark) 0.78f else 0.86f)
-        "Soft" -> lerp(palette.card, palette.lavender, if (effectiveDark) 0.25f else 0.35f)
-        "Clay" -> lerp(palette.card, palette.soft, if (effectiveDark) 0.14f else 0.18f)
-        else -> palette.card
+        "Glass" -> palette.card.copy(alpha = if (effectiveDark) 0.84f else 0.93f)
+        "Soft" -> if (effectiveDark) lerp(palette.card, Color(0xFF1F2937), 0.14f) else Color(0xFFFDFDFF)
+        "Clay" -> if (effectiveDark) lerp(palette.card, Color(0xFF283244), 0.16f) else Color(0xFFF9FAFC)
+        else -> palette.card // "Flat" (clean, crisp default)
     }
     val styledCardBorder = when (surfaceStyle) {
-        "Glass" -> if (effectiveDark) Color.White.copy(alpha = 0.18f) else palette.border.copy(alpha = 0.85f)
-        "Clay" -> palette.border.copy(alpha = 0.9f)
-        "Soft" -> palette.border.copy(alpha = 0.55f)
+        "Glass" -> if (effectiveDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.90f)
+        "Clay" -> if (effectiveDark) Color.White.copy(alpha = 0.14f) else palette.border.copy(alpha = 0.85f)
+        "Soft" -> palette.border.copy(alpha = 0.45f)
         else -> palette.border
     }
     val cardElevationDp = when (surfaceStyle) {
         "Flat" -> 0f
         "Glass" -> if (effectiveDark) 2f else 3f
         "Soft" -> if (effectiveDark) 1f else 4f
-        "Clay" -> if (effectiveDark) 4f else 8f
-        else -> if (effectiveDark) 0f else 1f
+        "Clay" -> if (effectiveDark) 4f else 7f
+        else -> 0f
     }
     val cardBorderWidthDp = when (surfaceStyle) {
-        "Clay" -> 1.4f
-        "Soft" -> 0.7f
+        "Clay" -> 1.2f
+        "Soft" -> 0.6f
+        "Glass" -> 1.0f
         else -> 1f
     }
 
