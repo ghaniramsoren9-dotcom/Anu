@@ -81,13 +81,7 @@ fun AnuConnectorsScreen(
             onBack = onBack
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
-        ) {
+        SettingsScrollBody(verticalSpacing = 12.dp, topPadding = 6.dp) {
             // Search Bar
             item {
                 BasicInputField(

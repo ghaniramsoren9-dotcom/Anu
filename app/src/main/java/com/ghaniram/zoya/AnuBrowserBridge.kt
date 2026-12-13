@@ -189,7 +189,26 @@ object AnuBrowserBridge {
     }
 
     fun close() {
-        _state.update { it.copy(isOpen = false) }
+        _state.update { it.copy(isOpen = false, isLoading = false) }
+    }
+
+    /** Closes the browser UI and resets tabs/session back to clean home so reopening does not resurrect closed pages. */
+    fun closeAndReset() {
+        val n = seq.incrementAndGet()
+        val fresh = BrowserTab("tab_1", "https://www.google.com", "Google", "")
+        _state.update {
+            BrowserUiState(
+                isOpen = false,
+                tabs = listOf(fresh),
+                activeTabId = fresh.id,
+                requestedUrl = fresh.url,
+                currentUrl = fresh.url,
+                title = fresh.title,
+                pageText = "",
+                isLoading = false,
+                navigationSeq = n
+            )
+        }
     }
 
     fun setLoading(loading: Boolean) {

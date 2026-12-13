@@ -1,5 +1,8 @@
 package com.ghaniram.zoya.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -18,11 +21,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.ghaniram.zoya.AnuSettingsStore
 
 /** Runtime-observable design tokens used by the existing UI. */
@@ -94,14 +99,19 @@ private fun paletteFor(name: String, dark: Boolean): RuntimePalette {
         return RuntimePalette(accent, accent.copy(alpha = 0.82f), Color(0xFFF8FAFC), Color.White, Color(0xFFE2E8F0), Color(0xFF0F172A), Color(0xFF64748B), accent.copy(alpha = 0.12f), accent.copy(alpha = 0.08f))
     }
     return when (name) {
-        "Obsidian" -> RuntimePalette(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFF18181B), Color(0xFF27272A), Color(0xFF3F3F46), Color(0xFFFAFAFA), Color(0xFFA1A1AA), Color(0xFF3F3F46), Color(0xFF27272A))
-        "Nocturne" -> RuntimePalette(Color(0xFF818CF8), Color(0xFFA5B4FC), Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF4338CA), Color(0xFFEEF2FF), Color(0xFFA5B4FC), Color(0xFF312E81), Color(0xFF28235C))
-        "Ember" -> RuntimePalette(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFF1C1917), Color(0xFF292524), Color(0xFF44403C), Color(0xFFFFF7ED), Color(0xFFD6D3D1), Color(0xFF451A03), Color(0xFF292524))
-        "Abyss" -> RuntimePalette(Color(0xFF06B6D4), Color(0xFF22D3EE), Color(0xFF042F2E), Color(0xFF134E4A), Color(0xFF115E59), Color(0xFFECFEFF), Color(0xFF99F6E4), Color(0xFF164E63), Color(0xFF134E4A))
-        "Rosewood" -> RuntimePalette(Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFF3B0764), Color(0xFF581C87), Color(0xFF7E22CE), Color(0xFFFFF1F2), Color(0xFFFDA4AF), Color(0xFF701A75), Color(0xFF581C87))
-        "Daylight" -> paletteFor("Daylight", false)
-        else -> RuntimePalette(Color(0xFF9D5CFF), Color(0xFFC084FC), Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF334155), Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF2B1D4C), Color(0xFF261D42))
+        "Obsidian" -> RuntimePalette(Color(0xFF94A3B8), Color(0xFFCBD5E1), Color(0xFF000000), Color(0xFF0A0A0C), Color(0xFF1F1F26), Color(0xFFFAFAFA), Color(0xFFA1A1AA), Color(0xFF1A1A22), Color(0xFF111116))
+        "Nocturne" -> RuntimePalette(Color(0xFF818CF8), Color(0xFFA5B4FC), Color(0xFF000000), Color(0xFF080812), Color(0xFF1E1E36), Color(0xFFF1F5FF), Color(0xFFA5B4FC), Color(0xFF17172E), Color(0xFF101022))
+        "Ember" -> RuntimePalette(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFF000000), Color(0xFF0C0906), Color(0xFF281F15), Color(0xFFFFF8EE), Color(0xFFD6C7B5), Color(0xFF211608), Color(0xFF14100B))
+        "Abyss" -> RuntimePalette(Color(0xFF06B6D4), Color(0xFF22D3EE), Color(0xFF000000), Color(0xFF050B0D), Color(0xFF12282D), Color(0xFFECFEFF), Color(0xFF81C7D0), Color(0xFF0A2024), Color(0xFF081417))
+        "Rosewood" -> RuntimePalette(Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFF000000), Color(0xFF0D0609), Color(0xFF2B121D), Color(0xFFFFF1F4), Color(0xFFE5A1B0), Color(0xFF220B15), Color(0xFF16090F))
+        else -> RuntimePalette(Color(0xFF9D5CFF), Color(0xFFC084FC), Color(0xFF000000), Color(0xFF09090D), Color(0xFF1E1E2A), Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF19122E), Color(0xFF110E1D))
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun applyRuntimePalette(p: RuntimePalette) {
@@ -195,15 +205,15 @@ fun ZoyaTheme(
     val surfaceStyle = store.surfaceStyle
 
     val styledCardBackground = when (surfaceStyle) {
-        "Glass" -> palette.card.copy(alpha = if (effectiveDark) 0.84f else 0.93f)
-        "Soft" -> if (effectiveDark) lerp(palette.card, Color(0xFF1F2937), 0.14f) else Color(0xFFFDFDFF)
-        "Clay" -> if (effectiveDark) lerp(palette.card, Color(0xFF283244), 0.16f) else Color(0xFFF9FAFC)
+        "Glass" -> palette.card.copy(alpha = if (effectiveDark) 0.90f else 0.93f)
+        "Soft" -> if (effectiveDark) lerp(palette.card, Color(0xFF161620), 0.35f) else Color(0xFFFDFDFF)
+        "Clay" -> if (effectiveDark) lerp(palette.card, Color(0xFF1C1C28), 0.45f) else Color(0xFFF9FAFC)
         else -> palette.card // "Flat" (clean, crisp default)
     }
     val styledCardBorder = when (surfaceStyle) {
-        "Glass" -> if (effectiveDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.90f)
-        "Clay" -> if (effectiveDark) Color.White.copy(alpha = 0.14f) else palette.border.copy(alpha = 0.85f)
-        "Soft" -> palette.border.copy(alpha = 0.45f)
+        "Glass" -> if (effectiveDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.90f)
+        "Clay" -> if (effectiveDark) Color.White.copy(alpha = 0.10f) else palette.border.copy(alpha = 0.85f)
+        "Soft" -> palette.border.copy(alpha = if (effectiveDark) 0.65f else 0.45f)
         else -> palette.border
     }
     val cardElevationDp = when (surfaceStyle) {
@@ -220,9 +230,22 @@ fun ZoyaTheme(
         else -> 1f
     }
 
-    // SideEffect is available in the app's Compose BOM and publishes the selected
-    // palette to the existing color-token API after a successful composition.
-    SideEffect { applyRuntimePalette(palette) }
+    val view = LocalView.current
+    // SideEffect publishes the selected palette and keeps status/navigation bars matched to AMOLED dark vs light.
+    SideEffect {
+        applyRuntimePalette(palette)
+        val activity = context.findActivity()
+        if (activity != null && !view.isInEditMode) {
+            val window = activity.window
+            window.decorView.setBackgroundColor(
+                if (effectiveDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            )
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !effectiveDark
+                isAppearanceLightNavigationBars = !effectiveDark
+            }
+        }
+    }
 
     val colorScheme = if (effectiveDark) buildDarkScheme(palette) else buildLightScheme(palette)
     val customColors = AnuCustomColors(

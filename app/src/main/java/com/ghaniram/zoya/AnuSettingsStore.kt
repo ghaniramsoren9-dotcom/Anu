@@ -387,8 +387,12 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putFloat("orb_size_dp", value).apply(); notifyChanged() }
 
     var useOrbOnHome: Boolean
-        get() = prefs.getBoolean("use_orb_on_home", true)
+        get() = prefs.getBoolean("use_orb_on_home", false)
         set(value) { prefs.edit().putBoolean("use_orb_on_home", value).apply(); notifyChanged() }
+
+    var chatVoiceReplyEnabled: Boolean
+        get() = prefs.getBoolean("chat_voice_reply_enabled", true)
+        set(value) { prefs.edit().putBoolean("chat_voice_reply_enabled", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
     // BEHAVIOUR

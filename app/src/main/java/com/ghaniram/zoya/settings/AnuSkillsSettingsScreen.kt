@@ -79,13 +79,7 @@ fun AnuSkillsSettingsScreen(
             onBack = onBack
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
-        ) {
+        SettingsScrollBody(verticalSpacing = 10.dp, topPadding = 6.dp) {
             item {
                 Text(
                     text = "Installed skills",

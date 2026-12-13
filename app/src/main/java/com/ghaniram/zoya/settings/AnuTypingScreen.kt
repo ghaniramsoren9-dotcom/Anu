@@ -43,13 +43,7 @@ fun AnuTypingScreen(
             onBack = onBack
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
-        ) {
+        SettingsScrollBody {
             // Realistic Typing
             item {
                 SettingsCardContainer {

@@ -5,6 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,14 +18,17 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghaniram.zoya.AnuSettingsStore
@@ -29,6 +36,32 @@ import com.ghaniram.zoya.ui.theme.*
 
 // Expose LocalAnuColors to all files in com.ghaniram.zoya.settings package
 val LocalAnuColors = com.ghaniram.zoya.ui.theme.LocalAnuColors
+
+val LocalSettingsListState = staticCompositionLocalOf<LazyListState?> { null }
+
+/**
+ * Shared settings scroll container preserving per-route scroll state and clipping overscroll cleanly below SettingsTopBar.
+ */
+@Composable
+fun SettingsScrollBody(
+    listState: LazyListState? = null,
+    verticalSpacing: Dp = 14.dp,
+    topPadding: Dp = 8.dp,
+    bottomPadding: Dp = 96.dp,
+    content: LazyListScope.() -> Unit
+) {
+    val resolvedState = listState ?: LocalSettingsListState.current ?: rememberLazyListState()
+    LazyColumn(
+        state = resolvedState,
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+        content = content
+    )
+}
 
 /**
  * Screen destinations within the Anu Settings module.

@@ -35,12 +35,16 @@ fun AnuSettingsContainerScreen(
     val navStack = navNames.mapNotNull { name -> runCatching { SettingsScreenDestination.valueOf(name) }.getOrNull() }
         .ifEmpty { listOf(SettingsScreenDestination.HOME) }
     val currentScreen = navStack.last()
-    val settingsHomeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
-    // Allocate one saveable LazyListState per Settings destination so NO sub-section ever jumps to top.
-    val listStates = SettingsScreenDestination.values().associateWith { dest ->
-        rememberSaveable(dest.name, saver = LazyListState.Saver) { LazyListState() }
+    // Allocate saveable LazyListState for Home and every sub-destination so no sub-section jumps to top.
+    val settingsHomeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val otherDestinations = remember {
+        SettingsScreenDestination.values().filter { it != SettingsScreenDestination.HOME }
     }
+    val listStates = mapOf(SettingsScreenDestination.HOME to settingsHomeListState) +
+        otherDestinations.associateWith { dest ->
+            rememberSaveable(dest.name, saver = LazyListState.Saver) { LazyListState() }
+        }
 
     var lastStackSize by remember { mutableIntStateOf(navStack.size) }
     val isGoingForward = navStack.size >= lastStackSize

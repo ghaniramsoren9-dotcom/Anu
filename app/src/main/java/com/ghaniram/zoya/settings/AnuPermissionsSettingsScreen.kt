@@ -1,67 +1,81 @@
 package com.ghaniram.zoya.settings
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 
 data class PermissionItem(
     val id: String,
+    val category: String,
     val title: String,
     val description: String,
-    val systemPermission: String? = null,
-    val isSpecialIntent: Boolean = false
+    val icon: ImageVector,
+    val runtimePermissions: List<String> = emptyList()
 )
 
 /**
- * Permissions Screen matching Page 32 of the specification.
- * Live permission status checkers and seamless Android intent launchers with dynamic theme support.
+ * Redesigned Permissions Screen showing all runtime and special Android permissions
+ * declared by Anu, grouped clearly with progress summary and one-tap runtime request.
  */
 @Composable
 fun AnuPermissionsSettingsScreen(
+    listState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
-    var refreshTrigger by remember { mutableStateOf(0) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+    val multiPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshTrigger++
     }
 
-    val roleLauncher = rememberLauncherForActivityResult(
+    val activityResultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         refreshTrigger++
@@ -78,26 +92,234 @@ fun AnuPermissionsSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val permissionsList = listOf(
-        PermissionItem("assistant", "Default assistant", "Let $assistantName be your primary voice assistant", isSpecialIntent = true),
-        PermissionItem("mic", "Microphone", "Voice commands and live speech conversations", Manifest.permission.RECORD_AUDIO),
-        PermissionItem("camera", "Camera", "Visual perception, scanning, and multimodal AI", Manifest.permission.CAMERA),
-        PermissionItem("calls", "Phone calls", "Make autonomous and requested phone calls", Manifest.permission.CALL_PHONE),
-        PermissionItem("location", "Location", "Local weather, commute, places, and geo context", Manifest.permission.ACCESS_FINE_LOCATION),
-        PermissionItem("contacts", "Contacts", "Name resolution for calls, messages, and SOS", Manifest.permission.READ_CONTACTS),
-        PermissionItem("sms", "SMS", "Send emergency SOS and driving auto-replies", Manifest.permission.SEND_SMS),
-        PermissionItem("phone_state", "Answer & manage calls", "Call caller announcements and driving reject", Manifest.permission.READ_PHONE_STATE),
-        PermissionItem("bluetooth", "Bluetooth", "Headset detection and event announcements", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Manifest.permission.BLUETOOTH_CONNECT else null),
-        PermissionItem("notif", "App notifications", "Task reminders, status, and alerts", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null),
-        PermissionItem("notif_listener", "Notification access", "WhatsApp auto-reply and event reading", isSpecialIntent = true),
-        PermissionItem("accessibility", "Accessibility service", "Screen reading, autonomous actions, unlock gestures", isSpecialIntent = true),
-        PermissionItem("battery", "Battery — no optimization", "Keep $assistantName awake for background triggers", isSpecialIntent = true),
-        PermissionItem("overlay", "Display over other apps", "Floating orb and visual head-up display", isSpecialIntent = true)
-    )
+    val permissionsList = remember(assistantName) {
+        buildList {
+            // Core AI & Voice
+            add(
+                PermissionItem(
+                    id = "assistant",
+                    category = "Core AI & Voice",
+                    title = "Default assistant app",
+                    description = "Set $assistantName as your primary system assistant",
+                    icon = Icons.Outlined.AutoAwesome
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "mic",
+                    category = "Core AI & Voice",
+                    title = "Microphone",
+                    description = "Voice commands and live speech conversations",
+                    icon = Icons.Outlined.Mic,
+                    runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO)
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "camera",
+                    category = "Core AI & Voice",
+                    title = "Camera",
+                    description = "Live Vision perception and document scanning",
+                    icon = Icons.Outlined.CameraAlt,
+                    runtimePermissions = listOf(Manifest.permission.CAMERA)
+                )
+            )
 
-    fun isPermissionGranted(item: PermissionItem): Boolean {
+            // Calls, Contacts & SMS
+            add(
+                PermissionItem(
+                    id = "calls",
+                    category = "Communication",
+                    title = "Phone calls",
+                    description = "Place verified calls to saved contacts",
+                    icon = Icons.Outlined.Call,
+                    runtimePermissions = listOf(Manifest.permission.CALL_PHONE)
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "phone_state",
+                    category = "Communication",
+                    title = "Phone & call state",
+                    description = "Detect incoming calls and manage call state",
+                    icon = Icons.Outlined.Phone,
+                    runtimePermissions = listOf(Manifest.permission.READ_PHONE_STATE)
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "contacts",
+                    category = "Communication",
+                    title = "Contacts",
+                    description = "Verify names & numbers for calls and SOS",
+                    icon = Icons.Outlined.Contacts,
+                    runtimePermissions = listOf(Manifest.permission.READ_CONTACTS)
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "sms",
+                    category = "Communication",
+                    title = "SMS messages",
+                    description = "Send SOS alerts and hands-free auto-replies",
+                    icon = Icons.Outlined.Sms,
+                    runtimePermissions = listOf(Manifest.permission.SEND_SMS)
+                )
+            )
+
+            // Location, Nearby & Files
+            add(
+                PermissionItem(
+                    id = "location",
+                    category = "Location & Media",
+                    title = "Location",
+                    description = "Local weather, SOS GPS coordinates & geo triggers",
+                    icon = Icons.Outlined.LocationOn,
+                    runtimePermissions = listOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(
+                    PermissionItem(
+                        id = "bluetooth",
+                        category = "Location & Media",
+                        title = "Nearby Bluetooth devices",
+                        description = "Headset detection and Bluetooth triggers",
+                        icon = Icons.Outlined.Bluetooth,
+                        runtimePermissions = listOf(
+                            Manifest.permission.BLUETOOTH_CONNECT,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        )
+                    )
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(
+                    PermissionItem(
+                        id = "media",
+                        category = "Location & Media",
+                        title = "Photos, video & audio",
+                        description = "Read images, clips and audio attachments in chat",
+                        icon = Icons.Outlined.PhotoLibrary,
+                        runtimePermissions = listOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            Manifest.permission.READ_MEDIA_AUDIO
+                        )
+                    )
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(
+                    PermissionItem(
+                        id = "all_files",
+                        category = "Location & Media",
+                        title = "All files access",
+                        description = "Upload any PDF, Word, Excel or ZIP document",
+                        icon = Icons.Outlined.FolderOpen
+                    )
+                )
+            }
+
+            // System & Automation
+            add(
+                PermissionItem(
+                    id = "notif",
+                    category = "System & Automation",
+                    title = "App notifications",
+                    description = "Task reminders, alerts and service status",
+                    icon = Icons.Outlined.Notifications,
+                    runtimePermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        listOf(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        emptyList()
+                    }
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "notif_listener",
+                    category = "System & Automation",
+                    title = "Notification access",
+                    description = "Read incoming messages & WhatsApp auto-reply",
+                    icon = Icons.Outlined.NotificationsActive
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "accessibility",
+                    category = "System & Automation",
+                    title = "Accessibility service",
+                    description = "Screen reading and hands-free UI control",
+                    icon = Icons.Outlined.TouchApp
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "overlay",
+                    category = "System & Automation",
+                    title = "Display over other apps",
+                    description = "Floating assistant orb and quick overlay",
+                    icon = Icons.Outlined.Layers
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "write_settings",
+                    category = "System & Automation",
+                    title = "Modify system settings",
+                    description = "Adjust brightness and device audio settings",
+                    icon = Icons.Outlined.Tune
+                )
+            )
+            add(
+                PermissionItem(
+                    id = "dnd",
+                    category = "System & Automation",
+                    title = "Do Not Disturb access",
+                    description = "Switch silent, vibrate and ring modes by command",
+                    icon = Icons.Outlined.NotificationsOff
+                )
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(
+                    PermissionItem(
+                        id = "exact_alarm",
+                        category = "System & Automation",
+                        title = "Alarms & reminders",
+                        description = "Deliver scheduled reminders right on time",
+                        icon = Icons.Outlined.Alarm
+                    )
+                )
+            }
+            add(
+                PermissionItem(
+                    id = "battery",
+                    category = "System & Automation",
+                    title = "Unrestricted battery",
+                    description = "Prevent Android from sleeping background services",
+                    icon = Icons.Outlined.Bolt
+                )
+            )
+        }
+    }
+
+    fun isGranted(item: PermissionItem): Boolean {
         return when (item.id) {
             "overlay" -> Settings.canDrawOverlays(context)
+            "write_settings" -> Settings.System.canWrite(context)
+            "all_files" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+            "dnd" -> {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.isNotificationPolicyAccessGranted == true
+            }
+            "exact_alarm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                am?.canScheduleExactAlarms() == true
+            } else true
             "battery" -> {
                 val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
                 pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
@@ -130,12 +352,113 @@ fun AnuPermissionsSettingsScreen(
                         ?.contains(context.packageName) == true
                 }
             }
+            "notif" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    NotificationManagerCompat.from(context).areNotificationsEnabled()
+                }
+            }
             else -> {
-                if (item.systemPermission == null) true
-                else ContextCompat.checkSelfPermission(context, item.systemPermission) == PackageManager.PERMISSION_GRANTED
+                if (item.runtimePermissions.isEmpty()) true
+                else item.runtimePermissions.all {
+                    ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                }
             }
         }
     }
+
+    fun launchGrant(item: PermissionItem) {
+        val appUri = Uri.parse("package:${context.packageName}")
+        val fallbackAppInfo = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
+            }
+        }
+        when (item.id) {
+            "overlay" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri))
+            }.onFailure { fallbackAppInfo() }
+            "write_settings" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, appUri))
+            }.onFailure { fallbackAppInfo() }
+            "all_files" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        activityResultLauncher.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, appUri))
+                    }.onFailure {
+                        runCatching {
+                            activityResultLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }.onFailure { fallbackAppInfo() }
+                    }
+                }
+            }
+            "dnd" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }.onFailure { fallbackAppInfo() }
+            "exact_alarm" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        activityResultLauncher.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, appUri))
+                    }.onFailure { fallbackAppInfo() }
+                }
+            }
+            "accessibility" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.onFailure { fallbackAppInfo() }
+            "notif_listener" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }.onFailure { fallbackAppInfo() }
+            "battery" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri))
+            }.onFailure { fallbackAppInfo() }
+            "assistant" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val rm = context.getSystemService(RoleManager::class.java)
+                    if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                        activityResultLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+                    } else {
+                        runCatching { activityResultLauncher.launch(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                    }
+                } else {
+                    runCatching { activityResultLauncher.launch(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                }
+            }
+            "notif" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    multiPermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                } else {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        activityResultLauncher.launch(intent)
+                    }.onFailure { fallbackAppInfo() }
+                }
+            }
+            else -> {
+                val missing = item.runtimePermissions.filter {
+                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                }.toTypedArray()
+                if (missing.isNotEmpty()) {
+                    multiPermissionLauncher.launch(missing)
+                } else {
+                    fallbackAppInfo()
+                }
+            }
+        }
+    }
+
+    val statusMap = remember(refreshTrigger, permissionsList) {
+        permissionsList.associate { it.id to isGranted(it) }
+    }
+    val grantedCount = statusMap.values.count { it }
+    val totalCount = permissionsList.size
+    val missingRuntimePerms = permissionsList
+        .flatMap { it.runtimePermissions }
+        .distinct()
+        .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+
+    val grouped = remember(permissionsList) { permissionsList.groupBy { it.category } }
 
     Column(
         modifier = Modifier
@@ -148,116 +471,200 @@ fun AnuPermissionsSettingsScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp)
         ) {
+            // Summary Overview Card
             item {
-                Text(
-                    text = "$assistantName needs these permissions to do everything for you. Allow only what you want.",
-                    fontSize = 12.sp,
-                    color = colors.textSecondary,
-                    lineHeight = 16.5.sp
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-
-            items(permissionsList, key = { it.id }) { item ->
-                val granted = isPermissionGranted(item)
-
+                val progress = if (totalCount > 0) grantedCount.toFloat() / totalCount.toFloat() else 0f
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
                     color = colors.cardBackground,
-                    border = BorderStroke(1.dp, if (granted) colors.cardBorder else colors.accentPrimary.copy(alpha = 0.4f)),
+                    border = BorderStroke(colors.cardBorderWidthDp.dp, colors.accentPrimary.copy(alpha = 0.28f)),
+                    shadowElevation = colors.cardElevationDp.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = item.description,
-                                fontSize = 11.sp,
-                                color = colors.textSecondary
-                            )
-                        }
-
-                        Spacer(Modifier.width(10.dp))
-
-                        if (granted) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF10B981).copy(alpha = 0.15f),
-                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.3f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentPrimary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Filled.Check, null, tint = Color(0xFF10B981), modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Granted", color = Color(0xFF10B981), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(
+                                        Icons.Outlined.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "$grantedCount of $totalCount Allowed",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = if (grantedCount == totalCount) "All capabilities unlocked for $assistantName" else "Tap any item below to allow access",
+                                        fontSize = 11.5.sp,
+                                        color = colors.textSecondary
+                                    )
                                 }
                             }
-                        } else {
-                            Button(
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = if (grantedCount == totalCount) Color(0xFF10B981) else colors.accentPrimary,
+                            trackColor = colors.cardBorder
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (missingRuntimePerms.isNotEmpty()) {
+                                Button(
+                                    onClick = { multiPermissionLauncher.launch(missingRuntimePerms.toTypedArray()) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f).height(36.dp)
+                                ) {
+                                    Text("Allow Runtime (${missingRuntimePerms.size})", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            OutlinedButton(
                                 onClick = {
-                                    when (item.id) {
-                                        "overlay" -> {
-                                            val intent = Intent(
-                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                                 Uri.parse("package:${context.packageName}")
                                             )
-                                            context.startActivity(intent)
-                                        }
-                                        "accessibility" -> {
-                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                        }
-                                        "notif_listener" -> {
-                                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                        }
-                                        "battery" -> {
-                                            val intent = Intent(
-                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                                Uri.parse("package:${context.packageName}")
-                                            )
-                                            context.startActivity(intent)
-                                        }
-                                        "assistant" -> {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                val rm = context.getSystemService(RoleManager::class.java)
-                                                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
-                                                    roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
-                                                } else {
-                                                    context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                                                }
-                                            } else {
-                                                context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                                            }
-                                        }
-                                        else -> {
-                                            item.systemPermission?.let { permissionLauncher.launch(it) }
-                                        }
+                                        )
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(32.dp)
+                                modifier = Modifier.weight(1f).height(36.dp)
                             ) {
-                                Text("Grant", fontSize = 11.5.sp, color = Color.White)
+                                Icon(Icons.Outlined.Settings, null, tint = colors.textPrimary, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("App Info", fontSize = 12.sp, color = colors.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            grouped.forEach { (category, groupItems) ->
+                item(key = "header_$category") {
+                    SettingsSectionHeader(category)
+                }
+
+                items(groupItems, key = { it.id }) { item ->
+                    val granted = statusMap[item.id] == true
+                    Surface(
+                        shape = RoundedCornerShape(colors.cardCornerDp.dp),
+                        color = colors.cardBackground,
+                        border = BorderStroke(
+                            colors.cardBorderWidthDp.dp,
+                            if (granted) colors.cardBorder else colors.accentPrimary.copy(alpha = 0.45f)
+                        ),
+                        shadowElevation = colors.cardElevationDp.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(colors.cardCornerDp.dp))
+                            .clickable(enabled = !granted) { launchGrant(item) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (granted) Color(0xFF10B981).copy(alpha = 0.14f)
+                                        else colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = if (granted) Color(0xFF10B981) else colors.accentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.description,
+                                    fontSize = 11.sp,
+                                    color = colors.textSecondary,
+                                    lineHeight = 15.sp
+                                )
+                            }
+
+                            Spacer(Modifier.width(10.dp))
+
+                            if (granted) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF10B981).copy(alpha = 0.15f),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Filled.Check, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Granted", color = Color(0xFF10B981), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            } else {
+                                Button(
+                                    onClick = { launchGrant(item) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Allow", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }

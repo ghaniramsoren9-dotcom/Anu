@@ -30,6 +30,7 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
     fun startVisionSession() = ZoyaSessionManager.startVisionSession()
     fun sendVisionFrame(base64Jpeg: String) = ZoyaSessionManager.sendVisionFrame(base64Jpeg)
     fun disconnect() = ZoyaSessionManager.disconnect()
+    fun pauseLiveVoiceIfActive() = ZoyaSessionManager.pauseLiveVoiceIfActive()
 
     fun sendText(text: String) {
         val clean = text.trim()

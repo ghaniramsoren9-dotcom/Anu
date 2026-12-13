@@ -62,12 +62,12 @@ fun AnuThemeSettingsScreen(
     var selectedCorners by remember { mutableStateOf(store.surfaceCorners) }
 
     val presets = listOf(
-        ThemePresetItem("Midnight", "The original. Calm near-black blue, one clear accent.", Color(0xFF6C38FF), Color(0xFF0F172A)),
-        ThemePresetItem("Obsidian", "Neutral greys, one cold accent. The most restrained option.", Color(0xFF94A3B8), Color(0xFF18181B)),
-        ThemePresetItem("Nocturne", "Deep indigo with a violet accent. Warmer, still quiet.", Color(0xFF818CF8), Color(0xFF1E1B4B)),
-        ThemePresetItem("Ember", "Warm carbon and amber. High contrast, reads well at night.", Color(0xFFF59E0B), Color(0xFF1C1917)),
-        ThemePresetItem("Abyss", "Deep teal and cyan. Cool, clinical, very dark.", Color(0xFF06B6D4), Color(0xFF042F2E)),
-        ThemePresetItem("Rosewood", "Warm plum and rose. The softest of the dark themes.", Color(0xFFF43F5E), Color(0xFF3B0764)),
+        ThemePresetItem("Midnight", "Pure pitch black AMOLED with calm violet accent.", Color(0xFF9D5CFF), Color(0xFF000000)),
+        ThemePresetItem("Obsidian", "AMOLED pure black & monochrome greys.", Color(0xFF94A3B8), Color(0xFF000000)),
+        ThemePresetItem("Nocturne", "Pitch black AMOLED with subtle indigo glow.", Color(0xFF818CF8), Color(0xFF000000)),
+        ThemePresetItem("Ember", "Pure black & warm amber accent for night.", Color(0xFFF59E0B), Color(0xFF000000)),
+        ThemePresetItem("Abyss", "Pitch black with cool deep teal & cyan.", Color(0xFF06B6D4), Color(0xFF000000)),
+        ThemePresetItem("Rosewood", "Pure black AMOLED with soft rose accent.", Color(0xFFF43F5E), Color(0xFF000000)),
         ThemePresetItem("Daylight", "Light background. Clean and open high-contrast mode.", Color(0xFF6C38FF), Color(0xFFF8FAFC))
     )
 

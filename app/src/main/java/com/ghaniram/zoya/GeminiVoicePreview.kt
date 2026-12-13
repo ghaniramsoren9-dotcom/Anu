@@ -6,6 +6,7 @@ import android.media.AudioTrack
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -93,6 +94,47 @@ object GeminiVoicePreview {
             Log.w(TAG, "Model $model failed: $lastError")
         }
         lastError ?: "Voice preview failed. Check API key and internet."
+    }
+
+    /** Synthesizes [phrase] and suspends until its PCM audio finishes playing. */
+    suspend fun speakAndAwait(
+        apiKey: String,
+        voiceName: String,
+        phrase: String
+    ): String? = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext "Missing API key."
+        stop()
+
+        val cacheKey = "$voiceName|$phrase"
+        var pcm = cache[cacheKey]
+        if (pcm == null || pcm.isEmpty()) {
+            var lastError: String? = null
+            for (model in MODELS) {
+                val result = fetchPcm(apiKey, model, voiceName, phrase)
+                if (result.isSuccess) {
+                    pcm = result.getOrNull()
+                    if (pcm != null && pcm.isNotEmpty()) {
+                        cache[cacheKey] = pcm
+                        if (cache.size > 40) {
+                            val first = cache.keys.firstOrNull()
+                            if (first != null) cache.remove(first)
+                        }
+                        break
+                    }
+                } else {
+                    lastError = result.exceptionOrNull()?.message ?: "Unknown error"
+                    Log.w(TAG, "Model $model failed: $lastError")
+                }
+            }
+            if (pcm == null || pcm.isEmpty()) {
+                return@withContext lastError ?: "TTS synthesis failed."
+            }
+        }
+
+        val durationMs = (pcm.size * 1000L) / 48_000L
+        playPcm(pcm)
+        delay((durationMs + 140L).coerceAtLeast(250L))
+        null
     }
 
     private fun fetchPcm(

@@ -11,6 +11,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,8 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 import java.io.ByteArrayInputStream
 
@@ -108,9 +107,25 @@ fun AnuBuiltInBrowserDialog(
         wv.reload()
     }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    BackHandler(enabled = true) {
+        when {
+            showTabsDialog -> showTabsDialog = false
+            showLibrarySheet != null -> showLibrarySheet = null
+            showFindBar -> {
+                showFindBar = false
+                findQuery = ""
+                webViewRef?.clearMatches()
+            }
+            readerMode -> readerMode = false
+            webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            else -> onClose()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
     ) {
         Surface(
             modifier = Modifier
@@ -137,18 +152,25 @@ fun AnuBuiltInBrowserDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Filled.Close, "Close browser", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
-                            }
                             IconButton(
-                                enabled = canGoBack && !readerMode,
-                                onClick = { webViewRef?.goBack() },
+                                enabled = canGoBack || readerMode || showFindBar,
+                                onClick = {
+                                    when {
+                                        showFindBar -> {
+                                            showFindBar = false
+                                            findQuery = ""
+                                            webViewRef?.clearMatches()
+                                        }
+                                        readerMode -> readerMode = false
+                                        webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+                                    }
+                                },
                                 modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     "Back",
-                                    tint = if (canGoBack && !readerMode) colors.textPrimary else colors.textSecondary.copy(alpha = 0.4f),
+                                    tint = if (canGoBack || readerMode || showFindBar) colors.textPrimary else colors.textSecondary.copy(alpha = 0.4f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -309,6 +331,30 @@ fun AnuBuiltInBrowserDialog(
                                             }
                                         }
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Close Browser", color = Color(0xFFEF4444), fontWeight = FontWeight.SemiBold) },
+                                        leadingIcon = { Icon(Icons.Filled.Close, null, tint = Color(0xFFEF4444)) },
+                                        onClick = { showMoreMenu = false; onClose() }
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.width(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFEF4444).copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.40f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onClose)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Filled.Close, "Close browser", tint = Color(0xFFEF4444), modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("Close", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFEF4444))
                                 }
                             }
                         }
@@ -529,6 +575,38 @@ fun AnuBuiltInBrowserDialog(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.chipBackground,
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (canGoBack && !readerMode) webViewRef?.goBack()
+                                        else onClose()
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (canGoBack && !readerMode) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Close,
+                                        contentDescription = null,
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (canGoBack && !readerMode) "Back" else "Close",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textPrimary
+                                    )
+                                }
                             }
                         }
 
@@ -734,7 +812,11 @@ fun AnuBuiltInBrowserDialog(
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { webViewRef?.destroy() }
+            runCatching {
+                webViewRef?.stopLoading()
+                webViewRef?.loadUrl("about:blank")
+                webViewRef?.destroy()
+            }
             webViewRef = null
         }
     }

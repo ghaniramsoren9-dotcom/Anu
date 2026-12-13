@@ -192,13 +192,7 @@ fun AnuVoicePickerScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
-        ) {
+        SettingsScrollBody(verticalSpacing = 8.dp, topPadding = 0.dp) {
             items(currentList, key = { "${it.category}_${it.speaker}_${it.tone}" }) { voice ->
                 val isSelected = selectedSpeaker == voice.speaker
                 val isLoading = isPlayingTone == voice.speaker
