@@ -80,7 +80,6 @@ class ZoyaNotificationListenerService : NotificationListenerService() {
         }
 
         return try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey"
             val payload = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().put("text", prompt)))
@@ -90,22 +89,26 @@ class ZoyaNotificationListenerService : NotificationListenerService() {
                     put("maxOutputTokens", 120)
                 })
             }
-            val request = Request.Builder()
-                .url(url)
-                .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val json = JSONObject(response.body?.string().orEmpty())
-                val text = json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    ?.trim()
-                text?.takeIf { it.isNotBlank() }
+            for (model in listOf("gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash")) {
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+                val request = Request.Builder()
+                    .url(url)
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                http.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) continue
+                    val json = JSONObject(response.body?.string().orEmpty())
+                    val text = json.optJSONArray("candidates")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("content")
+                        ?.optJSONArray("parts")
+                        ?.optJSONObject(0)
+                        ?.optString("text")
+                        ?.trim()
+                    if (!text.isNullOrBlank()) return text
+                }
             }
+            null
         } catch (e: Exception) {
             Log.w(TAG, "Gemini reply generation failed: ${e.message}")
             null

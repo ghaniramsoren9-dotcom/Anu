@@ -22,7 +22,13 @@ class GeminiVisionClient(private val apiKey: String) {
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    private val visionModels = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-pro", "gemini-2.5-flash-image")
+    private val visionModels = listOf(
+        "gemini-3.8-flash",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash"
+    )
 
     fun analyze(jpegBytes: ByteArray, instruction: String, callback: Callback) = analyze(jpegBytes, "image/jpeg", instruction, callback)
 
@@ -59,7 +65,7 @@ class GeminiVisionClient(private val apiKey: String) {
                 response.use {
                     val raw = it.body?.string().orEmpty()
                     if (!it.isSuccessful) {
-                        if ((it.code == 400 || it.code == 404) && modelIndex + 1 < visionModels.size) { executeWithModel(bytes, mimeType, instruction, modelIndex + 1, callback); return }
+                        if ((it.code == 400 || it.code == 404 || it.code == 429 || it.code == 503) && modelIndex + 1 < visionModels.size) { executeWithModel(bytes, mimeType, instruction, modelIndex + 1, callback); return }
                         callback.onError("Gemini API error HTTP ${it.code}: ${extractError(raw)}"); return
                     }
                     runCatching {

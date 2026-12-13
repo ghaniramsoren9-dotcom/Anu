@@ -9,8 +9,9 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Text-only Gemini client for the silent Chat tab.
- * Never activates the microphone or audio playback while still supporting tool execution and context.
+ * Text-only Gemini REST client for Chat & Home text prompts.
+ * Uses current Gemini 3.8 Flash + resilient model fallback and dynamic `/v1beta/models` discovery
+ * without opening microphone capture.
  */
 object AnuTextChatClient {
     private val http = OkHttpClient.Builder()
@@ -19,7 +20,16 @@ object AnuTextChatClient {
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    private val textModels = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-pro")
+    private val primaryTextModels = listOf(
+        "gemini-3.8-flash",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash"
+    )
+
+    @Volatile
+    private var cachedDiscoveredModels: List<String> = emptyList()
 
     fun generateReply(
         apiKey: String,
@@ -31,30 +41,7 @@ object AnuTextChatClient {
     ): Result<String> = runCatching {
         if (apiKey.isBlank()) error("Gemini API key is missing. Please add your key in Settings -> Personal.")
 
-        val contents = JSONArray()
-        history.takeLast(24).forEach { msg ->
-            val role = if (msg.role == ChatRole.USER) "user" else "model"
-            val text = msg.text.trim()
-            if (text.isNotBlank()) {
-                contents.put(
-                    JSONObject()
-                        .put("role", role)
-                        .put("parts", JSONArray().put(JSONObject().put("text", text)))
-                )
-            }
-        }
-        // Ensure latest user prompt is the final user turn
-        val lastIsSamePrompt = history.lastOrNull()?.let {
-            it.role == ChatRole.USER && it.text.trim() == latestUserPrompt.trim()
-        } == true
-        if (!lastIsSamePrompt) {
-            contents.put(
-                JSONObject()
-                    .put("role", "user")
-                    .put("parts", JSONArray().put(JSONObject().put("text", latestUserPrompt)))
-            )
-        }
-
+        val contents = buildNormalizedContents(history, latestUserPrompt)
         val restTools = if (tools.length() > 0) {
             JSONArray().put(JSONObject().put("functionDeclarations", tools))
         } else {
@@ -79,12 +66,11 @@ object AnuTextChatClient {
             }
 
             if (functionCalls.isEmpty()) {
-                val finalReply = textParts.joinToString("").trim()
+                val finalReply = textParts.joinToString("\n\n").trim()
                 if (finalReply.isBlank()) error("Gemini returned no text response.")
                 return@runCatching finalReply
             }
 
-            // Append model functionCall turn and user functionResponse turn
             contents.put(candidateContent)
             val responseParts = JSONArray()
             for (fc in functionCalls) {
@@ -108,46 +94,143 @@ object AnuTextChatClient {
         error("Reached tool call limit without a final response.")
     }
 
+    private fun buildNormalizedContents(history: List<ChatMessage>, latestUserPrompt: String): JSONArray {
+        val merged = mutableListOf<Pair<String, String>>()
+        for (msg in history.takeLast(24)) {
+            val text = msg.text.trim()
+            if (text.isBlank()) continue
+            if (msg.role == ChatRole.ANU && text.startsWith("Could not reply right now: HTTP")) continue
+            val role = if (msg.role == ChatRole.USER) "user" else "model"
+            if (merged.isEmpty() && role == "model") continue
+            if (merged.isNotEmpty() && merged.last().first == role) {
+                val prev = merged.removeAt(merged.lastIndex)
+                merged.add(role to "${prev.second}\n\n$text")
+            } else {
+                merged.add(role to text)
+            }
+        }
+        val cleanPrompt = latestUserPrompt.trim()
+        if (cleanPrompt.isNotBlank()) {
+            val last = merged.lastOrNull()
+            if (last == null || last.first != "user") {
+                merged.add("user" to cleanPrompt)
+            } else if (!last.second.endsWith(cleanPrompt)) {
+                merged[merged.lastIndex] = "user" to "${last.second}\n\n$cleanPrompt"
+            }
+        }
+        val contents = JSONArray()
+        for ((role, text) in merged) {
+            contents.put(
+                JSONObject()
+                    .put("role", role)
+                    .put("parts", JSONArray().put(JSONObject().put("text", text)))
+            )
+        }
+        return contents
+    }
+
     private fun callWithFallbackModel(
         apiKey: String,
         systemInstruction: String,
         contents: JSONArray,
         tools: JSONArray?
     ): JSONObject {
+        val candidatePool = (cachedDiscoveredModels + primaryTextModels).distinct()
         var lastError: Throwable? = null
-        for (model in textModels) {
-            val body = JSONObject().apply {
-                if (systemInstruction.isNotBlank()) {
-                    put(
-                        "systemInstruction",
-                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
-                    )
-                }
-                put("contents", contents)
-                if (tools != null) put("tools", tools)
-                put("generationConfig", JSONObject().put("temperature", 0.5))
-            }
-            val request = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-                .addHeader("x-goog-api-key", apiKey)
-                .addHeader("Content-Type", "application/json")
-                .post(body.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            val result = runCatching {
-                http.newCall(request).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        val msg = runCatching {
-                            JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty()
-                        }.getOrNull()?.ifBlank { raw.take(180) } ?: "HTTP ${response.code}"
-                        error("HTTP ${response.code}: $msg")
-                    }
-                    JSONObject(raw)
-                }
-            }
+
+        for (model in candidatePool) {
+            val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools)
             if (result.isSuccess) return result.getOrThrow()
             lastError = result.exceptionOrNull()
+
+            // If tool schema causes HTTP 400 on a fallback model, retry cleanly without tools.
+            val msg = lastError?.message.orEmpty()
+            if (tools != null && msg.startsWith("HTTP 400:") && (msg.contains("function", true) || msg.contains("tool", true) || msg.contains("schema", true))) {
+                val noToolRes = callGenerateContent(model, apiKey, systemInstruction, contents, null)
+                if (noToolRes.isSuccess) return noToolRes.getOrThrow()
+            }
         }
+
+        // If static candidates failed (e.g. 404 retired IDs), dynamically query `/v1beta/models`.
+        val discovered = discoverGenerateContentModels(apiKey).filterNot { it in candidatePool }
+        if (discovered.isNotEmpty()) {
+            cachedDiscoveredModels = discovered
+            for (model in discovered.take(4)) {
+                val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools)
+                if (result.isSuccess) return result.getOrThrow()
+                lastError = result.exceptionOrNull()
+            }
+        }
+
         throw lastError ?: IllegalStateException("All Gemini text models failed.")
     }
+
+    private fun callGenerateContent(
+        model: String,
+        apiKey: String,
+        systemInstruction: String,
+        contents: JSONArray,
+        tools: JSONArray?
+    ): Result<JSONObject> = runCatching {
+        val body = JSONObject().apply {
+            if (systemInstruction.isNotBlank()) {
+                put(
+                    "systemInstruction",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+                )
+            }
+            put("contents", contents)
+            if (tools != null) put("tools", tools)
+            put("generationConfig", JSONObject().put("temperature", 0.5))
+        }
+        val request = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .addHeader("x-goog-api-key", apiKey)
+            .addHeader("Content-Type", "application/json")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val msg = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrNull()?.ifBlank { raw.take(180) } ?: "HTTP ${response.code}"
+                error("HTTP ${response.code}: $msg")
+            }
+            JSONObject(raw)
+        }
+    }
+
+    private fun discoverGenerateContentModels(apiKey: String): List<String> = runCatching {
+        val req = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey")
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching emptyList()
+            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("models") ?: return@runCatching emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    val fullName = m.optString("name") // e.g. "models/gemini-3.8-flash"
+                    val id = fullName.removePrefix("models/").trim()
+                    if (!id.startsWith("gemini-")) continue
+                    if (id.contains("tts") || id.contains("image") || id.contains("embedding") || id.contains("aqa") || id.contains("live")) continue
+                    val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
+                    val supportsGenerate = (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                    if (supportsGenerate) add(id)
+                }
+            }.sortedByDescending { id ->
+                when {
+                    id == "gemini-3.8-flash" -> 100
+                    id.startsWith("gemini-3.8") -> 95
+                    id.startsWith("gemini-3") && id.contains("flash") -> 90
+                    id.startsWith("gemini-3") -> 80
+                    id.contains("flash-latest") -> 75
+                    id.contains("flash") -> 70
+                    else -> 50
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
 }

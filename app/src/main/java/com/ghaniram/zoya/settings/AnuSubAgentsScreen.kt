@@ -113,11 +113,11 @@ fun AnuSubAgentsScreen(
         ModelChipInfo("Qwen 2.5 Coder", "qwen-2.5-coder-32b", "Coding"),
         ModelChipInfo("GPT-4o", "gpt-4o", "Coding"),
         ModelChipInfo("o3-mini", "o3-mini", "Reasoning"),
-        ModelChipInfo("Gemini 2.5 Pro", "gemini-2.5-pro", "Reasoning"),
-        ModelChipInfo("Gemini 2.0 Thinking", "gemini-2.0-flash-thinking", "Reasoning"),
-        ModelChipInfo("Gemini 3.6 Flash", "gemini-3.6-flash", "Fast"),
-        ModelChipInfo("Gemini 2.5 Flash", "gemini-2.5-flash", "Fast"),
-        ModelChipInfo("Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite", "Fast")
+        ModelChipInfo("Gemini 3.8 Flash", "gemini-3.8-flash", "Fast"),
+        ModelChipInfo("Gemini 3 Flash", "gemini-3-flash-preview", "Fast"),
+        ModelChipInfo("Gemini Flash Latest", "gemini-flash-latest", "Fast"),
+        ModelChipInfo("Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite-preview", "Fast"),
+        ModelChipInfo("Gemini 2.5 Flash", "gemini-2.5-flash", "Fast")
     )
 
     val filteredChips = allCodingModels.filter {
@@ -203,7 +203,7 @@ fun AnuSubAgentsScreen(
                             modelsOrderState = it
                             store.codingModelsOrder = it
                         },
-                        placeholder = "gemini-2.5-pro,claude-3-7-sonnet,deepseek-r1..."
+                        placeholder = "gemini-3.8-flash,claude-3-7-sonnet,deepseek-r1..."
                     )
 
                     Spacer(Modifier.height(10.dp))
@@ -215,7 +215,7 @@ fun AnuSubAgentsScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                val preset = "claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-2.5-pro,gpt-4o"
+                                val preset = "claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-3.8-flash,gpt-4o"
                                 modelsOrderState = preset
                                 store.codingModelsOrder = preset
                                 Toast.makeText(context, "Elite Coding preset applied", Toast.LENGTH_SHORT).show()
@@ -229,7 +229,7 @@ fun AnuSubAgentsScreen(
 
                         OutlinedButton(
                             onClick = {
-                                val preset = "deepseek-r1,o3-mini,gemini-2.0-flash-thinking,gemini-2.5-pro"
+                                val preset = "deepseek-r1,o3-mini,gemini-3.8-flash,gemini-3-flash-preview"
                                 modelsOrderState = preset
                                 store.codingModelsOrder = preset
                                 Toast.makeText(context, "Deep Reasoning preset applied", Toast.LENGTH_SHORT).show()

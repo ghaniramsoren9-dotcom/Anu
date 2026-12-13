@@ -186,8 +186,8 @@ class AnuSettingsStore private constructor(context: Context) {
     // SUB-AGENTS
     // -------------------------------------------------------------
     var codingModelsOrder: String
-        get() = prefs.getString("coding_models_order", "gemini-2.5-pro,claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-2.0-flash-thinking,claude-3-5-sonnet,gpt-4o,gemini-3.6-flash,gemini-2.5-flash")
-            ?: "gemini-2.5-pro,claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-2.0-flash-thinking,claude-3-5-sonnet,gpt-4o,gemini-3.6-flash,gemini-2.5-flash"
+        get() = prefs.getString("coding_models_order", "gemini-3.8-flash,claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-flash-latest,claude-3-5-sonnet,gpt-4o,gemini-3-flash-preview,gemini-2.5-flash")
+            ?: "gemini-3.8-flash,claude-3-7-sonnet,deepseek-r1,qwen-2.5-coder-32b,gemini-flash-latest,claude-3-5-sonnet,gpt-4o,gemini-3-flash-preview,gemini-2.5-flash"
         set(value) { prefs.edit().putString("coding_models_order", value).apply(); notifyChanged() }
 
     var customProvidersEnabled: Boolean
@@ -203,7 +203,7 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putString("custom_providers_json", value).apply(); notifyChanged() }
 
     var activeCodingModel: String
-        get() = prefs.getString("active_coding_model", "gemini-2.5-pro") ?: "gemini-2.5-pro"
+        get() = prefs.getString("active_coding_model", "gemini-3.8-flash") ?: "gemini-3.8-flash"
         set(value) { prefs.edit().putString("active_coding_model", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
