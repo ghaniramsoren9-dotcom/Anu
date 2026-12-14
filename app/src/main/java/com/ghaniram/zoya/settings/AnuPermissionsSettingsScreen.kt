@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -448,6 +448,33 @@ fun AnuPermissionsSettingsScreen(
         }
     }
 
+    fun openManageSettings(item: PermissionItem) {
+        val appUri = Uri.parse("package:${context.packageName}")
+        val fallbackAppInfo = {
+            runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
+            }
+        }
+        android.widget.Toast.makeText(
+            context,
+            "Change '${item.title}' in Android Settings",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        when (item.id) {
+            "battery" -> runCatching {
+                activityResultLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.onFailure { fallbackAppInfo() }
+            "notif" -> runCatching {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                activityResultLauncher.launch(intent)
+            }.onFailure { fallbackAppInfo() }
+            "overlay", "write_settings", "all_files", "dnd", "exact_alarm",
+            "accessibility", "notif_listener", "assistant" -> launchGrant(item)
+            else -> fallbackAppInfo()
+        }
+    }
+
     val statusMap = remember(refreshTrigger, permissionsList) {
         permissionsList.associate { it.id to isGranted(it) }
     }
@@ -482,11 +509,12 @@ fun AnuPermissionsSettingsScreen(
             // Summary Overview Card
             item {
                 val progress = if (totalCount > 0) grantedCount.toFloat() / totalCount.toFloat() else 0f
+                val overviewCorner = maxOf(colors.cardCornerDp, 22f).dp
                 Surface(
-                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
-                    color = colors.cardBackground,
-                    border = BorderStroke(colors.cardBorderWidthDp.dp, colors.accentPrimary.copy(alpha = 0.28f)),
-                    shadowElevation = colors.cardElevationDp.dp,
+                    shape = RoundedCornerShape(overviewCorner),
+                    color = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.24f)),
+                    shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -500,11 +528,12 @@ fun AnuPermissionsSettingsScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(colors.accentPrimary.copy(alpha = 0.14f)),
+                                        .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.09f))
+                                        .border(1.dp, colors.accentPrimary.copy(alpha = 0.24f), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Outlined.VerifiedUser,
+                                        Icons.Outlined.GppGood,
                                         contentDescription = null,
                                         tint = colors.accentPrimary,
                                         modifier = Modifier.size(20.dp)
@@ -519,7 +548,7 @@ fun AnuPermissionsSettingsScreen(
                                         color = colors.textPrimary
                                     )
                                     Text(
-                                        text = if (grantedCount == totalCount) "All capabilities unlocked for $assistantName" else "Tap any item below to allow access",
+                                        text = if (grantedCount == totalCount) "All capabilities unlocked for $assistantName" else "Toggle any switch below to allow or manage access",
                                         fontSize = 11.5.sp,
                                         color = colors.textSecondary
                                     )
@@ -583,40 +612,45 @@ fun AnuPermissionsSettingsScreen(
 
                 items(groupItems, key = { it.id }) { item ->
                     val granted = statusMap[item.id] == true
+                    val cardCorner = maxOf(colors.cardCornerDp, 22f).dp
+                    val iconTint = if (granted) Color(0xFF10B981) else colors.accentPrimary
+                    val glassFill = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+                    val glassBorder = if (granted) {
+                        colors.cardBorder
+                    } else {
+                        colors.accentPrimary.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
+                    }
                     Surface(
-                        shape = RoundedCornerShape(colors.cardCornerDp.dp),
-                        color = colors.cardBackground,
-                        border = BorderStroke(
-                            colors.cardBorderWidthDp.dp,
-                            if (granted) colors.cardBorder else colors.accentPrimary.copy(alpha = 0.45f)
-                        ),
-                        shadowElevation = colors.cardElevationDp.dp,
+                        shape = RoundedCornerShape(cardCorner),
+                        color = glassFill,
+                        border = BorderStroke(1.dp, glassBorder),
+                        shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(colors.cardCornerDp.dp))
-                            .clickable(enabled = !granted) { launchGrant(item) }
+                            .clip(RoundedCornerShape(cardCorner))
+                            .clickable {
+                                if (granted) openManageSettings(item) else launchGrant(item)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 15.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (granted) Color(0xFF10B981).copy(alpha = 0.14f)
-                                        else colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
-                                    ),
+                                    .background(iconTint.copy(alpha = if (colors.isDark) 0.14f else 0.08f))
+                                    .border(1.dp, iconTint.copy(alpha = if (colors.isDark) 0.28f else 0.20f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = null,
-                                    tint = if (granted) Color(0xFF10B981) else colors.accentPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = iconTint,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
 
@@ -640,32 +674,23 @@ fun AnuPermissionsSettingsScreen(
 
                             Spacer(Modifier.width(10.dp))
 
-                            if (granted) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF10B981).copy(alpha = 0.15f),
-                                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Filled.Check, null, tint = Color(0xFF10B981), modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Granted", color = Color(0xFF10B981), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(
+                                checked = granted,
+                                onCheckedChange = { wantEnable ->
+                                    if (wantEnable && !granted) {
+                                        launchGrant(item)
+                                    } else {
+                                        openManageSettings(item)
                                     }
-                                }
-                            } else {
-                                Button(
-                                    onClick = { launchGrant(item) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                                    modifier = Modifier.height(32.dp)
-                                ) {
-                                    Text("Allow", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accentPrimary,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.cardBorder.copy(alpha = 0.7f),
+                                    uncheckedBorderColor = Color.Transparent
+                                )
+                            )
                         }
                     }
                 }

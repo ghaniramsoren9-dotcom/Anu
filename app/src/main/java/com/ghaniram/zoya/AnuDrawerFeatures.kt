@@ -195,13 +195,13 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                 AnuBuiltInBrowserDialog(
                     assistantName = assistantName,
                     onAskAboutPage = { question ->
-                        AnuBrowserBridge.closeAndReset()
+                        AnuBrowserBridge.close()
                         if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
                         viewModel.sendSmartChat(question)
                         currentTab = AnuNavTab.CHAT
                     },
                     onClose = {
-                        AnuBrowserBridge.closeAndReset()
+                        AnuBrowserBridge.close()
                         if (extraRoute == AnuDrawerRoute.BROWSER) extraRoute = null
                     }
                 )

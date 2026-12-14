@@ -357,11 +357,26 @@ object ZoyaSessionManager {
             append("User current mood: ${settings.userMoodTitle} (${settings.userMoodSubtitle})\n")
             append("Current India Time (IST): ${AnuTimeHelper.nowIstFormatted()}\n")
             val browserSnap = AnuBrowserBridge.state.value
-            if (browserSnap.pageText.isNotBlank()) {
+            val activeBrowserText = if (browserSnap.preferBackgroundInContext && browserSnap.backgroundText.isNotBlank()) {
+                browserSnap.backgroundText
+            } else {
+                browserSnap.pageText
+            }
+            val activeBrowserTitle = if (browserSnap.preferBackgroundInContext && browserSnap.backgroundTitle.isNotBlank()) {
+                browserSnap.backgroundTitle
+            } else {
+                browserSnap.title
+            }
+            val activeBrowserUrl = if (browserSnap.preferBackgroundInContext && browserSnap.backgroundUrl.isNotBlank()) {
+                browserSnap.backgroundUrl
+            } else {
+                browserSnap.currentUrl
+            }
+            if (activeBrowserText.isNotBlank()) {
                 append("ACTIVE BUILT-IN BROWSER PAGE:\n")
-                if (browserSnap.title.isNotBlank()) append("Title: ${browserSnap.title}\n")
-                append("URL: ${browserSnap.currentUrl}\n")
-                append("Page text excerpt:\n${browserSnap.pageText.take(6000)}\nEND BUILT-IN BROWSER PAGE.\n")
+                if (activeBrowserTitle.isNotBlank()) append("Title: $activeBrowserTitle\n")
+                append("URL: $activeBrowserUrl\n")
+                append("Page text excerpt:\n${activeBrowserText.take(6000)}\nEND BUILT-IN BROWSER PAGE.\n")
             }
             append("Use stored history when the user asks what was discussed before. Never invent a memory. If a fact is absent, say it is not in memory.\n")
             append("AUTOMATION VERIFICATION RULES: For any multi-step phone/UI task, treat the user request as a goal, not as a single action. After every UI action, inspect POST_ACTION_SCREEN/readScreen to confirm the expected state. If the expected state is not present, determine what actually happened from the current screen, correct the mistake with the appropriate visible control, and verify again. Do not blindly repeat a failed or wrong action. Continue one verified step at a time until the requested goal is complete. If a step changes the screen unexpectedly, recover from the actual current screen before continuing. Never report the overall task as complete unless the final target state is visibly verified.\n")

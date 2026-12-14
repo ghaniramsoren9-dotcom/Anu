@@ -2,6 +2,7 @@ package com.ghaniram.zoya.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,9 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,30 +62,30 @@ fun AnuSettingsHomeScreen(
 
     val searchCatalog = remember(assistantName, memoriesCount) {
         listOf(
-            SettingsSearchEntry("Personal", "Name, API keys, music & YouTube", "Account", "profile api key gemini youtube name", Icons.Outlined.Person, SettingsScreenDestination.PERSONAL),
-            SettingsSearchEntry("Memories", "$memoriesCount saved facts & personal memory", "Memory & Data", "memory remember forget history database", Icons.Outlined.Psychology, SettingsScreenDestination.MEMORY),
-            SettingsSearchEntry("Backup & Restore", "Export or import memories and chats", "Memory & Data", "backup export restore json file", Icons.Outlined.CloudUpload, SettingsScreenDestination.BACKUP_RESTORE),
-            SettingsSearchEntry("$assistantName Assistant", "Persona, girlfriend mode, voice & language", "Assistant", "assistant persona girlfriend voice language wake word", Icons.Outlined.Headphones, SettingsScreenDestination.ASSISTANT_ANU),
-            SettingsSearchEntry("Voice", "Select voice speaker & preview", "Assistant", "voice speaker tone audio pitch", Icons.Outlined.GraphicEq, SettingsScreenDestination.VOICE_PICKER),
-            SettingsSearchEntry("Skills", "Playbooks & built-in AI skills", "Assistant", "skills automation tools plugins", Icons.Outlined.Bolt, SettingsScreenDestination.SKILLS),
-            SettingsSearchEntry("Sub-agents", "Coding models & background helpers", "Assistant", "sub agents coding models", Icons.Outlined.SmartToy, SettingsScreenDestination.SUB_AGENTS),
-            SettingsSearchEntry("Built-in Browser", "Open & read web pages right inside $assistantName", "Assistant", "browser web search google url", Icons.Outlined.Public, onCustomClick = { AnuBrowserBridge.open() }),
+            SettingsSearchEntry("Personal", "Name, API keys, music & YouTube", "Account", "profile api key gemini youtube name", Icons.Outlined.AccountCircle, SettingsScreenDestination.PERSONAL),
+            SettingsSearchEntry("Memories", "$memoriesCount saved facts & personal memory", "Memory & Data", "memory remember forget history database", Icons.Outlined.Bookmarks, SettingsScreenDestination.MEMORY),
+            SettingsSearchEntry("Backup & Restore", "Export or import memories and chats", "Memory & Data", "backup export restore json file", Icons.Outlined.CloudSync, SettingsScreenDestination.BACKUP_RESTORE),
+            SettingsSearchEntry("$assistantName Assistant", "Persona, girlfriend mode, voice & language", "Assistant", "assistant persona girlfriend voice language wake word", Icons.Outlined.GraphicEq, SettingsScreenDestination.ASSISTANT_ANU),
+            SettingsSearchEntry("Voice", "Select voice speaker & preview", "Assistant", "voice speaker tone audio pitch", Icons.Outlined.SpatialAudioOff, SettingsScreenDestination.VOICE_PICKER),
+            SettingsSearchEntry("Skills", "Playbooks & built-in AI skills", "Assistant", "skills automation tools plugins", Icons.Outlined.AutoAwesome, SettingsScreenDestination.SKILLS),
+            SettingsSearchEntry("Sub-agents", "Coding models & background helpers", "Assistant", "sub agents coding models", Icons.Outlined.GridView, SettingsScreenDestination.SUB_AGENTS),
+            SettingsSearchEntry("Built-in Browser", "Open & read web pages right inside $assistantName", "Assistant", "browser web search google url", Icons.Outlined.Language, onCustomClick = { AnuBrowserBridge.open() }),
             SettingsSearchEntry("Theme", "Presets, colours, fonts, surface & corners", "Look & Feel", "theme dark light surface flat glass soft clay font typeface corners", Icons.Outlined.Palette, SettingsScreenDestination.THEME_CUSTOMIZATION),
-            SettingsSearchEntry("Appearance", "Orb style, colour & floating size", "Look & Feel", "orb nova jarvis size colour glowing", Icons.Outlined.Brightness7, SettingsScreenDestination.APPEARANCE_ORB),
-            SettingsSearchEntry("Behaviour", "Floating orb, edge glow, echo guard & boot", "Look & Feel", "floating orb edge glow echo guard screen vision boot", Icons.Outlined.SettingsInputComponent, SettingsScreenDestination.BEHAVIOUR),
-            SettingsSearchEntry("Typing", "Human-paced typing & editor rules", "Look & Feel", "typing speed code editor paste", Icons.Outlined.Keyboard, SettingsScreenDestination.TYPING),
-            SettingsSearchEntry("Voice Guardian", "Owner voiceprint lock & verification", "Safety & Access", "voice guardian away lock biometric", Icons.Outlined.Security, SettingsScreenDestination.VOICE_GUARDIAN),
+            SettingsSearchEntry("Appearance", "Orb style, colour & floating size", "Look & Feel", "orb nova jarvis size colour glowing", Icons.Outlined.Adjust, SettingsScreenDestination.APPEARANCE_ORB),
+            SettingsSearchEntry("Behaviour", "Floating orb, edge glow, echo guard & boot", "Look & Feel", "floating orb edge glow echo guard screen vision boot", Icons.Outlined.SettingsSuggest, SettingsScreenDestination.BEHAVIOUR),
+            SettingsSearchEntry("Typing", "Human-paced typing & editor rules", "Look & Feel", "typing speed code editor paste", Icons.Outlined.EditNote, SettingsScreenDestination.TYPING),
+            SettingsSearchEntry("Voice Guardian", "Owner voiceprint lock & verification", "Safety & Access", "voice guardian away lock biometric", Icons.Outlined.Shield, SettingsScreenDestination.VOICE_GUARDIAN),
             SettingsSearchEntry("Emergency SOS", "SOS contacts, SMS & emergency calls", "Safety & Access", "sos emergency sms call contacts help", Icons.Outlined.WarningAmber, SettingsScreenDestination.EMERGENCY_SOS),
-            SettingsSearchEntry("Touch Guard", "Anti-theft siren, charger & motion alarm", "Safety & Access", "touch guard anti theft alarm charger", Icons.Outlined.TouchApp, SettingsScreenDestination.TOUCH_GUARD),
-            SettingsSearchEntry("Screen Lock", "Automated unlock pattern, PIN & calibration", "Safety & Access", "screen lock unlock pattern pin", Icons.Outlined.LockOpen, SettingsScreenDestination.SCREEN_LOCK),
-            SettingsSearchEntry("Permissions", "Default assistant, mic, accessibility & notifications", "Safety & Access", "permissions mic accessibility assistant notifications", Icons.Outlined.VerifiedUser, SettingsScreenDestination.PERMISSIONS),
-            SettingsSearchEntry("Email", "Send emails via $assistantName", "Channels", "email mail gmail smtp", Icons.Outlined.Email, SettingsScreenDestination.EMAIL),
-            SettingsSearchEntry("WhatsApp Groups & Reports", "Report templates & target chats", "Channels", "whatsapp reports groups message", Icons.Outlined.Forum, SettingsScreenDestination.WHATSAPP_REPORTS),
-            SettingsSearchEntry("WhatsApp Auto-Reply", "Automatic replies while busy or asleep", "Channels", "whatsapp auto reply notification otp", Icons.Outlined.MarkChatUnread, SettingsScreenDestination.WHATSAPP_AUTO_REPLY),
-            SettingsSearchEntry("Social Media", "Handles, captions & scheduled posts", "Channels", "social media youtube instagram posts", Icons.Outlined.Share, SettingsScreenDestination.SOCIAL_MEDIA),
-            SettingsSearchEntry("Connectors", "GitHub, Notion, Telegram integrations", "System", "connectors github notion telegram api", Icons.Outlined.Hub, SettingsScreenDestination.CONNECTORS),
+            SettingsSearchEntry("Touch Guard", "Anti-theft siren, charger & motion alarm", "Safety & Access", "touch guard anti theft alarm charger", Icons.Outlined.Fingerprint, SettingsScreenDestination.TOUCH_GUARD),
+            SettingsSearchEntry("Screen Lock", "Automated unlock pattern, PIN & calibration", "Safety & Access", "screen lock unlock pattern pin", Icons.Outlined.Lock, SettingsScreenDestination.SCREEN_LOCK),
+            SettingsSearchEntry("Permissions", "Default assistant, mic, accessibility & notifications", "Safety & Access", "permissions mic accessibility assistant notifications", Icons.Outlined.GppGood, SettingsScreenDestination.PERMISSIONS),
+            SettingsSearchEntry("Email", "Send emails via $assistantName", "Channels", "email mail gmail smtp", Icons.Outlined.AlternateEmail, SettingsScreenDestination.EMAIL),
+            SettingsSearchEntry("WhatsApp Groups & Reports", "Report templates & target chats", "Channels", "whatsapp reports groups message", Icons.Outlined.ChatBubbleOutline, SettingsScreenDestination.WHATSAPP_REPORTS),
+            SettingsSearchEntry("WhatsApp Auto-Reply", "Automatic replies while busy or asleep", "Channels", "whatsapp auto reply notification otp", Icons.Outlined.MarkChatRead, SettingsScreenDestination.WHATSAPP_AUTO_REPLY),
+            SettingsSearchEntry("Social Media", "Handles, captions & scheduled posts", "Channels", "social media youtube instagram posts", Icons.Outlined.Public, SettingsScreenDestination.SOCIAL_MEDIA),
+            SettingsSearchEntry("Connectors", "GitHub, Notion, Telegram integrations", "System", "connectors github notion telegram api", Icons.Outlined.DeviceHub, SettingsScreenDestination.CONNECTORS),
             SettingsSearchEntry("Event Triggers", "Battery, charger, Wi-Fi & app install voice alerts", "System", "event triggers battery low full wifi bluetooth charger silent", Icons.Outlined.NotificationsActive, SettingsScreenDestination.EVENT_TRIGGERS),
-            SettingsSearchEntry("Optional Integrations", "Maps, Places & weather providers", "System", "optional maps places weather geofence", Icons.Outlined.Extension, SettingsScreenDestination.OPTIONAL_PLACES),
+            SettingsSearchEntry("Optional Integrations", "Maps, Places & weather providers", "System", "optional maps places weather geofence", Icons.Outlined.Explore, SettingsScreenDestination.OPTIONAL_PLACES),
             SettingsSearchEntry("Advanced", "All look & feel, security & system controls", "System", "advanced settings", Icons.Outlined.Tune, SettingsScreenDestination.ADVANCED)
         )
     }
@@ -138,27 +137,32 @@ fun AnuSettingsHomeScreen(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.accentPrimary.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.35f)),
-                        modifier = Modifier.clickable { onNavigate(SettingsScreenDestination.APPEARANCE_ORB) }
+                        shape = CircleShape,
+                        color = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.09f),
+                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onNavigate(SettingsScreenDestination.APPEARANCE_ORB) }
                     ) {
                         Text(
                             text = orbLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.accentPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                 }
 
-                // Search Section at Top
+                // Minimal Glass Search Pill at Top
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.cardBackground,
-                    border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
-                    shadowElevation = colors.cardElevationDp.dp,
+                    shape = CircleShape,
+                    color = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (colors.isDark) colors.accentPrimary.copy(alpha = 0.22f) else colors.accentPrimary.copy(alpha = 0.14f)
+                    ),
+                    shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
@@ -166,11 +170,11 @@ fun AnuSettingsHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Search,
+                            imageVector = Icons.Outlined.Search,
                             contentDescription = "Search settings",
                             tint = colors.accentPrimary,
                             modifier = Modifier.size(18.dp)
@@ -203,7 +207,7 @@ fun AnuSettingsHomeScreen(
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = "Clear search",
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(16.dp)
@@ -214,7 +218,7 @@ fun AnuSettingsHomeScreen(
                 }
             }
         }
-        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f), thickness = 1.dp)
+        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.35f), thickness = 1.dp)
 
         LazyColumn(
             state = listState,
@@ -256,80 +260,80 @@ fun AnuSettingsHomeScreen(
                 return@LazyColumn
             }
 
-            // GEMINI API KEY STATUS CARD
+            // GEMINI API KEY MINIMAL GLASS CARD
             item {
                 val hasKey = store.customGeminiKey.isNotBlank()
+                val glassCorner = maxOf(colors.cardCornerDp, 22f).dp
+                val apiTone = if (hasKey) Color(0xFF10B981) else colors.accentPrimary
                 Surface(
-                    shape = RoundedCornerShape(colors.cardCornerDp.dp),
-                    color = if (hasKey) colors.cardBackground else colors.accentPrimary.copy(alpha = 0.08f),
-                    border = BorderStroke(
-                        colors.cardBorderWidthDp.dp,
-                        if (hasKey) Color(0xFF10B981).copy(alpha = 0.45f) else colors.accentPrimary.copy(alpha = 0.45f)
-                    ),
-                    shadowElevation = colors.cardElevationDp.dp,
+                    shape = RoundedCornerShape(glassCorner),
+                    color = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, apiTone.copy(alpha = if (colors.isDark) 0.34f else 0.24f)),
+                    shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(glassCorner))
                         .clickable { onNavigate(SettingsScreenDestination.PERSONAL) }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(horizontal = 15.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasKey) Color(0xFF10B981).copy(alpha = 0.14f) else colors.accentPrimary.copy(alpha = 0.14f),
-                            modifier = Modifier.size(40.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(apiTone.copy(alpha = if (colors.isDark) 0.14f else 0.08f))
+                                .border(1.dp, apiTone.copy(alpha = 0.26f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.VpnKey,
-                                    contentDescription = null,
-                                    tint = if (hasKey) Color(0xFF10B981) else colors.accentPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = apiTone,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
 
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(13.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (hasKey) "Gemini API Active" else "Add Gemini API Key",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary
-                                )
-                                if (hasKey) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFF10B981).copy(alpha = 0.18f)
-                                    ) {
-                                        Text(
-                                            text = "Connected",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF10B981),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
                             Text(
-                                text = if (hasKey) "Voice, silent chat, vision & browser ready" else "Tap to add key in Personal settings",
+                                text = if (hasKey) "Gemini API" else "Add Gemini API Key",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (hasKey) "Voice, chat, vision & browser ready" else "Tap to add key in Personal settings",
                                 fontSize = 11.5.sp,
                                 color = colors.textSecondary
                             )
                         }
 
+                        Surface(
+                            shape = CircleShape,
+                            color = apiTone.copy(alpha = if (colors.isDark) 0.18f else 0.10f),
+                            border = BorderStroke(1.dp, apiTone.copy(alpha = 0.24f))
+                        ) {
+                            Text(
+                                text = if (hasKey) "Connected" else "Setup",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = apiTone,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.width(6.dp))
                         Icon(
-                            imageVector = Icons.Filled.ChevronRight,
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
+                            tint = colors.textSecondary.copy(alpha = 0.72f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -345,20 +349,38 @@ fun AnuSettingsHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Palette, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.14f else 0.08f))
+                                    .border(1.dp, colors.accentPrimary.copy(alpha = 0.22f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Palette, null, tint = colors.accentPrimary, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Text("Appearance & Theme", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                         }
-                        Text(
-                            text = "${store.themePreset} • ${store.surfaceStyle}",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.accentPrimary,
-                            modifier = Modifier.clickable { onNavigate(SettingsScreenDestination.THEME_CUSTOMIZATION) }
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.09f),
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onNavigate(SettingsScreenDestination.THEME_CUSTOMIZATION) }
+                        ) {
+                            Text(
+                                text = "${store.themePreset} • ${store.surfaceStyle}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -370,17 +392,18 @@ fun AnuSettingsHomeScreen(
                         ).forEach { (modeKey, modeLabel, icon) ->
                             val isSelected = currentThemeMode == modeKey
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) colors.accentPrimary else colors.chipBackground,
-                                border = BorderStroke(1.dp, if (isSelected) colors.accentPrimary else colors.cardBorder),
+                                shape = CircleShape,
+                                color = if (isSelected) colors.accentPrimary else colors.accentPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.05f),
+                                border = BorderStroke(1.dp, if (isSelected) colors.accentPrimary else colors.accentPrimary.copy(alpha = 0.16f)),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .clip(CircleShape)
                                     .clickable { store.themeMode = modeKey }
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -388,7 +411,7 @@ fun AnuSettingsHomeScreen(
                                         imageVector = icon,
                                         contentDescription = null,
                                         tint = if (isSelected) Color.White else colors.textPrimary,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
@@ -415,13 +438,13 @@ fun AnuSettingsHomeScreen(
                         )
                         QuickSettingPill(
                             label = "Orb",
-                            icon = Icons.Outlined.Brightness7,
+                            icon = Icons.Outlined.Adjust,
                             modifier = Modifier.weight(1f),
                             onClick = { onNavigate(SettingsScreenDestination.APPEARANCE_ORB) }
                         )
                         QuickSettingPill(
                             label = "Browser",
-                            icon = Icons.Outlined.Public,
+                            icon = Icons.Outlined.Language,
                             modifier = Modifier.weight(1f),
                             onClick = { AnuBrowserBridge.open() }
                         )
@@ -432,21 +455,24 @@ fun AnuSettingsHomeScreen(
             // ACCOUNT & MEMORY
             item {
                 SettingsSectionHeader("Account & Memory")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SettingsItemCard(
-                        icon = Icons.Outlined.Person,
+                        icon = Icons.Outlined.AccountCircle,
                         title = "Personal",
                         subtitle = "Your name, music, Gemini & YouTube keys",
+                        badgeText = if (store.customGeminiKey.isNotBlank()) "Ready" else "Setup",
+                        badgeColor = if (store.customGeminiKey.isNotBlank()) Color(0xFF10B981) else colors.accentPrimary,
                         onClick = { onNavigate(SettingsScreenDestination.PERSONAL) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Psychology,
+                        icon = Icons.Outlined.Bookmarks,
                         title = "Memories",
-                        subtitle = "$memoriesCount saved facts • Teach, view & manage",
+                        subtitle = "Teach, view & manage saved facts",
+                        badgeText = "$memoriesCount saved",
                         onClick = { onNavigate(SettingsScreenDestination.MEMORY) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.CloudUpload,
+                        icon = Icons.Outlined.CloudSync,
                         title = "Backup & Restore",
                         subtitle = "Export & import your memories and chats",
                         onClick = { onNavigate(SettingsScreenDestination.BACKUP_RESTORE) }
@@ -457,21 +483,23 @@ fun AnuSettingsHomeScreen(
             // ASSISTANT
             item {
                 SettingsSectionHeader("Assistant & Intelligence")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SettingsItemCard(
-                        icon = Icons.Outlined.Headphones,
+                        icon = Icons.Outlined.GraphicEq,
                         title = assistantName,
-                        subtitle = "Name, persona, girlfriend mode, voice & language",
+                        subtitle = "Name, persona, voice & language",
+                        badgeText = store.selectedVoiceSpeaker.ifBlank { null },
                         onClick = { onNavigate(SettingsScreenDestination.ASSISTANT_ANU) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Bolt,
+                        icon = Icons.Outlined.AutoAwesome,
                         title = "Skills",
                         subtitle = "Installed playbooks & capabilities",
+                        badgeText = if (store.enabledSkills.isNotEmpty()) "${store.enabledSkills.size} active" else null,
                         onClick = { onNavigate(SettingsScreenDestination.SKILLS) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.SmartToy,
+                        icon = Icons.Outlined.GridView,
                         title = "Sub-agents",
                         subtitle = "Coding models & background helpers",
                         onClick = { onNavigate(SettingsScreenDestination.SUB_AGENTS) }
@@ -482,29 +510,33 @@ fun AnuSettingsHomeScreen(
             // CHANNELS & INTEGRATIONS
             item {
                 SettingsSectionHeader("Channels & Work")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SettingsItemCard(
-                        icon = Icons.Outlined.Email,
+                        icon = Icons.Outlined.AlternateEmail,
                         title = "Email",
                         subtitle = "Send mail cleanly from your address",
+                        badgeText = if (store.emailAddress.isNotBlank() && store.emailAppPassword.isNotBlank()) "Ready" else null,
+                        badgeColor = Color(0xFF10B981),
                         onClick = { onNavigate(SettingsScreenDestination.EMAIL) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Forum,
+                        icon = Icons.Outlined.ChatBubbleOutline,
                         title = "WhatsApp groups & reports",
                         subtitle = "Target chats and report formats",
                         onClick = { onNavigate(SettingsScreenDestination.WHATSAPP_REPORTS) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Share,
+                        icon = Icons.Outlined.Public,
                         title = "Social media",
                         subtitle = "Handles, captions & scheduled posts",
                         onClick = { onNavigate(SettingsScreenDestination.SOCIAL_MEDIA) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Hub,
+                        icon = Icons.Outlined.DeviceHub,
                         title = "Connectors",
                         subtitle = "GitHub, Notion, Telegram & web hooks",
+                        badgeText = if (store.connectedAccounts.isNotEmpty()) "Connected" else null,
+                        badgeColor = Color(0xFF10B981),
                         onClick = { onNavigate(SettingsScreenDestination.CONNECTORS) }
                     )
                 }
@@ -513,21 +545,23 @@ fun AnuSettingsHomeScreen(
             // SYSTEM & SAFETY
             item {
                 SettingsSectionHeader("Safety & System")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SettingsItemCard(
                         icon = Icons.Outlined.Tune,
                         title = "Advanced",
                         subtitle = "Behaviour, Voice Guardian, SOS, Lock & Event Triggers",
+                        badgeText = if (store.voiceGuardianOn) "Guard ON" else null,
+                        badgeColor = Color(0xFF10B981),
                         onClick = { onNavigate(SettingsScreenDestination.ADVANCED) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.VerifiedUser,
+                        icon = Icons.Outlined.GppGood,
                         title = "Permissions",
-                        subtitle = "Default assistant, mic, accessibility & notifications",
+                        subtitle = "Default assistant, mic, accessibility & toggles",
                         onClick = { onNavigate(SettingsScreenDestination.PERMISSIONS) }
                     )
                     SettingsItemCard(
-                        icon = Icons.Outlined.Extension,
+                        icon = Icons.Outlined.Explore,
                         title = "Optional Integrations",
                         subtitle = "Maps, Places & weather providers",
                         onClick = { onNavigate(SettingsScreenDestination.OPTIONAL_PLACES) }
@@ -562,10 +596,12 @@ private fun QuickSettingPill(
 ) {
     val colors = LocalAnuColors.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.inputBackground,
-        border = BorderStroke(1.dp, colors.cardBorder),
-        modifier = modifier.clickable(onClick = onClick)
+        shape = CircleShape,
+        color = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.12f else 0.06f),
+        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.16f)),
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),

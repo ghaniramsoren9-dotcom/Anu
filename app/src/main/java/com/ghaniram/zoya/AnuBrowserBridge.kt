@@ -49,7 +49,11 @@ object AnuBrowserBridge {
         val title: String = "Google",
         val pageText: String = "",
         val isLoading: Boolean = false,
-        val navigationSeq: Long = 0L
+        val navigationSeq: Long = 0L,
+        val backgroundUrl: String = "",
+        val backgroundTitle: String = "",
+        val backgroundText: String = "",
+        val preferBackgroundInContext: Boolean = false
     )
 
     private val seq = AtomicLong(0L)
@@ -89,7 +93,11 @@ object AnuBrowserBridge {
 
     /** Opens UI visually (only when user opens Drawer/Settings or explicitly asks to display browser). */
     fun open(initialInput: String? = null): String {
-        val target = if (!initialInput.isNullOrBlank()) normalizeUrlOrSearch(initialInput) else _state.value.currentUrl
+        if (initialInput.isNullOrBlank()) {
+            _state.update { it.copy(isOpen = true, preferBackgroundInContext = false) }
+            return _state.value.currentUrl
+        }
+        val target = normalizeUrlOrSearch(initialInput)
         val n = seq.incrementAndGet()
         _state.update { cur ->
             val updatedTabs = cur.tabs.map {
@@ -100,7 +108,8 @@ object AnuBrowserBridge {
                 tabs = updatedTabs,
                 requestedUrl = target,
                 currentUrl = target,
-                navigationSeq = n
+                navigationSeq = n,
+                preferBackgroundInContext = false
             )
         }
         return target
@@ -223,7 +232,20 @@ object AnuBrowserBridge {
             val updatedTabs = cur.tabs.map {
                 if (it.id == cur.activeTabId) it.copy(url = cleanUrl, title = cleanTitle, pageText = cleanText) else it
             }
-            cur.copy(tabs = updatedTabs, currentUrl = cleanUrl, title = cleanTitle, pageText = cleanText)
+            cur.copy(tabs = updatedTabs, currentUrl = cleanUrl, title = cleanTitle, pageText = cleanText, preferBackgroundInContext = false)
+        }
+    }
+
+    fun updateBackgroundResult(url: String?, title: String?, extractedText: String?) {
+        val cleanText = extractedText?.trim()?.take(12_000).orEmpty()
+        if (cleanText.isBlank() && url.isNullOrBlank()) return
+        _state.update { cur ->
+            cur.copy(
+                backgroundUrl = url?.trim().orEmpty().ifBlank { cur.backgroundUrl },
+                backgroundTitle = title?.trim().orEmpty().ifBlank { cur.backgroundTitle },
+                backgroundText = cleanText.ifBlank { cur.backgroundText },
+                preferBackgroundInContext = true
+            )
         }
     }
 
@@ -293,7 +315,7 @@ object AnuBrowserBridge {
                     }
                 }
                 context?.let { recordHistory(it, "Search: $query", "https://www.google.com/search?q=${Uri.encode(query)}") }
-                updateFromWebView("https://www.google.com/search?q=${Uri.encode(query)}", "Search: $query", topLines)
+                updateBackgroundResult("https://www.google.com/search?q=${Uri.encode(query)}", "Search: $query", topLines)
                 topLines
             }
         }.getOrDefault("")
@@ -347,7 +369,7 @@ object AnuBrowserBridge {
                         .filter { it.isNotBlank() }
                         .joinToString("\n")
                         .take(9000)
-                    updateFromWebView(finalUrl, parsedTitle, plain)
+                    updateBackgroundResult(finalUrl, parsedTitle, plain)
                     if (updateHistory && context != null) {
                         recordHistory(context, parsedTitle.ifBlank { finalUrl }, finalUrl)
                     }
@@ -366,11 +388,14 @@ object AnuBrowserBridge {
 
     fun readCurrentPageSummary(): String {
         val cur = _state.value
-        val text = cur.pageText.trim()
+        val useBg = cur.preferBackgroundInContext && cur.backgroundText.isNotBlank()
+        val text = if (useBg) cur.backgroundText.trim() else cur.pageText.trim()
+        val title = if (useBg) cur.backgroundTitle else cur.title
+        val url = if (useBg && cur.backgroundUrl.isNotBlank()) cur.backgroundUrl else cur.currentUrl
         if (text.isNotBlank()) {
             return buildString {
-                if (cur.title.isNotBlank()) append("Title: ${cur.title}\n")
-                append("URL: ${cur.currentUrl}\n")
+                if (title.isNotBlank()) append("Title: $title\n")
+                append("URL: $url\n")
                 append("Page Information:\n${text.take(8000)}")
             }
         }

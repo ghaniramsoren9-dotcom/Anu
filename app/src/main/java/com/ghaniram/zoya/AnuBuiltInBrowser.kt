@@ -1,7 +1,9 @@
 package com.ghaniram.zoya
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
@@ -48,9 +50,134 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 import java.io.ByteArrayInputStream
 
+private data class AnuWebUiCallbacks(
+    val isAdBlockEnabled: () -> Boolean,
+    val onProgress: (Int) -> Unit,
+    val onPageStarted: (WebView?, String?) -> Unit,
+    val onPageFinished: (WebView?, String?) -> Unit,
+    val onReceivedTitle: (WebView?, String?) -> Unit
+)
+
+private object AnuPersistentBrowserHost {
+    var contextWrapper: MutableContextWrapper? = null
+    var cachedWebView: WebView? = null
+    var defaultUserAgent: String = ""
+    var lastLoadedNavSeq: Long = -1L
+    var appliedDesktopMode: Boolean? = null
+    var callbacks: AnuWebUiCallbacks? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun obtainOrCreate(
+        activityContext: Context,
+        desktopMode: Boolean,
+        initialUrl: String,
+        initialNavSeq: Long
+    ): WebView {
+        val existing = cachedWebView
+        if (existing != null) {
+            contextWrapper?.baseContext = activityContext
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            existing.onResume()
+            return existing
+        }
+
+        val appCtx = activityContext.applicationContext
+        val wrapper = MutableContextWrapper(activityContext)
+        contextWrapper = wrapper
+
+        val webView = WebView(wrapper).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            defaultUserAgent = settings.userAgentString.replace("; wv", "")
+            settings.userAgentString = if (desktopMode) {
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            } else {
+                defaultUserAgent
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    callbacks?.onProgress?.invoke(newProgress)
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    callbacks?.onReceivedTitle?.invoke(view, title)
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString().orEmpty()
+                    if (callbacks?.isAdBlockEnabled?.invoke() == true && AnuBrowserBridge.isTrackerUrl(reqUrl)) {
+                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: return false
+                    if (url.startsWith("http://") || url.startsWith("https://")) return false
+                    runCatching {
+                        val hostCtx = contextWrapper ?: appCtx
+                        hostCtx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    return true
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    callbacks?.onPageStarted?.invoke(view, url)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    callbacks?.onPageFinished?.invoke(view, url)
+                }
+            }
+
+            appliedDesktopMode = desktopMode
+            lastLoadedNavSeq = initialNavSeq
+            loadUrl(initialUrl)
+        }
+
+        cachedWebView = webView
+        return webView
+    }
+
+    fun applyDesktopMode(wv: WebView, desktopMode: Boolean) {
+        if (defaultUserAgent.isBlank()) {
+            defaultUserAgent = wv.settings.userAgentString.replace("; wv", "")
+        }
+        wv.settings.userAgentString = if (desktopMode) {
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        } else {
+            defaultUserAgent
+        }
+        wv.settings.useWideViewPort = true
+        wv.settings.loadWithOverviewMode = true
+    }
+
+    fun detach(appContext: Context) {
+        val wv = cachedWebView
+        if (wv != null) {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            runCatching { wv.onPause() }
+        }
+        contextWrapper?.baseContext = appContext
+        callbacks = null
+    }
+}
+
 /**
  * Full-featured in-app browser for Anu with Multi-Tab, Bookmarks, History,
  * Find-in-Page, Reader Mode, Desktop Site, Ad/Tracker Blocking, Share, and Ask Anu integration.
+ * Preserves live WebView DOM, scroll position, and session state across close/reopen without refreshing.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -65,12 +192,13 @@ fun AnuBuiltInBrowserDialog(
     val settingsVersion by store.stateVersion.collectAsState()
     val browserState by AnuBrowserBridge.state.collectAsState()
 
-    var addressText by remember(browserState.currentUrl) { mutableStateOf(browserState.currentUrl) }
+    val existingUrl = AnuPersistentBrowserHost.cachedWebView?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
+    var addressText by remember(browserState.currentUrl) { mutableStateOf(existingUrl ?: browserState.currentUrl) }
     var askInput by remember { mutableStateOf("") }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var pageProgress by remember { mutableIntStateOf(0) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(AnuPersistentBrowserHost.cachedWebView?.canGoBack() == true) }
+    var canGoForward by remember { mutableStateOf(AnuPersistentBrowserHost.cachedWebView?.canGoForward() == true) }
+    var pageProgress by remember { mutableIntStateOf(if (AnuPersistentBrowserHost.cachedWebView != null) 100 else 0) }
+    var webViewRef by remember { mutableStateOf(AnuPersistentBrowserHost.cachedWebView) }
 
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFindBar by remember { mutableStateOf(false) }
@@ -86,25 +214,60 @@ fun AnuBuiltInBrowserDialog(
         AnuBrowserBridge.isBookmarked(context, browserState.currentUrl)
     }
 
-    LaunchedEffect(browserState.navigationSeq) {
-        val target = browserState.requestedUrl
+    SideEffect {
+        AnuPersistentBrowserHost.callbacks = AnuWebUiCallbacks(
+            isAdBlockEnabled = { store.browserAdBlockEnabled },
+            onProgress = { newProgress -> pageProgress = newProgress },
+            onReceivedTitle = { view, title ->
+                AnuBrowserBridge.updateFromWebView(view?.url, title)
+            },
+            onPageStarted = { view, url ->
+                AnuBrowserBridge.setLoading(true)
+                if (!url.isNullOrBlank()) addressText = url
+                canGoBack = view?.canGoBack() == true
+                canGoForward = view?.canGoForward() == true
+                AnuBrowserBridge.updateFromWebView(url, view?.title)
+            },
+            onPageFinished = { view, url ->
+                AnuBrowserBridge.setLoading(false)
+                canGoBack = view?.canGoBack() == true
+                canGoForward = view?.canGoForward() == true
+                if (!url.isNullOrBlank()) addressText = url
+                val titleNow = view?.title
+                if (!url.isNullOrBlank()) {
+                    AnuBrowserBridge.recordHistory(context.applicationContext, titleNow.orEmpty(), url)
+                }
+                view?.evaluateJavascript(
+                    "(function(){try{return (document.body&&document.body.innerText?document.body.innerText:'').replace(/\\s+\\n/g,'\\n').slice(0,12000);}catch(e){return '';}})();"
+                ) { raw ->
+                    val decoded = decodeJsString(raw)
+                    AnuBrowserBridge.updateFromWebView(url, titleNow, decoded)
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(browserState.navigationSeq, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
-        if (wv.url != target) {
-            wv.loadUrl(target)
+        if (AnuPersistentBrowserHost.lastLoadedNavSeq != browserState.navigationSeq) {
+            AnuPersistentBrowserHost.lastLoadedNavSeq = browserState.navigationSeq
+            val target = browserState.requestedUrl
+            if (target.isNotBlank() && wv.url != target) {
+                wv.loadUrl(target)
+            }
         }
     }
 
-    LaunchedEffect(desktopMode) {
+    LaunchedEffect(desktopMode, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
-        val defaultUa = WebView(context).settings.userAgentString.replace("; wv", "")
-        wv.settings.userAgentString = if (desktopMode) {
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        } else {
-            defaultUa
+        if (AnuPersistentBrowserHost.appliedDesktopMode != desktopMode) {
+            val hadPreviousMode = AnuPersistentBrowserHost.appliedDesktopMode != null
+            AnuPersistentBrowserHost.appliedDesktopMode = desktopMode
+            AnuPersistentBrowserHost.applyDesktopMode(wv, desktopMode)
+            if (hadPreviousMode) {
+                wv.reload()
+            }
         }
-        wv.settings.useWideViewPort = true
-        wv.settings.loadWithOverviewMode = true
-        wv.reload()
     }
 
     BackHandler(enabled = true) {
@@ -338,25 +501,6 @@ fun AnuBuiltInBrowserDialog(
                                     )
                                 }
                             }
-
-                            Spacer(Modifier.width(4.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFEF4444).copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.40f)),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onClose)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Close, "Close browser", tint = Color(0xFFEF4444), modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(3.dp))
-                                    Text("Close", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFEF4444))
-                                }
-                            }
                         }
 
                         if (showFindBar) {
@@ -423,72 +567,18 @@ fun AnuBuiltInBrowserDialog(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                settings.userAgentString = settings.userAgentString.replace("; wv", "")
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        pageProgress = newProgress
-                                    }
-
-                                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                                        AnuBrowserBridge.updateFromWebView(view?.url, title)
-                                    }
+                            AnuPersistentBrowserHost.obtainOrCreate(
+                                activityContext = ctx,
+                                desktopMode = desktopMode,
+                                initialUrl = browserState.requestedUrl,
+                                initialNavSeq = browserState.navigationSeq
+                            ).also { wv ->
+                                webViewRef = wv
+                                wv.url?.takeIf { it.isNotBlank() && it != "about:blank" }?.let { liveUrl ->
+                                    addressText = liveUrl
                                 }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                                        val reqUrl = request?.url?.toString().orEmpty()
-                                        if (store.browserAdBlockEnabled && AnuBrowserBridge.isTrackerUrl(reqUrl)) {
-                                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                                        }
-                                        return super.shouldInterceptRequest(view, request)
-                                    }
-
-                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                        val url = request?.url?.toString() ?: return false
-                                        if (url.startsWith("http://") || url.startsWith("https://")) return false
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }
-                                        return true
-                                    }
-
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        AnuBrowserBridge.setLoading(true)
-                                        if (!url.isNullOrBlank()) addressText = url
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                        AnuBrowserBridge.updateFromWebView(url, view?.title)
-                                    }
-
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        AnuBrowserBridge.setLoading(false)
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                        if (!url.isNullOrBlank()) addressText = url
-                                        val titleNow = view?.title
-                                        if (!url.isNullOrBlank()) {
-                                            AnuBrowserBridge.recordHistory(ctx, titleNow.orEmpty(), url)
-                                        }
-                                        view?.evaluateJavascript(
-                                            "(function(){try{return (document.body&&document.body.innerText?document.body.innerText:'').replace(/\\s+\\n/g,'\\n').slice(0,12000);}catch(e){return '';}})();"
-                                        ) { raw ->
-                                            val decoded = decodeJsString(raw)
-                                            AnuBrowserBridge.updateFromWebView(url, titleNow, decoded)
-                                        }
-                                    }
-                                }
-                                loadUrl(browserState.requestedUrl)
-                                webViewRef = this
+                                canGoBack = wv.canGoBack()
+                                canGoForward = wv.canGoForward()
                             }
                         }
                     )
@@ -584,24 +674,21 @@ fun AnuBuiltInBrowserDialog(
                                 border = BorderStroke(1.dp, colors.cardBorder),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        if (canGoBack && !readerMode) webViewRef?.goBack()
-                                        else onClose()
-                                    }
+                                    .clickable(onClick = onClose)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = if (canGoBack && !readerMode) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Close,
-                                        contentDescription = null,
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Close browser",
                                         tint = colors.textPrimary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = if (canGoBack && !readerMode) "Back" else "Close",
+                                        text = "Close",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = colors.textPrimary
@@ -812,11 +899,7 @@ fun AnuBuiltInBrowserDialog(
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching {
-                webViewRef?.stopLoading()
-                webViewRef?.loadUrl("about:blank")
-                webViewRef?.destroy()
-            }
+            AnuPersistentBrowserHost.detach(context.applicationContext)
             webViewRef = null
         }
     }

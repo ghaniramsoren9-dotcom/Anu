@@ -3,6 +3,7 @@ package com.ghaniram.zoya.settings
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,7 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -200,11 +201,11 @@ fun SettingsSectionHeader(text: String) {
     val colors = LocalAnuColors.current
     Text(
         text = text.uppercase(),
-        fontSize = 11.5.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        color = colors.textSecondary,
-        letterSpacing = 0.5.sp,
-        modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp)
+        color = colors.textSecondary.copy(alpha = 0.88f),
+        letterSpacing = 0.9.sp,
+        modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 6.dp)
     )
 }
 
@@ -213,30 +214,49 @@ fun SettingsItemCard(
     icon: ImageVector? = null,
     title: String,
     subtitle: String? = null,
+    badgeText: String? = null,
+    badgeColor: Color? = null,
     onClick: () -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val glassCorner = maxOf(colors.cardCornerDp, 22f).dp
+    val glassSurface = if (colors.isDark) {
+        colors.cardBackground.copy(alpha = 0.88f)
+    } else {
+        Color.White.copy(alpha = 0.92f)
+    }
+    val glassBorder = if (colors.isDark) {
+        colors.accentPrimary.copy(alpha = 0.22f)
+    } else {
+        colors.accentPrimary.copy(alpha = 0.14f)
+    }
     Surface(
-        shape = RoundedCornerShape(colors.cardCornerDp.dp),
-        color = colors.cardBackground,
-        border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
-        shadowElevation = colors.cardElevationDp.dp,
+        shape = RoundedCornerShape(glassCorner),
+        color = glassSurface,
+        border = BorderStroke(1.dp, glassBorder),
+        shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(glassCorner))
             .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 15.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.2f else 0.1f)),
+                        .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.14f else 0.07f))
+                        .border(
+                            1.dp,
+                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.30f else 0.20f),
+                            CircleShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -246,7 +266,7 @@ fun SettingsItemCard(
                         modifier = Modifier.size(19.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(13.dp))
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -262,16 +282,36 @@ fun SettingsItemCard(
                         text = subtitle,
                         fontSize = 11.5.sp,
                         color = colors.textSecondary,
-                        lineHeight = 16.sp
+                        lineHeight = 15.5.sp
                     )
                 }
             }
 
+            if (!badgeText.isNullOrBlank()) {
+                val pillTone = badgeColor ?: colors.accentPrimary
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = pillTone.copy(alpha = if (colors.isDark) 0.18f else 0.10f),
+                    border = BorderStroke(1.dp, pillTone.copy(alpha = 0.24f))
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillTone,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = Icons.Filled.ChevronRight,
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(18.dp)
+                tint = colors.textSecondary.copy(alpha = 0.72f),
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -283,12 +323,16 @@ fun SettingsCardContainer(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val glassCorner = maxOf(colors.cardCornerDp + 2f, 22f).dp
     Surface(
-        shape = RoundedCornerShape((colors.cardCornerDp + 2f).dp),
-        color = colors.cardBackground,
+        shape = RoundedCornerShape(glassCorner),
+        color = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f),
         contentColor = colors.textPrimary,
-        border = BorderStroke(colors.cardBorderWidthDp.dp, colors.cardBorder),
-        shadowElevation = colors.cardElevationDp.dp,
+        border = BorderStroke(
+            1.dp,
+            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.22f) else colors.accentPrimary.copy(alpha = 0.14f)
+        ),
+        shadowElevation = if (colors.surfaceStyle == "Flat") 1.dp else colors.cardElevationDp.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         CompositionLocalProvider(LocalContentColor provides colors.textPrimary) {
