@@ -145,11 +145,9 @@ jobs:
           TAG="anu-build-${{ github.run_number }}"
           TITLE="Anu debug APK build ${{ github.run_number }}"
           TARGET="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
           CHANGES="$(git log -n 8 --pretty=format:'- %s' | head -c 1500)"
-          BODY="## What's New in Anu Build ${{ github.run_number }}
-$CHANGES
-
-Commit: \`${TARGET:0:7}\`"
+          BODY="$(printf "## What's New in Anu Build %s\n%s\n\nCommit: %s" "${{ github.run_number }}" "$CHANGES" "$SHORT_SHA")"
           gh release create "$TAG" "$APK" \
             --repo "${{ github.repository }}" \
             --target "$TARGET" \
