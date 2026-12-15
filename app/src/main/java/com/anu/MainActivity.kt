@@ -2012,19 +2012,6 @@ fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
             }
         }
     }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        dispatchAnuLaunchAction(intent)
-    }
-
-    private fun dispatchAnuLaunchAction(launchIntent: Intent?) {
-        val action = launchIntent?.getStringExtra("anu_action")?.trim().orEmpty()
-        if (action.isNotBlank()) {
-            AnuNavigationBridge.dispatch(action)
-        }
-    }
 }
 
 @Composable
@@ -3182,19 +3169,6 @@ fun AnuBottomNavBar(
                     }
                 }
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        dispatchAnuLaunchAction(intent)
-    }
-
-    private fun dispatchAnuLaunchAction(launchIntent: Intent?) {
-        val action = launchIntent?.getStringExtra("anu_action")?.trim().orEmpty()
-        if (action.isNotBlank()) {
-            AnuNavigationBridge.dispatch(action)
         }
     }
 }
