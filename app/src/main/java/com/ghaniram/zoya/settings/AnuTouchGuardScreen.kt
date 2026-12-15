@@ -1,21 +1,34 @@
 package com.ghaniram.zoya.settings
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.ghaniram.zoya.AnuSettingsStore
 import com.ghaniram.zoya.TouchGuardRuntime
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
@@ -215,10 +228,13 @@ fun AnuTouchGuardScreen(
                 }
             }
 
-            // Who Touched It (Logs)
+            // Who Touched It (Logs & Intruder Photos)
             item {
                 val settingsVersion by store.stateVersion.collectAsState()
                 val touchLogs = remember(settingsVersion) { store.getTouchGuardLogs() }
+                val photoEntries = remember(settingsVersion) { store.getTouchGuardPhotoEntries() }
+                var previewPhoto by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
                 SettingsCardContainer {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -230,16 +246,78 @@ fun AnuTouchGuardScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("Who touched it", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                         }
-                        if (touchLogs.isNotEmpty()) {
-                            TextButton(onClick = { store.clearTouchGuardLogs() }) {
+                        if (touchLogs.isNotEmpty() || photoEntries.isNotEmpty()) {
+                            TextButton(onClick = {
+                                store.clearTouchGuardLogs()
+                                store.clearTouchGuardPhotos()
+                            }) {
                                 Text("Clear", fontSize = 12.sp, color = colors.accentPrimary)
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+
+                    if (photoEntries.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Intruder Snapshots (${photoEntries.size})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentPrimary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(photoEntries, key = { it.first }) { entry ->
+                                val bmp = remember(entry.first) {
+                                    runCatching { BitmapFactory.decodeFile(entry.first) }.getOrNull()
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = colors.inputBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder),
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .clickable { previewPhoto = entry }
+                                ) {
+                                    Column(modifier = Modifier.padding(6.dp)) {
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = "Intruder photo",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(78.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(78.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(colors.chipBackground),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Rounded.PhotoCamera, null, tint = colors.textSecondary)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = entry.second.ifBlank { "Captured" },
+                                            fontSize = 9.5.sp,
+                                            color = colors.textSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
                     if (touchLogs.isEmpty()) {
                         Text(
-                            "Nothing recorded yet. Every trip is recorded here with the time and what set it off. Ask $assistantName 'koi mera phone chhua?' and she reads this out.",
+                            "Nothing recorded yet. Every trip is recorded here with the time, stealth front-camera snapshot (when permitted), and what set it off.",
                             fontSize = 11.5.sp,
                             color = colors.textSecondary,
                             lineHeight = 16.sp
@@ -259,6 +337,61 @@ fun AnuTouchGuardScreen(
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                previewPhoto?.let { item ->
+                    val fullBmp = remember(item.first) {
+                        runCatching { BitmapFactory.decodeFile(item.first) }.getOrNull()
+                    }
+                    Dialog(onDismissRequest = { previewPhoto = null }) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = colors.cardBackground,
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Intruder Capture", fontWeight = FontWeight.Bold, color = colors.textPrimary, fontSize = 15.sp)
+                                        Text("${item.second} • ${item.third}", color = colors.textSecondary, fontSize = 11.5.sp)
+                                    }
+                                    IconButton(onClick = { previewPhoto = null }) {
+                                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                                    }
+                                }
+                                if (fullBmp != null) {
+                                    Image(
+                                        bitmap = fullBmp.asImageBitmap(),
+                                        contentDescription = "Full intruder capture",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(300.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        store.deleteTouchGuardPhoto(item.first)
+                                        previewPhoto = null
+                                        Toast.makeText(context, "Photo deleted", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Delete, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Delete Snapshot", color = Color.White, fontSize = 13.sp)
                                 }
                             }
                         }

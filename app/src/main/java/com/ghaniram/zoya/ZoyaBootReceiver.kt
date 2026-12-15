@@ -9,6 +9,7 @@ class ZoyaBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED && intent?.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) return
         val store = AnuSettingsStore.getInstance(context)
+        AnuRoutineScheduler.syncSchedules(context)
         if (!store.startOnBoot) return
         // Do not start a microphone foreground service just because the phone booted.
         // Restore it only when the user had explicitly left Anu active.

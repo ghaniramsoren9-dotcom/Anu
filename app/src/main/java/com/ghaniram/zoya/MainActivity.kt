@@ -254,7 +254,13 @@ fun AnuMainScreenContent(
                             },
                             onAnalyzeFrame = { bytes, prompt, callback ->
                                 viewModel.analyzeVisionFrame(bytes, prompt, callback)
-                            }
+                            },
+                            onSendLiveFrame = { b64 -> viewModel.sendVisionFrame(b64) },
+                            onAnalyzeSilent = { bytes, prompt, speak, cb ->
+                                viewModel.analyzeVisionSilent(bytes, prompt, speak, cb)
+                            },
+                            onSaveMemory = { fact -> viewModel.addMemory(fact) },
+                            onOpenBrowser = { url -> AnuBrowserBridge.open(url) }
                         )
                         AnuNavTab.TASKS -> AnuTasksScreen(
                             tasks = state.tasks,
@@ -305,6 +311,9 @@ fun AnuHomeScreen(
     var searchInput by remember { mutableStateOf("") }
     val isConnected = state.connectionState != ConnectionState.DISCONNECTED
     val context = LocalContext.current
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
     val userName = settingsStore.rememberUserName()
     val assistantName = settingsStore.rememberAssistantName()
@@ -364,14 +373,14 @@ fun AnuHomeScreen(
                     text = if (userName.isNotBlank()) "${anuTimeGreeting(currentHour)}, $userName 👋" else "${anuTimeGreeting(currentHour)} 👋",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AnuTextDark,
+                    color = colors.textPrimary,
                     letterSpacing = (-0.3).sp
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "I'm $assistantName. What can I help you with?",
                     fontSize = 13.5.sp,
-                    color = AnuTextMuted,
+                    color = colors.textSecondary,
                     fontWeight = FontWeight.Normal
                 )
             }
@@ -420,7 +429,7 @@ fun AnuHomeScreen(
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = AnuTextDark
+                    color = colors.textPrimary
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -429,17 +438,17 @@ fun AnuHomeScreen(
         // Search / Input Pill: "Ask Anu anything..."
         item {
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
+                shape = CircleShape,
+                color = glassSurface,
+                border = BorderStroke(1.dp, glassBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
                     .shadow(
-                        elevation = 3.dp,
-                        shape = RoundedCornerShape(28.dp),
-                        ambientColor = Color(0x106C38FF),
-                        spotColor = Color(0x156C38FF)
+                        elevation = if (colors.isDark) 0.dp else 3.dp,
+                        shape = CircleShape,
+                        ambientColor = colors.accentPrimary.copy(alpha = 0.08f),
+                        spotColor = colors.accentPrimary.copy(alpha = 0.12f)
                     )
             ) {
                 Row(
@@ -453,7 +462,7 @@ fun AnuHomeScreen(
                             Text(
                                 text = "Ask $assistantName anything...",
                                 fontSize = 13.5.sp,
-                                color = AnuTextMuted
+                                color = colors.textSecondary
                             )
                         }
                         BasicTextField(
@@ -461,11 +470,11 @@ fun AnuHomeScreen(
                             onValueChange = { searchInput = it },
                             textStyle = TextStyle(
                                 fontSize = 13.5.sp,
-                                color = AnuTextDark,
+                                color = colors.textPrimary,
                                 fontWeight = FontWeight.Medium
                             ),
                             singleLine = true,
-                            cursorBrush = SolidColor(AnuPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
                                 if (searchInput.isNotBlank()) {
@@ -558,7 +567,7 @@ fun AnuHomeScreen(
                         headerLabel = "Weather",
                         mainValue = if (isWeatherLoading && weatherTemp == "—") "..." else weatherTemp,
                         subLabel = if (isWeatherLoading) "Updating..." else weatherDesc,
-                        iconTint = AnuTextMuted,
+                        iconTint = colors.textSecondary,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -578,7 +587,7 @@ fun AnuHomeScreen(
                         headerLabel = "Today",
                         mainValue = istTodayDay.ifBlank { "--" },
                         subLabel = istTodaySub.ifBlank { "---" },
-                        iconTint = AnuTextMuted,
+                        iconTint = colors.textSecondary,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -590,7 +599,7 @@ fun AnuHomeScreen(
                         headerLabel = "Mood",
                         mainValue = moodTitle,
                         subLabel = moodSubtitle,
-                        iconTint = AnuPrimary,
+                        iconTint = colors.accentPrimary,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -669,6 +678,9 @@ fun HomeQuickActionPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -678,15 +690,15 @@ fun HomeQuickActionPill(
     )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = AnuCardSurface,
-        border = BorderStroke(1.dp, AnuBorder),
+        shape = CircleShape,
+        color = glassSurface,
+        border = BorderStroke(1.dp, glassBorder),
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = rememberRipple(color = AnuPrimary.copy(alpha = 0.2f)),
+                indication = rememberRipple(color = colors.accentPrimary.copy(alpha = 0.2f)),
                 onClick = onClick
             )
     ) {
@@ -700,7 +712,7 @@ fun HomeQuickActionPill(
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = AnuPrimary,
+                tint = colors.accentPrimary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(6.dp))
@@ -708,7 +720,7 @@ fun HomeQuickActionPill(
                 text = title,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
-                color = AnuTextDark,
+                color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -726,6 +738,9 @@ fun HomeDashboardInfoCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -735,15 +750,15 @@ fun HomeDashboardInfoCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = AnuCardSurface,
-        border = BorderStroke(1.dp, AnuBorder),
+        shape = RoundedCornerShape(22.dp),
+        color = glassSurface,
+        border = BorderStroke(1.dp, glassBorder),
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = interactionSource,
-                indication = rememberRipple(color = AnuPrimary.copy(alpha = 0.2f)),
+                indication = rememberRipple(color = colors.accentPrimary.copy(alpha = 0.2f)),
                 onClick = onClick
             )
     ) {
@@ -765,7 +780,7 @@ fun HomeDashboardInfoCard(
                     text = headerLabel,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = AnuTextMuted,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -776,7 +791,7 @@ fun HomeDashboardInfoCard(
                     text = mainValue,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AnuTextDark,
+                    color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -784,7 +799,7 @@ fun HomeDashboardInfoCard(
                 Text(
                     text = subLabel,
                     fontSize = 11.sp,
-                    color = AnuTextMuted,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -799,6 +814,7 @@ private fun AnuMoodPickerDialog(
     onDismiss: () -> Unit,
     onSelectMood: (String, String) -> Unit
 ) {
+    val colors = LocalAnuColors.current
     val moodOptions = remember {
         listOf(
             "Happy" to "Upbeat",
@@ -812,12 +828,12 @@ private fun AnuMoodPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AnuCardSurface,
+        containerColor = colors.cardBackground,
         title = {
             Text(
                 text = "How are you feeling?",
                 fontWeight = FontWeight.Bold,
-                color = AnuTextDark
+                color = colors.textPrimary
             )
         },
         text = {
@@ -825,15 +841,15 @@ private fun AnuMoodPickerDialog(
                 moodOptions.forEach { (title, subtitle) ->
                     val isSelected = currentTitle.equals(title, ignoreCase = true)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) AnuPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) colors.accentPrimary.copy(alpha = 0.14f) else Color.Transparent,
                         border = BorderStroke(
                             1.dp,
-                            if (isSelected) AnuPrimary else AnuBorder
+                            if (isSelected) colors.accentPrimary else colors.cardBorder
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { onSelectMood(title, subtitle) }
                     ) {
                         Row(
@@ -846,19 +862,19 @@ private fun AnuMoodPickerDialog(
                                     text = title,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) AnuPrimary else AnuTextDark
+                                    color = if (isSelected) colors.accentPrimary else colors.textPrimary
                                 )
                                 Text(
                                     text = subtitle,
                                     fontSize = 11.5.sp,
-                                    color = AnuTextMuted
+                                    color = colors.textSecondary
                                 )
                             }
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = AnuPrimary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -869,7 +885,7 @@ private fun AnuMoodPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = AnuPrimary)
+                Text("Close", color = colors.accentPrimary)
             }
         }
     )
@@ -1033,6 +1049,9 @@ fun AnuChatScreen(
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var selectedAttachments by remember { mutableStateOf<List<AnuChatAttachment>>(emptyList()) }
     val context = LocalContext.current
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
     val settingsVersion by settingsStore.stateVersion.collectAsState()
     val voiceReplyEnabled = remember(settingsVersion) { settingsStore.chatVoiceReplyEnabled }
@@ -1122,7 +1141,7 @@ fun AnuChatScreen(
                         text = "$assistantName Assistant Chat",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        color = AnuTextDark,
+                        color = colors.textPrimary,
                         letterSpacing = (-0.2).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1137,7 +1156,7 @@ fun AnuChatScreen(
                         else -> "Speaker muted • Private local memory & documents"
                     },
                     fontSize = 11.5.sp,
-                    color = if (isLiveConnected) AnuStatusGreen else AnuTextMuted,
+                    color = if (isLiveConnected) AnuStatusGreen else colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1159,27 +1178,27 @@ fun AnuChatScreen(
                         imageVector = if (voiceReplyEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                         contentDescription = if (voiceReplyEnabled) "Mute speaker" else "Unmute speaker",
                         tint = if (voiceReplyEnabled) {
-                            if (isSpeakingNow || isLiveConnected) AnuStatusGreen else AnuPrimary
+                            if (isSpeakingNow || isLiveConnected) AnuStatusGreen else colors.accentPrimary
                         } else {
-                            AnuTextMuted
+                            colors.textSecondary
                         }
                     )
                 }
 
                 Box {
                     IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Filled.MoreVert, "More", tint = AnuTextDark)
+                        Icon(Icons.Filled.MoreVert, "More", tint = colors.textPrimary)
                     }
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    modifier = Modifier.background(AnuCardSurface)
+                    modifier = Modifier.background(colors.cardBackground)
                 ) {
                     DropdownMenuItem(
                         text = {
                             Text(
                                 "Chat History (ଚାଟ୍ ଇତିହାସ)",
-                                color = AnuTextDark,
+                                color = colors.textPrimary,
                                 fontWeight = FontWeight.Medium
                             )
                         },
@@ -1187,13 +1206,13 @@ fun AnuChatScreen(
                             showMenu = false
                             showChatHistoryDialog = true
                         },
-                        leadingIcon = { Icon(Icons.Outlined.History, null, tint = AnuPrimary) }
+                        leadingIcon = { Icon(Icons.Outlined.History, null, tint = colors.accentPrimary) }
                     )
                     DropdownMenuItem(
                         text = {
                             Text(
                                 "Export / Share Chat",
-                                color = AnuTextDark,
+                                color = colors.textPrimary,
                                 fontWeight = FontWeight.Medium
                             )
                         },
@@ -1202,21 +1221,21 @@ fun AnuChatScreen(
                             val safeFilePrefix = assistantName.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "Anu" }
                             if (displayMessages.isNotEmpty()) backupPicker.launch("${safeFilePrefix}_Chat_Backup.json")
                         },
-                        leadingIcon = { Icon(Icons.Outlined.Share, null, tint = AnuTextDark) }
+                        leadingIcon = { Icon(Icons.Outlined.Share, null, tint = colors.textPrimary) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Restore Chat (.json)", color = AnuTextDark, fontWeight = FontWeight.Medium) },
+                        text = { Text("Restore Chat (.json)", color = colors.textPrimary, fontWeight = FontWeight.Medium) },
                         onClick = { showMenu = false; restorePicker.launch(arrayOf("application/json", "text/json", "text/plain")) },
-                        leadingIcon = { Icon(Icons.Outlined.Restore, null, tint = AnuPrimary) }
+                        leadingIcon = { Icon(Icons.Outlined.Restore, null, tint = colors.accentPrimary) }
                     )
                     if (onOpenDocuments != null) {
                         DropdownMenuItem(
-                            text = { Text("Saved Documents", color = AnuTextDark, fontWeight = FontWeight.Medium) },
+                            text = { Text("Saved Documents", color = colors.textPrimary, fontWeight = FontWeight.Medium) },
                             onClick = { showMenu = false; onOpenDocuments() },
-                            leadingIcon = { Icon(Icons.Outlined.Description, null, tint = AnuPrimary) }
+                            leadingIcon = { Icon(Icons.Outlined.Description, null, tint = colors.accentPrimary) }
                         )
                     }
-                    HorizontalDivider(color = AnuBorder.copy(alpha = 0.5f))
+                    HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f))
                     DropdownMenuItem(
                         text = { Text("Clear Chat History", color = Color(0xFFDC2626), fontWeight = FontWeight.Medium) },
                         onClick = {
@@ -1244,14 +1263,14 @@ fun AnuChatScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = AnuLavenderBg,
+                        color = colors.accentPrimary.copy(alpha = 0.14f),
                         modifier = Modifier.size(68.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Outlined.Psychology,
                                 contentDescription = null,
-                                tint = AnuPrimary,
+                                tint = colors.accentPrimary,
                                 modifier = Modifier.size(34.dp)
                             )
                         }
@@ -1261,13 +1280,13 @@ fun AnuChatScreen(
                         text = "Talk with $assistantName",
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        color = AnuTextDark
+                        color = colors.textPrimary
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Messages and memory are stored locally. Your conversation with $assistantName is completely private.",
                         fontSize = 13.sp,
-                        color = AnuTextMuted,
+                        color = colors.textSecondary,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         lineHeight = 18.sp
                     )
@@ -1276,20 +1295,20 @@ fun AnuChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = AnuCardSurface,
-                            border = BorderStroke(1.dp, AnuBorder),
+                            shape = CircleShape,
+                            color = glassSurface,
+                            border = BorderStroke(1.dp, glassBorder),
                             modifier = Modifier.clickable { onSendMessage("Hello $assistantName! କେମିତି ଅଛୁ?") }
                         ) {
-                            Text("👋 Say Hello", fontSize = 12.sp, color = AnuPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text("👋 Say Hello", fontSize = 12.sp, color = colors.accentPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = AnuCardSurface,
-                            border = BorderStroke(1.dp, AnuBorder),
+                            shape = CircleShape,
+                            color = glassSurface,
+                            border = BorderStroke(1.dp, glassBorder),
                             modifier = Modifier.clickable { onSendMessage("Remember my notes") }
                         ) {
-                            Text("🧠 Remember", fontSize = 12.sp, color = AnuPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text("🧠 Remember", fontSize = 12.sp, color = colors.accentPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
                 }
@@ -1325,22 +1344,22 @@ fun AnuChatScreen(
                                     text = "You",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = AnuPrimary,
+                                    color = colors.accentPrimary,
                                     modifier = Modifier.padding(end = 6.dp, bottom = 3.dp)
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(
-                                        topStart = 18.dp,
-                                        topEnd = 18.dp,
-                                        bottomStart = 18.dp,
-                                        bottomEnd = 4.dp
+                                        topStart = 20.dp,
+                                        topEnd = 20.dp,
+                                        bottomStart = 20.dp,
+                                        bottomEnd = 6.dp
                                     ),
-                                    color = AnuPrimary,
+                                    color = colors.accentPrimary,
                                     modifier = Modifier.shadow(
-                                        elevation = 2.dp,
-                                        shape = RoundedCornerShape(18.dp),
-                                        ambientColor = Color(0x206C38FF),
-                                        spotColor = Color(0x306C38FF)
+                                        elevation = if (colors.isDark) 0.dp else 2.dp,
+                                        shape = RoundedCornerShape(20.dp),
+                                        ambientColor = colors.accentPrimary.copy(alpha = 0.14f),
+                                        spotColor = colors.accentPrimary.copy(alpha = 0.22f)
                                     )
                                 ) {
                                     Column(
@@ -1379,14 +1398,14 @@ fun AnuChatScreen(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(AnuLavenderBg)
-                                    .border(1.dp, AnuBorder, CircleShape),
+                                    .background(colors.chipBackground)
+                                    .border(1.dp, glassBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Person,
                                     contentDescription = "User",
-                                    tint = AnuPrimary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1405,7 +1424,7 @@ fun AnuChatScreen(
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(AnuPrimary, AnuSecondary)
+                                            listOf(colors.accentPrimary, colors.accentSecondary)
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -1430,31 +1449,31 @@ fun AnuChatScreen(
                                         text = assistantName,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = AnuTextDark
+                                        color = colors.textPrimary
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "AI",
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = AnuPrimary,
+                                        color = colors.accentPrimary,
                                         modifier = Modifier
-                                            .background(AnuLavenderBg, RoundedCornerShape(4.dp))
+                                            .background(colors.chipBackground, RoundedCornerShape(4.dp))
                                             .padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(
-                                        topStart = 18.dp,
-                                        topEnd = 18.dp,
-                                        bottomStart = 4.dp,
-                                        bottomEnd = 18.dp
+                                        topStart = 20.dp,
+                                        topEnd = 20.dp,
+                                        bottomStart = 6.dp,
+                                        bottomEnd = 20.dp
                                     ),
-                                    color = AnuCardSurface,
-                                    border = BorderStroke(1.dp, AnuBorder),
+                                    color = glassSurface,
+                                    border = BorderStroke(1.dp, glassBorder),
                                     modifier = Modifier.shadow(
-                                        elevation = 1.5.dp,
-                                        shape = RoundedCornerShape(18.dp),
+                                        elevation = if (colors.isDark) 0.dp else 1.5.dp,
+                                        shape = RoundedCornerShape(20.dp),
                                         ambientColor = Color(0x10000000),
                                         spotColor = Color(0x15000000)
                                     )
@@ -1465,14 +1484,14 @@ fun AnuChatScreen(
                                         Text(
                                             text = cleanText,
                                             fontSize = 14.sp,
-                                            color = AnuTextDark,
+                                            color = colors.textPrimary,
                                             lineHeight = 20.sp
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             text = timeString,
                                             fontSize = 10.sp,
-                                            color = AnuTextMuted,
+                                            color = colors.textSecondary,
                                             modifier = Modifier.align(Alignment.End)
                                         )
                                     }
@@ -1493,12 +1512,12 @@ fun AnuChatScreen(
         if (selectedAttachments.isNotEmpty()) {
             LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(selectedAttachments, key = { it.uri.toString() }) { attachment ->
-                    Surface(shape = RoundedCornerShape(14.dp), color = AnuLavenderBg, border = BorderStroke(1.dp, AnuBorder)) {
+                    Surface(shape = CircleShape, color = colors.chipBackground, border = BorderStroke(1.dp, glassBorder)) {
                         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.AttachFile, null, tint = AnuPrimary, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Filled.AttachFile, null, tint = colors.accentPrimary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(attachment.name.take(22), fontSize = 11.sp, color = AnuTextDark)
-                            IconButton(onClick = { selectedAttachments = selectedAttachments.filterNot { it.uri == attachment.uri } }, modifier = Modifier.size(26.dp)) { Icon(Icons.Filled.Close, "Remove attachment", tint = AnuTextMuted, modifier = Modifier.size(15.dp)) }
+                            Text(attachment.name.take(22), fontSize = 11.sp, color = colors.textPrimary)
+                            IconButton(onClick = { selectedAttachments = selectedAttachments.filterNot { it.uri == attachment.uri } }, modifier = Modifier.size(26.dp)) { Icon(Icons.Filled.Close, "Remove attachment", tint = colors.textSecondary, modifier = Modifier.size(15.dp)) }
                         }
                     }
                 }
@@ -1514,9 +1533,9 @@ fun AnuChatScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
+                shape = CircleShape,
+                color = glassSurface,
+                border = BorderStroke(1.dp, glassBorder),
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp)
@@ -1532,7 +1551,7 @@ fun AnuChatScreen(
                             Text(
                                 text = "Message $assistantName...",
                                 fontSize = 13.5.sp,
-                                color = AnuTextMuted
+                                color = colors.textSecondary
                             )
                         }
                         BasicTextField(
@@ -1540,9 +1559,9 @@ fun AnuChatScreen(
                             onValueChange = { messageText = it },
                             textStyle = TextStyle(
                                 fontSize = 13.5.sp,
-                                color = AnuTextDark
+                                color = colors.textPrimary
                             ),
-                            cursorBrush = SolidColor(AnuPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
@@ -1566,7 +1585,7 @@ fun AnuChatScreen(
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = "Clear",
-                                tint = AnuTextMuted,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1577,7 +1596,7 @@ fun AnuChatScreen(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(AnuPrimary)
+                            .background(colors.accentPrimary)
                             .clickable {
                                 if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
                                     val prompt = messageText.trim()
@@ -1602,12 +1621,12 @@ fun AnuChatScreen(
             // Attachment button (the separate chat microphone is intentionally removed).
             Surface(
                 shape = CircleShape,
-                color = AnuLavenderBg,
-                border = BorderStroke(1.dp, AnuBorder),
+                color = glassSurface,
+                border = BorderStroke(1.dp, glassBorder),
                 modifier = Modifier.size(52.dp).clickable { attachmentPicker.launch(arrayOf("*/*")) }
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.AttachFile, "Add attachment", tint = AnuPrimary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.AttachFile, "Add attachment", tint = colors.accentPrimary, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -1632,13 +1651,13 @@ fun AnuChatScreen(
                 Text(
                     text = "Clear Chat History?",
                     fontWeight = FontWeight.Bold,
-                    color = AnuTextDark
+                    color = colors.textPrimary
                 )
             },
             text = {
                 Text(
                     text = "Are you sure you want to permanently clear all messages from this conversation? This will also remove them from local memory.",
-                    color = AnuTextMuted,
+                    color = colors.textSecondary,
                     fontSize = 13.5.sp
                 )
             },
@@ -1654,16 +1673,19 @@ fun AnuChatScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel", color = AnuTextDark)
+                    Text("Cancel", color = colors.textPrimary)
                 }
             },
-            containerColor = AnuCardSurface
+            containerColor = colors.cardBackground
         )
     }
 }
 
 @Composable
 fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val infiniteTransition = rememberInfiniteTransition(label = "AnuTypingPulse")
 
     val dot1Offset by infiniteTransition.animateFloat(
@@ -1725,33 +1747,33 @@ fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
                     text = assistantName,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AnuPrimary
+                    color = colors.accentPrimary
                 )
                 Spacer(Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = AnuLavenderBg,
-                    border = BorderStroke(0.5.dp, AnuBorder)
+                    color = colors.chipBackground,
+                    border = BorderStroke(0.5.dp, glassBorder)
                 ) {
                     Text(
                         text = "Thinking (ଭାବୁଛନ୍ତି...)",
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = AnuPrimary,
+                        color = colors.accentPrimary,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
             }
             Surface(
                 shape = RoundedCornerShape(
-                    topStart = 4.dp,
-                    topEnd = 16.dp,
-                    bottomEnd = 16.dp,
-                    bottomStart = 16.dp
+                    topStart = 6.dp,
+                    topEnd = 18.dp,
+                    bottomEnd = 18.dp,
+                    bottomStart = 18.dp
                 ),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
-                shadowElevation = 0.5.dp
+                color = glassSurface,
+                border = BorderStroke(1.dp, glassBorder),
+                shadowElevation = 0.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1763,27 +1785,27 @@ fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
                             .offset(y = dot1Offset.dp)
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(AnuPrimary)
+                            .background(colors.accentPrimary)
                     )
                     Box(
                         modifier = Modifier
                             .offset(y = dot2Offset.dp)
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(AnuPrimary.copy(alpha = 0.85f))
+                            .background(colors.accentPrimary.copy(alpha = 0.85f))
                     )
                     Box(
                         modifier = Modifier
                             .offset(y = dot3Offset.dp)
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(AnuPrimary.copy(alpha = 0.7f))
+                            .background(colors.accentPrimary.copy(alpha = 0.7f))
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = "$assistantName is preparing response...",
                         fontSize = 12.sp,
-                        color = AnuTextMuted
+                        color = colors.textSecondary
                     )
                 }
             }
@@ -2256,719 +2278,23 @@ fun AnuVisionTabScreen(
     state: ZoyaUiState,
     onToggleVision: () -> Unit,
     onSendVisionPrompt: (String) -> Unit,
-    onAnalyzeFrame: (ByteArray, String, ((String) -> Unit)?) -> Unit
+    onAnalyzeFrame: (ByteArray, String, ((String) -> Unit)?) -> Unit,
+    onSendLiveFrame: (String) -> Unit = { ZoyaSessionManager.sendVisionFrame(it) },
+    onAnalyzeSilent: (ByteArray, String, Boolean, (String, String?) -> Unit) -> Unit = { bytes, prompt, _, cb ->
+        onAnalyzeFrame(bytes, prompt) { msg -> cb(msg, null) }
+    },
+    onSaveMemory: (String) -> Unit = { ZoyaSessionManager.addMemory(it) },
+    onOpenBrowser: (String) -> Unit = { AnuBrowserBridge.open(it) }
 ) {
-    val context = LocalContext.current
-    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
-    val assistantName = settingsStore.rememberAssistantName()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var cameraPermissionGranted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        cameraPermissionGranted = it
-    }
-
-    var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
-    var isTorchOn by remember { mutableStateOf(false) }
-    var isAnalyzing by remember { mutableStateOf(false) }
-    var autoSightEnabled by remember { mutableStateOf(false) }
-    var visionPrompt by remember { mutableStateOf("") }
-    var lastObservationTime by remember { mutableStateOf("") }
-
-    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
-    var cameraControlRef by remember { mutableStateOf<CameraControl?>(null) }
-    val cameraProviderRef = remember { mutableStateOf<ProcessCameraProvider?>(null) }
-
-    fun captureAndAnalyze(promptText: String) {
-        val pv = previewViewRef ?: return
-        val bmp = pv.bitmap ?: return
-        isAnalyzing = true
-        val stream = ByteArrayOutputStream()
-        val maxDim = 1024
-        val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
-            val scale = maxDim.toFloat() / maxOf(bmp.width, bmp.height)
-            Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
-        } else bmp
-        scaled.compress(Bitmap.CompressFormat.JPEG, 82, stream)
-        val bytes = stream.toByteArray()
-        onAnalyzeFrame(bytes, promptText) {
-            isAnalyzing = false
-            lastObservationTime = SimpleDateFormat("h:mm:ss a", Locale.getDefault()).format(Date())
-        }
-    }
-
-    // Auto-Sight continuous observation loop
-    LaunchedEffect(autoSightEnabled, state.isVisionActive, cameraPermissionGranted) {
-        if (autoSightEnabled && state.isVisionActive && cameraPermissionGranted) {
-            while (isActive && autoSightEnabled && state.isVisionActive) {
-                delay(4500)
-                if (!isAnalyzing && previewViewRef?.bitmap != null) {
-                    captureAndAnalyze("Briefly describe what is directly in front of the camera in 1-2 natural sentences.")
-                }
-            }
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        onDispose {
-            try {
-                cameraProviderRef.value?.unbindAll()
-            } catch (_: Exception) {}
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 28.dp)
-    ) {
-        // Top Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (state.isVisionActive) AnuStatusGreen else Color(0xFFF59E0B))
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "$assistantName Real-World Vision",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AnuTextDark,
-                        letterSpacing = (-0.2).sp
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "Live camera perception powered by Gemini 3.6 Flash",
-                    fontSize = 11.5.sp,
-                    color = AnuTextMuted
-                )
-            }
-
-            // Auto-Sight toggle chip
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (autoSightEnabled) AnuPrimary else AnuLavenderBg,
-                border = BorderStroke(1.dp, if (autoSightEnabled) AnuPrimary else AnuBorder),
-                modifier = Modifier.clickable {
-                    if (!cameraPermissionGranted) {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    } else {
-                        autoSightEnabled = !autoSightEnabled
-                        if (autoSightEnabled && !state.isVisionActive) {
-                            onToggleVision()
-                        }
-                    }
-                }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (autoSightEnabled) Icons.Filled.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = null,
-                        tint = if (autoSightEnabled) Color.White else AnuPrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (autoSightEnabled) "Auto-Sight ON" else "Auto-Sight",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (autoSightEnabled) Color.White else AnuPrimary
-                    )
-                }
-            }
-        }
-
-        // Live Vision Camera Viewport Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .border(BorderStroke(1.dp, AnuBorder), RoundedCornerShape(22.dp))
-                .background(Color(0xFF0F172A)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (cameraPermissionGranted && state.isVisionActive) {
-                AndroidView(
-                    factory = { ctx ->
-                        PreviewView(ctx).apply {
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            scaleType = PreviewView.ScaleType.FILL_CENTER
-                            previewViewRef = this
-                            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                            cameraProviderFuture.addListener({
-                                try {
-                                    val cameraProvider = cameraProviderFuture.get()
-                                    cameraProviderRef.value = cameraProvider
-                                    val preview = Preview.Builder().build().also {
-                                        it.setSurfaceProvider(surfaceProvider)
-                                    }
-                                    val cameraSelector = CameraSelector.Builder()
-                                        .requireLensFacing(lensFacing)
-                                        .build()
-                                    cameraProvider.unbindAll()
-                                    val camera = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview)
-                                    cameraControlRef = camera.cameraControl
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
-                            }, ContextCompat.getMainExecutor(ctx))
-                        }
-                    },
-                    update = {
-                        previewViewRef = it
-                    },
-                    onRelease = {
-                        try {
-                            cameraProviderRef.value?.unbindAll()
-                        } catch (_: Exception) {}
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Top Controls Overlay over camera viewfinder
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // "● LIVE EYES" badge
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xCC0F172A),
-                        border = BorderStroke(1.dp, Color(0x40FFFFFF))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF10B981))
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "LIVE CAMERA",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                letterSpacing = 0.6.sp
-                            )
-                        }
-                    }
-
-                    // Camera tools: Lens Flip & Torch
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Torch button
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isTorchOn) AnuPrimary else Color(0xCC0F172A),
-                            border = BorderStroke(1.dp, Color(0x40FFFFFF)),
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clickable {
-                                    val next = !isTorchOn
-                                    isTorchOn = next
-                                    cameraControlRef?.enableTorch(next)
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isTorchOn) Icons.Filled.FlashOn else Icons.Outlined.FlashOff,
-                                    contentDescription = "Flashlight",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-
-                        // Switch Camera Lens button
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xCC0F172A),
-                            border = BorderStroke(1.dp, Color(0x40FFFFFF)),
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clickable {
-                                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                        CameraSelector.LENS_FACING_FRONT
-                                    } else {
-                                        CameraSelector.LENS_FACING_BACK
-                                    }
-                                    try {
-                                        val cameraProvider = cameraProviderRef.value
-                                        if (cameraProvider != null) {
-                                            val preview = Preview.Builder().build().also {
-                                                previewViewRef?.surfaceProvider?.let { sp -> it.setSurfaceProvider(sp) }
-                                            }
-                                            val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-                                            cameraProvider.unbindAll()
-                                            val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview)
-                                            cameraControlRef = camera.cameraControl
-                                        }
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.FlipCameraAndroid,
-                                    contentDescription = "Switch Camera",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Viewfinder Reticle / Corner Brackets
-                Canvas(modifier = Modifier.size(200.dp, 160.dp)) {
-                    val strokeW = 3.dp.toPx()
-                    val bracketLen = 24.dp.toPx()
-                    val bracketColor = Color(0xCC6C38FF)
-
-                    // Top-Left bracket
-                    drawLine(bracketColor, Offset(0f, 0f), Offset(bracketLen, 0f), strokeW)
-                    drawLine(bracketColor, Offset(0f, 0f), Offset(0f, bracketLen), strokeW)
-
-                    // Top-Right bracket
-                    drawLine(bracketColor, Offset(size.width, 0f), Offset(size.width - bracketLen, 0f), strokeW)
-                    drawLine(bracketColor, Offset(size.width, 0f), Offset(size.width, bracketLen), strokeW)
-
-                    // Bottom-Left bracket
-                    drawLine(bracketColor, Offset(0f, size.height), Offset(bracketLen, size.height), strokeW)
-                    drawLine(bracketColor, Offset(0f, size.height), Offset(0f, size.height - bracketLen), strokeW)
-
-                    // Bottom-Right bracket
-                    drawLine(bracketColor, Offset(size.width, size.height), Offset(size.width - bracketLen, size.height), strokeW)
-                    drawLine(bracketColor, Offset(size.width, size.height), Offset(size.width, size.height - bracketLen), strokeW)
-                }
-
-                // Laser Scanning Line Animation when analyzing
-                if (isAnalyzing) {
-                    val infiniteTransition = rememberInfiniteTransition(label = "scanner")
-                    val scanProgress by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(1400, easing = LinearEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "scanLine"
-                    )
-
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val y = size.height * scanProgress
-                        drawLine(
-                            color = Color(0xFF6C38FF),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 3.dp.toPx()
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xEE0F172A),
-                        border = BorderStroke(1.dp, AnuPrimary),
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = AnuPrimary,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "$assistantName is looking with her eyes...",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-
-                // Floating Look Button at the bottom of the camera card
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = AnuPrimary,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 12.dp)
-                        .clickable {
-                            captureAndAnalyze("Describe what is directly in front of the camera in detail as if you are looking with your own eyes.")
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Camera,
-                            contentDescription = "Look Now",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "📸 Look with $assistantName's Eyes (ଏବେ ଦେଖନ୍ତୁ)",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            } else if (!cameraPermissionGranted) {
-                // Camera Permission Needed state
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0x336C38FF),
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.CameraAlt,
-                                contentDescription = null,
-                                tint = AnuSecondary,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Camera Access Needed",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "To allow $assistantName to see the real world with her own eyes, grant camera permission.",
-                        fontSize = 12.5.sp,
-                        color = Color(0xFF94A3B8),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Grant Camera Permission", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            } else {
-                // Camera Standby state
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0x226C38FF),
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Visibility,
-                                contentDescription = null,
-                                tint = AnuSecondary,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "$assistantName Vision is in Standby",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Tap 'Start Vision' to open the live camera and let $assistantName look at your real surroundings.",
-                        fontSize = 12.5.sp,
-                        color = Color(0xFF94A3B8),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = { onToggleVision() },
-                        colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("▶ Open $assistantName's Eyes", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Observation Card: "Anu is seeing..."
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = AnuCardSurface,
-            border = BorderStroke(1.dp, AnuBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Visibility,
-                            contentDescription = null,
-                            tint = AnuPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "$assistantName is seeing...",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AnuPrimary
-                        )
-                    }
-
-                    if (lastObservationTime.isNotBlank()) {
-                        Text(
-                            text = lastObservationTime,
-                            fontSize = 11.sp,
-                            color = AnuTextMuted
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                val descriptionText = when {
-                    isAnalyzing -> "Looking closely through the camera and analyzing the real world with Gemini..."
-                    state.visionDescription.isNotBlank() -> state.visionDescription
-                    state.isVisionActive -> "Camera is active! Point at any object, document, or room and tap 'Look with $assistantName's Eyes' below."
-                    else -> "Start vision to let $assistantName look at your surroundings with her own eyes."
-                }
-                Text(
-                    text = descriptionText,
-                    fontSize = 14.sp,
-                    color = AnuTextDark,
-                    lineHeight = 21.sp
-                )
-                Spacer(Modifier.height(12.dp))
-
-                // Waveform bars
-                AnuWaveformVisualizer(active = state.isVisionActive)
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Quick Action Chips
-        Text(
-            text = "Ask $assistantName about what she sees:",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = AnuTextMuted,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                        captureAndAnalyze("What objects and items do you see in front of the camera? Name and describe them.")
-                    }
-            ) {
-                Text(
-                    text = "📦 What is this?",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = AnuPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                        captureAndAnalyze("Read all visible text, letters, or numbers in the camera frame clearly (OCR).")
-                    }
-            ) {
-                Text(
-                    text = "📝 Read text (OCR)",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = AnuPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                        captureAndAnalyze("Describe the surrounding environment, lighting, room, and scene in detail.")
-                    }
-            ) {
-                Text(
-                    text = "🏠 Describe scene",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = AnuPrimary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Input Pill: "Ask Anu about what you see..."
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = AnuCardSurface,
-            border = BorderStroke(1.dp, AnuBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 16.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (visionPrompt.isEmpty()) {
-                        Text(
-                            text = "Ask $assistantName about what you see...",
-                            fontSize = 13.sp,
-                            color = AnuTextMuted
-                        )
-                    }
-                    BasicTextField(
-                        value = visionPrompt,
-                        onValueChange = { visionPrompt = it },
-                        textStyle = TextStyle(fontSize = 13.sp, color = AnuTextDark),
-                        singleLine = true,
-                        cursorBrush = SolidColor(AnuPrimary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = {
-                            if (visionPrompt.isNotBlank()) {
-                                val p = visionPrompt
-                                visionPrompt = ""
-                                captureAndAnalyze(p)
-                            }
-                        }),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(AnuPrimary)
-                        .clickable {
-                            if (visionPrompt.isNotBlank()) {
-                                val p = visionPrompt
-                                visionPrompt = ""
-                                captureAndAnalyze(p)
-                            } else {
-                                captureAndAnalyze("Describe what is in front of the camera in detail.")
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (visionPrompt.isNotBlank()) Icons.Filled.Send else Icons.Filled.Camera,
-                        contentDescription = "Action",
-                        tint = Color.White,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Full-Width Purple Action Button: "■ Stop vision" / "▶ Start vision"
-        val isVisionOn = state.isVisionActive
-        Button(
-            onClick = {
-                if (!isVisionOn && !cameraPermissionGranted) {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                }
-                onToggleVision()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        ) {
-            Text(
-                text = if (isVisionOn) "■  Stop vision (କ୍ୟାମେରା ବନ୍ଦ)" else "▶  Start vision (ଆଖି ଖୋଲନ୍ତୁ)",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-        }
-    }
+    AnuSoftVisionStudioScreen(
+        state = state,
+        onToggleVision = onToggleVision,
+        onSendLiveFrame = onSendLiveFrame,
+        onSendVisionPrompt = onSendVisionPrompt,
+        onAnalyzeSilent = onAnalyzeSilent,
+        onSaveMemory = onSaveMemory,
+        onOpenBrowser = onOpenBrowser
+    )
 }
 
 @Composable
@@ -3025,6 +2351,9 @@ fun AnuTasksScreen(
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskTime by remember { mutableStateOf("7:00 PM") }
     var showMenu by remember { mutableStateOf(false) }
+    val colors = LocalAnuColors.current
+    val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+    val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
 
     val remainingCount = tasks.count { !it.isCompleted }
 
@@ -3046,28 +2375,28 @@ fun AnuTasksScreen(
                     text = "Tasks",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AnuTextDark,
+                    color = colors.textPrimary,
                     letterSpacing = (-0.2).sp
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = "Your reminders and scheduled actions.",
                     fontSize = 12.sp,
-                    color = AnuTextMuted
+                    color = colors.textSecondary
                 )
             }
 
             Box {
                 IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, "More", tint = AnuTextDark)
+                    Icon(Icons.Filled.MoreVert, "More", tint = colors.textPrimary)
                 }
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    modifier = Modifier.background(AnuCardSurface)
+                    modifier = Modifier.background(colors.cardBackground)
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Add new task", color = AnuTextDark) },
+                        text = { Text("Add new task", color = colors.textPrimary) },
                         onClick = {
                             showMenu = false
                             showAddDialog = true
@@ -3079,15 +2408,15 @@ fun AnuTasksScreen(
 
         // Featured Purple Gradient Banner Card: "Today / X tasks planned"
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = 4.dp,
-                    shape = RoundedCornerShape(20.dp),
-                    ambientColor = AnuPrimary,
-                    spotColor = AnuPrimary
+                    elevation = if (colors.isDark) 0.dp else 4.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    ambientColor = colors.accentPrimary,
+                    spotColor = colors.accentPrimary
                 )
         ) {
             Box(
@@ -3096,8 +2425,8 @@ fun AnuTasksScreen(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                Color(0xFF6C38FF),
-                                Color(0xFF9D5CFF)
+                                colors.accentPrimary,
+                                colors.accentSecondary
                             )
                         )
                     )
@@ -3150,9 +2479,9 @@ fun AnuTasksScreen(
         ) {
             items(tasks, key = { it.id }) { task ->
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = AnuCardSurface,
-                    border = BorderStroke(1.dp, AnuBorder),
+                    shape = RoundedCornerShape(20.dp),
+                    color = glassSurface,
+                    border = BorderStroke(1.dp, glassBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleTask(task.id) }
@@ -3170,10 +2499,10 @@ fun AnuTasksScreen(
                                 .clip(CircleShape)
                                 .border(
                                     width = 1.5.dp,
-                                    color = if (task.isCompleted) AnuPrimary else Color(0xFF94A3B8),
+                                    color = if (task.isCompleted) colors.accentPrimary else colors.textSecondary,
                                     shape = CircleShape
                                 )
-                                .background(if (task.isCompleted) AnuPrimary else Color.Transparent),
+                                .background(if (task.isCompleted) colors.accentPrimary else Color.Transparent),
                             contentAlignment = Alignment.Center
                         ) {
                             if (task.isCompleted) {
@@ -3193,7 +2522,7 @@ fun AnuTasksScreen(
                             text = "${task.title} • ${task.timeLabel}",
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (task.isCompleted) AnuTextMuted else AnuTextDark,
+                            color = if (task.isCompleted) colors.textSecondary else colors.textPrimary,
                             textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             modifier = Modifier.weight(1f)
                         )
@@ -3205,7 +2534,7 @@ fun AnuTasksScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Delete",
-                                tint = AnuTextMuted,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -3217,7 +2546,7 @@ fun AnuTasksScreen(
         // Bottom Action Button: "+ Add new task"
         Button(
             onClick = { showAddDialog = true },
-            colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
             shape = RoundedCornerShape(25.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -3236,7 +2565,7 @@ fun AnuTasksScreen(
     if (showAddDialog) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("New Task", fontWeight = FontWeight.Bold, color = AnuTextDark) },
+            title = { Text("New Task", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -3313,17 +2642,17 @@ fun AnuTasksScreen(
                             showAddDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AnuPrimary)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
                 ) {
                     Text("Add")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) {
-                    Text("Cancel", color = AnuTextMuted)
+                    Text("Cancel", color = colors.textSecondary)
                 }
             },
-            containerColor = AnuCardSurface
+            containerColor = colors.cardBackground
         )
     }
 }

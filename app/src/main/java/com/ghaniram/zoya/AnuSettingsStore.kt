@@ -569,6 +569,82 @@ class AnuSettingsStore private constructor(context: Context) {
         notifyChanged()
     }
 
+    var touchGuardPhotosJson: String
+        get() = prefs.getString("touch_guard_photos_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("touch_guard_photos_json", value).apply(); notifyChanged() }
+
+    fun getTouchGuardPhotoEntries(): List<Triple<String, String, String>> {
+        val raw = touchGuardPhotosJson
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val path = obj.optString("path").trim()
+                    if (path.isNotBlank() && java.io.File(path).exists()) {
+                        add(Triple(path, obj.optString("time"), obj.optString("reason")))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addTouchGuardPhoto(path: String, timeLabel: String, reason: String) {
+        if (path.isBlank()) return
+        val existing = getTouchGuardPhotoEntries().toMutableList()
+        existing.add(0, Triple(path, timeLabel, reason))
+        val kept = existing.take(20)
+        existing.drop(20).forEach { (oldPath, _, _) ->
+            runCatching { java.io.File(oldPath).delete() }
+        }
+        val arr = JSONArray()
+        kept.forEach { (p, t, r) ->
+            arr.put(JSONObject().apply {
+                put("path", p)
+                put("time", t)
+                put("reason", r)
+            })
+        }
+        touchGuardPhotosJson = arr.toString()
+    }
+
+    fun deleteTouchGuardPhoto(path: String) {
+        val remaining = getTouchGuardPhotoEntries().filterNot { it.first == path }
+        runCatching { java.io.File(path).delete() }
+        val arr = JSONArray()
+        remaining.forEach { (p, t, r) ->
+            arr.put(JSONObject().apply {
+                put("path", p)
+                put("time", t)
+                put("reason", r)
+            })
+        }
+        touchGuardPhotosJson = arr.toString()
+    }
+
+    fun clearTouchGuardPhotos() {
+        getTouchGuardPhotoEntries().forEach { (p, _, _) ->
+            runCatching { java.io.File(p).delete() }
+        }
+        touchGuardPhotosJson = "[]"
+    }
+
+    var morningBriefingEnabled: Boolean
+        get() = prefs.getBoolean("morning_briefing_enabled", false)
+        set(value) { prefs.edit().putBoolean("morning_briefing_enabled", value).apply(); notifyChanged() }
+
+    var morningBriefingTime: String
+        get() = prefs.getString("morning_briefing_time", "07:30 AM") ?: "07:30 AM"
+        set(value) { prefs.edit().putString("morning_briefing_time", value).apply(); notifyChanged() }
+
+    var eveningRecapEnabled: Boolean
+        get() = prefs.getBoolean("evening_recap_enabled", false)
+        set(value) { prefs.edit().putBoolean("evening_recap_enabled", value).apply(); notifyChanged() }
+
+    var eveningRecapTime: String
+        get() = prefs.getString("evening_recap_time", "08:30 PM") ?: "08:30 PM"
+        set(value) { prefs.edit().putString("evening_recap_time", value).apply(); notifyChanged() }
+
     // -------------------------------------------------------------
     // SCREEN LOCK
     // -------------------------------------------------------------
@@ -806,6 +882,10 @@ class AnuSettingsStore private constructor(context: Context) {
         settingsObj.put("codingModelsOrder", codingModelsOrder)
         settingsObj.put("githubUsername", githubUsername)
         settingsObj.put("githubDefaultRepo", githubDefaultRepo)
+        settingsObj.put("morningBriefingEnabled", morningBriefingEnabled)
+        settingsObj.put("morningBriefingTime", morningBriefingTime)
+        settingsObj.put("eveningRecapEnabled", eveningRecapEnabled)
+        settingsObj.put("eveningRecapTime", eveningRecapTime)
         root.put("settings", settingsObj)
 
         return root.toString(2)

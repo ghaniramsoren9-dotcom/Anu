@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +20,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghaniram.zoya.AnuCreatorStudioDialog
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.ZoyaSessionManager
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
 
 data class SkillItem(
@@ -68,6 +72,7 @@ fun AnuSkillsSettingsScreen(
     )
 
     val activeCount = enabledSet.size
+    var showCreatorStudio by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -80,6 +85,38 @@ fun AnuSkillsSettingsScreen(
         )
 
         SettingsScrollBody(verticalSpacing = 10.dp, topPadding = 6.dp) {
+            item {
+                SettingsCardContainer {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.VideoLibrary, null, tint = colors.accentPrimary, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("YouTube Creator Studio", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                                Text("Titles, 15s hooks, scripts & SEO for @premabhaktidhaara", fontSize = 11.sp, color = colors.textSecondary)
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { showCreatorStudio = true },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Open", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
             item {
                 Text(
                     text = "Installed skills",
@@ -331,5 +368,13 @@ fun AnuSkillsSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showCreatorStudio) {
+        AnuCreatorStudioDialog(
+            onSaveMemory = { fact -> ZoyaSessionManager.addMemory(fact) },
+            onClose = { showCreatorStudio = false },
+            onOpenInChat = { draftPrompt -> ZoyaSessionManager.sendSmartChat(draftPrompt) }
+        )
     }
 }

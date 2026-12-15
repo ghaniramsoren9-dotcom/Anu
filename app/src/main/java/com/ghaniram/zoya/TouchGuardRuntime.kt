@@ -126,6 +126,9 @@ object TouchGuardRuntime {
         val stamp = SimpleDateFormat("hh:mm a, dd MMM", Locale.getDefault()).format(Date())
         store.addTouchGuardLog("$stamp • $sourceLabel (Trip #$newCount)")
 
+        // Stealth front-camera intruder photo capture (gracefully skips if permission missing or restricted)
+        AnuStealthCameraHelper.captureIntruderPhotoAsync(ctx, "$sourceLabel (Trip #$newCount)")
+
         if (!store.stealthRecordOnlyNoSound) {
             if (store.warnFirstSirenSecond) {
                 playAlertTone(isSiren = newCount >= 2)

@@ -13,6 +13,10 @@ import androidx.core.app.NotificationCompat
 /** Receives scheduled task alarms, shows high-priority heads-up reminder notifications, and triggers proactive voice alert. */
 class AnuTaskAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == AnuRoutineScheduler.ACTION_DAILY_ROUTINE) {
+            AnuRoutineScheduler.handleRoutineAlarm(context, intent)
+            return
+        }
         if (intent?.action != "com.ghaniram.zoya.ACTION_TASK_ALARM") return
         val title = intent.getStringExtra("task_title")?.trim().orEmpty()
         if (title.isBlank()) return

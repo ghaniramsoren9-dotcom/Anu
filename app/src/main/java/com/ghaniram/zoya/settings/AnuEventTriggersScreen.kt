@@ -1,8 +1,10 @@
 package com.ghaniram.zoya.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -10,11 +12,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghaniram.zoya.AnuRoutineScheduler
 import com.ghaniram.zoya.AnuSettingsStore
+import com.ghaniram.zoya.ui.TimePickerWithPresetsDialog
 import com.ghaniram.zoya.ui.theme.LocalAnuColors
+import java.util.Locale
 
 /**
  * Event Triggers Screen matching Pages 26 & 27 of the specification.
@@ -26,10 +32,17 @@ fun AnuEventTriggersScreen(
     onBack: () -> Unit
 ) {
     val colors = LocalAnuColors.current
+    val context = LocalContext.current
     val assistantName = store.rememberAssistantName()
     var masterOn by remember { mutableStateOf(store.eventAnnouncementsMaster) }
     var speakWhileAsleep by remember { mutableStateOf(store.speakWhileAsleep) }
     var speakOnSilent by remember { mutableStateOf(store.speakOnSilentToo) }
+
+    var morningBriefingOn by remember { mutableStateOf(store.morningBriefingEnabled) }
+    var morningBriefingTime by remember { mutableStateOf(store.morningBriefingTime) }
+    var eveningRecapOn by remember { mutableStateOf(store.eveningRecapEnabled) }
+    var eveningRecapTime by remember { mutableStateOf(store.eveningRecapTime) }
+    var showTimePickerFor by remember { mutableStateOf<String?>(null) }
 
     // Power & battery
     var trigChargerPlugged by remember { mutableStateOf(store.triggerChargerPlugged) }
@@ -109,6 +122,86 @@ fun AnuEventTriggersScreen(
                             store.speakOnSilentToo = it
                         }
                     )
+                }
+            }
+
+            // Daily Routines (IST Scheduled Morning Briefing & Evening Recap)
+            item {
+                SettingsCardContainer {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.WbSunny, null, tint = colors.accentPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Daily Routines (IST)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    }
+                    Text("Automatic spoken weather & task check-ins at your chosen India time", fontSize = 11.5.sp, color = colors.textSecondary)
+                    Spacer(Modifier.height(10.dp))
+
+                    SettingsToggleRow(
+                        title = "Morning Briefing",
+                        subtitle = "Weather forecast + today's pending tasks",
+                        checked = morningBriefingOn,
+                        onCheckedChange = {
+                            morningBriefingOn = it
+                            store.morningBriefingEnabled = it
+                            AnuRoutineScheduler.syncSchedules(context)
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Briefing time", fontSize = 12.sp, color = colors.textSecondary)
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.accentPrimary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.28f)),
+                            onClick = { showTimePickerFor = "morning" }
+                        ) {
+                            Text(
+                                text = morningBriefingTime,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(8.dp))
+
+                    SettingsToggleRow(
+                        title = "Evening Recap",
+                        subtitle = "Completed tasks & tomorrow prep",
+                        checked = eveningRecapOn,
+                        onCheckedChange = {
+                            eveningRecapOn = it
+                            store.eveningRecapEnabled = it
+                            AnuRoutineScheduler.syncSchedules(context)
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recap time", fontSize = 12.sp, color = colors.textSecondary)
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.accentPrimary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.28f)),
+                            onClick = { showTimePickerFor = "evening" }
+                        ) {
+                            Text(
+                                text = eveningRecapTime,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -316,5 +409,25 @@ fun AnuEventTriggersScreen(
                 }
             }
         }
+    }
+
+    showTimePickerFor?.let { slot ->
+        TimePickerWithPresetsDialog(
+            onConfirm = { hour, minute ->
+                val ampm = if (hour >= 12) "PM" else "AM"
+                val h12 = if (hour % 12 == 0) 12 else hour % 12
+                val formatted = String.format(Locale.US, "%02d:%02d %s", h12, minute, ampm)
+                if (slot == "morning") {
+                    morningBriefingTime = formatted
+                    store.morningBriefingTime = formatted
+                } else {
+                    eveningRecapTime = formatted
+                    store.eveningRecapTime = formatted
+                }
+                AnuRoutineScheduler.syncSchedules(context)
+                showTimePickerFor = null
+            },
+            onDismiss = { showTimePickerFor = null }
+        )
     }
 }

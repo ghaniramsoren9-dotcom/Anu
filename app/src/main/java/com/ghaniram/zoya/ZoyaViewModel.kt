@@ -163,6 +163,55 @@ class ZoyaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Silent high-precision camera/gallery analysis (OCR, Translate, Solve, Identify, QR) via Gemini Vision API. */
+    fun analyzeVisionSilent(
+        jpegBytes: ByteArray,
+        prompt: String,
+        speakAloud: Boolean = false,
+        onResult: ((String, String?) -> Unit)? = null
+    ) {
+        if (jpegBytes.isEmpty()) return
+        val app = getApplication<Application>()
+        val store = AnuSettingsStore.getInstance(app)
+        val key = store.customGeminiKey.trim()
+        val assistantName = store.resolvedAssistantName()
+        if (key.isBlank()) {
+            val msg = "Please add your Gemini API key in Settings -> Personal -> Secrets to use $assistantName Vision Lens."
+            ZoyaSessionManager.setVisionDescription(msg)
+            onResult?.invoke(msg, null)
+            return
+        }
+        val languageHint = when (state.value.language) {
+            ZoyaLanguage.ODIA -> "Respond clearly in natural Odia (except verbatim OCR text or URLs)."
+            ZoyaLanguage.HINDI -> "Respond clearly in natural Hindi (except verbatim OCR text or URLs)."
+            ZoyaLanguage.SANTALI -> "Respond clearly in natural Santali (except verbatim OCR text or URLs)."
+            ZoyaLanguage.ENGLISH -> "Respond clearly in concise natural English."
+        }
+        val instruction = "$prompt\n$languageHint Be accurate, well-formatted, and concise. Do not hallucinate details not visible in the image."
+        GeminiVisionClient(key).analyze(
+            bytes = jpegBytes,
+            mimeType = "image/jpeg",
+            instruction = instruction,
+            callback = object : GeminiVisionClient.Callback {
+                override fun onSuccess(text: String) {
+                    val clean = text.trim()
+                    val urlMatch = Regex("https?://[^\\s\\)\\]>\"']+").find(clean)?.value
+                    ZoyaSessionManager.setVisionDescription(clean)
+                    if (speakAloud && store.chatVoiceReplyEnabled) {
+                        AnuSpeechHelper.speak(app, clean)
+                    }
+                    onResult?.invoke(clean, urlMatch)
+                }
+
+                override fun onError(message: String) {
+                    val err = "Vision error: $message"
+                    ZoyaSessionManager.setVisionDescription(err)
+                    onResult?.invoke(err, null)
+                }
+            }
+        )
+    }
+
     fun onDocumentContextUpdated() = ZoyaSessionManager.onDocumentContextUpdated()
 
     fun onApiKeyUpdated(newKey: String) = ZoyaSessionManager.onApiKeyUpdated(newKey)

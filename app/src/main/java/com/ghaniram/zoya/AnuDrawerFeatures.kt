@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,7 +61,7 @@ import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import kotlin.math.max
 
-private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
+private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, CREATOR, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
 
 @Composable
 fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
@@ -132,7 +134,20 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
                                 onOpenDocuments = { extraRoute = AnuDrawerRoute.DOCUMENTS },
                                 onToggleSpeakerMuted = { muted -> viewModel.setSpeakerMuted(muted) }
                             )
-                            AnuNavTab.VISION -> AnuVisionTabScreen(state, { val next = !state.isVisionActive; viewModel.setVisionActive(next); if (next) viewModel.startVisionSession() }, { viewModel.sendText(it) }, { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) })
+                            AnuNavTab.VISION -> AnuVisionTabScreen(
+                                state = state,
+                                onToggleVision = {
+                                    val next = !state.isVisionActive
+                                    viewModel.setVisionActive(next)
+                                    if (next) viewModel.startVisionSession()
+                                },
+                                onSendVisionPrompt = { viewModel.sendText(it) },
+                                onAnalyzeFrame = { bytes, prompt, callback -> viewModel.analyzeVisionFrame(bytes, prompt, callback) },
+                                onSendLiveFrame = { b64 -> viewModel.sendVisionFrame(b64) },
+                                onAnalyzeSilent = { bytes, prompt, speak, cb -> viewModel.analyzeVisionSilent(bytes, prompt, speak, cb) },
+                                onSaveMemory = { fact -> viewModel.addMemory(fact) },
+                                onOpenBrowser = { url -> AnuBrowserBridge.open(url) }
+                            )
                             AnuNavTab.TASKS -> AnuTasksScreen(state.tasks, { viewModel.toggleTask(it) }, { viewModel.deleteTask(it) }, { title, time -> viewModel.addTask(title, time) })
                             AnuNavTab.SETTINGS -> AnuSettingsScreen(state, { viewModel.setLanguage(it) }, { viewModel.clearMemories() }, onOpenControlCenter)
                         }
@@ -255,20 +270,50 @@ fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {
         }
 
         when (extraRoute) {
-            AnuDrawerRoute.MEMORIES -> AnuInfoDialog("Memories", { extraRoute = null }) { Text("$assistantName memory controls use the existing local memory system.", color = colors.textSecondary); Button({ viewModel.clearMemories(); extraRoute = null }) { Text("Clear memories") } }
+            AnuDrawerRoute.MEMORIES -> AnuMemoriesManagerDialog(
+                assistantName = assistantName,
+                memories = state.memories,
+                onAddMemory = { fact -> viewModel.addMemory(fact) },
+                onDeleteMemory = { fact -> viewModel.removeMemory(fact) },
+                onClearAll = { viewModel.clearMemories() },
+                onClose = { extraRoute = null }
+            )
             AnuDrawerRoute.DOCUMENTS -> AnuDocumentsDialog(viewModel) { extraRoute = null }
             AnuDrawerRoute.STUDY -> AnuStudyWhiteboardDialog(viewModel) { extraRoute = null }
-            AnuDrawerRoute.MARKETS -> AnuInfoDialog("Markets", { extraRoute = null }) { Text("Ask $assistantName in Chat for market research, comparisons, watchlists or explanations.", color = colors.textSecondary); Button({ extraRoute = null; currentTab = AnuNavTab.CHAT; viewModel.sendText("Open my markets workspace and help me with market research.") }) { Text("Ask $assistantName") } }
-            AnuDrawerRoute.RULES -> AnuInfoDialog("$assistantName Rules", { extraRoute = null }) { Text("$assistantName follows the existing assistant, safety and device-permission rules.", color = colors.textSecondary) }
-            AnuDrawerRoute.PRIVACY -> AnuInfoDialog("Privacy Policy", { extraRoute = null }) { Text("Selected documents are read locally and only the extracted content required for the requested analysis is sent to Gemini using the configured API key.", color = colors.textSecondary) }
+            AnuDrawerRoute.CREATOR -> AnuCreatorStudioDialog(
+                onSaveMemory = { fact -> viewModel.addMemory(fact) },
+                onClose = { extraRoute = null },
+                onOpenInChat = { draftPrompt ->
+                    currentTab = AnuNavTab.CHAT
+                    viewModel.sendSmartChat(draftPrompt)
+                }
+            )
+            AnuDrawerRoute.MARKETS -> AnuMarketsHubDialog(
+                assistantName = assistantName,
+                onAskChat = { prompt ->
+                    extraRoute = null
+                    currentTab = AnuNavTab.CHAT
+                    viewModel.sendSmartChat(prompt)
+                },
+                onOpenUrl = { url ->
+                    extraRoute = null
+                    AnuBrowserBridge.open(url)
+                },
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.RULES -> AnuInfoDialog("$assistantName Rules", { extraRoute = null }) { Text("$assistantName follows your enabled Skills, Voice Guardian authorization, Contacts call confirmation, and background browser privacy rules.", color = colors.textSecondary) }
+            AnuDrawerRoute.PRIVACY -> AnuInfoDialog("Privacy Policy", { extraRoute = null }) { Text("Memories, chats, documents, and intruder snapshots are stored locally on your device. Only requested analysis queries are sent to Gemini using your configured API key.", color = colors.textSecondary) }
             AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) {
                 Text("$assistantName — your personal AI assistant.", color = colors.textPrimary, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text("Current Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Package: ${context.packageName}", color = colors.textSecondary, fontSize = 12.sp)
             }
-            AnuDrawerRoute.UPGRADE -> AnuInfoDialog("Upgrade", { extraRoute = null }) { Text("Upgrade options are shown without changing existing assistant configuration.", color = colors.textSecondary) }
-            AnuDrawerRoute.NOTIFICATIONS -> AnuInfoDialog("Notifications", { extraRoute = null }) { Text("Notification access remains controlled by Android Settings.", color = colors.textSecondary) }
+            AnuDrawerRoute.UPGRADE -> AnuInfoDialog("Upgrade", { extraRoute = null }) { Text("You are running all Creator, Vision Studio, Browser & Security Guardian tools unlocked locally with your own Gemini key.", color = colors.textSecondary) }
+            AnuDrawerRoute.NOTIFICATIONS -> AnuNotificationsHubDialog(
+                store = settingsStore,
+                onClose = { extraRoute = null }
+            )
             else -> Unit
         }
         AnuLiveEdgeGlowOverlay(
@@ -338,6 +383,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Built-in Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
+                item { drawerEntry("YouTube Creator Studio", Icons.Rounded.VideoLibrary, false, colors) { onRoute(AnuDrawerRoute.CREATOR) } }
                 item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) } }
                 item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) } }
                 item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) } }
@@ -706,6 +752,309 @@ private object AnuDocumentReader {
                 append("It can also be analyzed directly by attaching it in Chat.")
             }
             else -> "File saved: ${payload.name} (${payload.mimeType})."
+        }
+    }
+}
+
+@Composable
+private fun AnuMemoriesManagerDialog(
+    assistantName: String,
+    memories: List<String>,
+    onAddMemory: (String) -> Unit,
+    onDeleteMemory: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = LocalAnuColors.current
+    val context = LocalContext.current
+    var search by remember { mutableStateOf("") }
+    var newFact by remember { mutableStateOf("") }
+    val filtered = remember(memories, search) {
+        if (search.isBlank()) memories else memories.filter { it.contains(search.trim(), ignoreCase = true) }
+    }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 18.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.cardBackground,
+            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("$assistantName Memories", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("${memories.size} saved facts stored locally", fontSize = 11.5.sp, color = colors.textSecondary)
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Search memories...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.accentPrimary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newFact,
+                        onValueChange = { newFact = it },
+                        placeholder = { Text("Teach a new fact...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val clean = newFact.trim()
+                            if (clean.isNotBlank()) {
+                                onAddMemory(clean)
+                                newFact = ""
+                                Toast.makeText(context, "Saved to Memory", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, "Add", tint = Color.White)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (filtered.isEmpty()) {
+                        item {
+                            Text(
+                                text = if (memories.isEmpty()) "No saved memories yet. Tell $assistantName what to remember or add above." else "No matching memories found.",
+                                fontSize = 12.5.sp,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    } else {
+                        items(filtered) { fact ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.inputBackground,
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = fact,
+                                        fontSize = 13.sp,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { onDeleteMemory(fact) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Rounded.DeleteOutline, "Delete memory", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (memories.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            onClearAll()
+                            Toast.makeText(context, "All memories cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Clear all memories", color = Color(0xFFEF4444), fontSize = 12.5.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnuMarketsHubDialog(
+    assistantName: String,
+    onAskChat: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = LocalAnuColors.current
+    val marketItems = remember {
+        listOf(
+            Triple("Nifty 50 Index", "Check today's Nifty 50 live price, trend & support/resistance", "https://www.google.com/finance/quote/NIFTY_50:INDEXNSE"),
+            Triple("BSE Sensex", "Check today's BSE Sensex level and market breadth", "https://www.google.com/finance/quote/SENSEX:INDEXBOM"),
+            Triple("Gold & Silver India", "Check today's 24K Gold & Silver rates in India", "https://www.google.com/search?q=gold+rate+india+today"),
+            Triple("USD / INR Forex", "Check live USD to INR exchange rate and trend", "https://www.google.com/finance/quote/USD-INR"),
+            Triple("Bitcoin (BTC/INR)", "Check Bitcoin current price and 24h market sentiment", "https://www.google.com/finance/quote/BTC-INR")
+        )
+    }
+
+    Dialog(onDismissRequest = onClose) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = colors.cardBackground,
+            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Markets Workspace", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("Quick live charts or ask $assistantName", fontSize = 11.5.sp, color = colors.textSecondary)
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    }
+                }
+
+                marketItems.forEach { (title, query, url) ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { onOpenUrl(url) },
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).height(34.dp)
+                                ) {
+                                    Text("Live Chart", fontSize = 11.5.sp)
+                                }
+                                Button(
+                                    onClick = { onAskChat(query) },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).height(34.dp)
+                                ) {
+                                    Text("Ask $assistantName", fontSize = 11.5.sp, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnuNotificationsHubDialog(
+    store: AnuSettingsStore,
+    onClose: () -> Unit
+) {
+    val colors = LocalAnuColors.current
+    val context = LocalContext.current
+    val version by store.stateVersion.collectAsState()
+    val hasListener = remember(version) { ZoyaCapabilityManager.hasNotificationAccess(context) }
+    val touchLogs = remember(version) { store.getTouchGuardLogs().take(5) }
+    val morningSummary = remember(version) { if (store.morningBriefingEnabled) store.morningBriefingTime else "OFF" }
+    val eveningSummary = remember(version) { if (store.eveningRecapEnabled) store.eveningRecapTime else "OFF" }
+
+    Dialog(onDismissRequest = onClose) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = colors.cardBackground,
+            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Notifications & Alerts", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.inputBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (hasListener) "Notification Access: Allowed" else "Notification Access: Off",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasListener) Color(0xFF10B981) else colors.textPrimary
+                        )
+                        Text(
+                            text = "Morning Briefing: $morningSummary • Evening Recap: $eveningSummary",
+                            fontSize = 11.5.sp,
+                            color = colors.textSecondary
+                        )
+                        Button(
+                            onClick = { ZoyaCapabilityManager.openNotificationAccess(context) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                        ) {
+                            Text("Open Android Notification Settings", fontSize = 12.sp, color = Color.White)
+                        }
+                    }
+                }
+
+                Text("Recent Touch Guard Security Logs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                if (touchLogs.isEmpty()) {
+                    Text("No security alerts triggered recently.", fontSize = 12.sp, color = colors.textSecondary)
+                } else {
+                    touchLogs.forEach { entry ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.inputBackground,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(entry, fontSize = 12.sp, color = colors.textPrimary, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }
