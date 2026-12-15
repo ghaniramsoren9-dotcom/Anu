@@ -100,7 +100,7 @@ fun AnuSkillsSettingsScreen(
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text("YouTube Creator Studio", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                                Text("Titles, 15s hooks, scripts & SEO for @premabhaktidhaara", fontSize = 11.sp, color = colors.textSecondary)
+                                Text("Titles, 15s hooks, scripts, SEO & Shorts generator", fontSize = 11.sp, color = colors.textSecondary)
                             }
                         }
                         Spacer(Modifier.width(8.dp))

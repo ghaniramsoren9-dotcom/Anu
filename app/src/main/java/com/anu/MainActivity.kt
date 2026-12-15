@@ -308,13 +308,13 @@ fun AnuHomeScreen(
     onSendPrompt: (String) -> Unit,
     onQuickAction: (String) -> Unit
 ) {
-    var searchInput by remember { mutableStateOf("") }
     val isConnected = state.connectionState != ConnectionState.DISCONNECTED
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
     val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    var searchInput by remember { mutableStateOf(settingsStore.homeDraftText) }
     val userName = settingsStore.rememberUserName()
     val assistantName = settingsStore.rememberAssistantName()
     val orbLabel = settingsStore.rememberOrbLabel()
@@ -467,7 +467,10 @@ fun AnuHomeScreen(
                         }
                         BasicTextField(
                             value = searchInput,
-                            onValueChange = { searchInput = it },
+                            onValueChange = {
+                                searchInput = it
+                                settingsStore.homeDraftText = it
+                            },
                             textStyle = TextStyle(
                                 fontSize = 13.5.sp,
                                 color = colors.textPrimary,
@@ -480,6 +483,7 @@ fun AnuHomeScreen(
                                 if (searchInput.isNotBlank()) {
                                     onSendPrompt(searchInput)
                                     searchInput = ""
+                                    settingsStore.homeDraftText = ""
                                 }
                             }),
                             modifier = Modifier.fillMaxWidth()
@@ -511,6 +515,7 @@ fun AnuHomeScreen(
                                     if (isActionSend) {
                                         onSendPrompt(searchInput)
                                         searchInput = ""
+                                        settingsStore.homeDraftText = ""
                                     }
                                 }
                             ),
@@ -1043,16 +1048,31 @@ fun AnuChatScreen(
     onOpenDocuments: (() -> Unit)? = null,
     onToggleSpeakerMuted: ((Boolean) -> Unit)? = null
 ) {
-    var messageText by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showChatHistoryDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    var selectedAttachments by remember { mutableStateOf<List<AnuChatAttachment>>(emptyList()) }
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
     val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
     val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    var messageText by remember { mutableStateOf(settingsStore.chatDraftText) }
+    var selectedAttachments by remember {
+        mutableStateOf(
+            settingsStore.getChatDraftAttachmentTuples().mapNotNull { (u, n, m) ->
+                runCatching {
+                    val parsed = Uri.parse(u)
+                    if (parsed.scheme == "file" && parsed.path?.let { java.io.File(it).exists() } != true) null
+                    else AnuChatAttachment(parsed, n, m)
+                }.getOrNull()
+            }
+        )
+    }
+    fun syncAttachmentDraft(list: List<AnuChatAttachment>) {
+        settingsStore.saveChatDraftAttachmentTuples(
+            list.map { Triple(it.uri.toString(), it.name, it.mimeType) }
+        )
+    }
     val settingsVersion by settingsStore.stateVersion.collectAsState()
     val voiceReplyEnabled = remember(settingsVersion) { settingsStore.chatVoiceReplyEnabled }
     val isSpeakingNow by AnuSpeechHelper.isSpeaking.collectAsState()
@@ -1060,10 +1080,29 @@ fun AnuChatScreen(
     val listState = rememberLazyListState()
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            val existing = selectedAttachments.map { it.uri.toString() }.toSet()
-            selectedAttachments = selectedAttachments + uris.filter { it.toString() !in existing }.map {
-                AnuChatAttachment(it, anuAttachmentName(context, it), context.contentResolver.getType(it) ?: "application/octet-stream")
+            val draftDir = java.io.File(context.filesDir, "chat_draft_files").apply { mkdirs() }
+            val existing = selectedAttachments.map { it.name }.toSet()
+            val added = uris.mapNotNull { pickedUri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(pickedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val dispName = anuAttachmentName(context, pickedUri)
+                val mime = context.contentResolver.getType(pickedUri) ?: "application/octet-stream"
+                val finalUri = runCatching {
+                    val safeName = dispName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "attachment_${System.currentTimeMillis()}" }
+                    val target = java.io.File(draftDir, "${System.currentTimeMillis()}_$safeName")
+                    context.contentResolver.openInputStream(pickedUri)?.use { inp ->
+                        target.outputStream().use { out -> inp.copyTo(out) }
+                    }
+                    if (target.exists() && target.length() > 0L) Uri.fromFile(target) else pickedUri
+                }.getOrDefault(pickedUri)
+                if (dispName !in existing || finalUri.toString() !in selectedAttachments.map { it.uri.toString() }) {
+                    AnuChatAttachment(finalUri, dispName, mime)
+                } else null
             }
+            val updated = selectedAttachments + added
+            selectedAttachments = updated
+            syncAttachmentDraft(updated)
         }
     }
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -1517,7 +1556,13 @@ fun AnuChatScreen(
                             Icon(Icons.Filled.AttachFile, null, tint = colors.accentPrimary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(attachment.name.take(22), fontSize = 11.sp, color = colors.textPrimary)
-                            IconButton(onClick = { selectedAttachments = selectedAttachments.filterNot { it.uri == attachment.uri } }, modifier = Modifier.size(26.dp)) { Icon(Icons.Filled.Close, "Remove attachment", tint = colors.textSecondary, modifier = Modifier.size(15.dp)) }
+                            IconButton(onClick = {
+                                val removed = attachment
+                                val updated = selectedAttachments.filterNot { it.uri == removed.uri }
+                                selectedAttachments = updated
+                                syncAttachmentDraft(updated)
+                                if (removed.uri.scheme == "file") removed.uri.path?.let { runCatching { java.io.File(it).delete() } }
+                            }, modifier = Modifier.size(26.dp)) { Icon(Icons.Filled.Close, "Remove attachment", tint = colors.textSecondary, modifier = Modifier.size(15.dp)) }
                         }
                     }
                 }
@@ -1556,7 +1601,10 @@ fun AnuChatScreen(
                         }
                         BasicTextField(
                             value = messageText,
-                            onValueChange = { messageText = it },
+                            onValueChange = {
+                                messageText = it
+                                settingsStore.chatDraftText = it
+                            },
                             textStyle = TextStyle(
                                 fontSize = 13.5.sp,
                                 color = colors.textPrimary
@@ -1570,7 +1618,9 @@ fun AnuChatScreen(
                                     if (selectedAttachments.isEmpty()) onSendMessage(prompt)
                                     else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage, onSendAttachment)
                                     messageText = ""
+                                    settingsStore.chatDraftText = ""
                                     selectedAttachments = emptyList()
+                                    syncAttachmentDraft(emptyList())
                                 }
                             }),
                             modifier = Modifier.fillMaxWidth()
@@ -1579,7 +1629,10 @@ fun AnuChatScreen(
 
                     if (messageText.isNotBlank()) {
                         IconButton(
-                            onClick = { messageText = "" },
+                            onClick = {
+                                messageText = ""
+                                settingsStore.chatDraftText = ""
+                            },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
@@ -1603,7 +1656,9 @@ fun AnuChatScreen(
                                     if (selectedAttachments.isEmpty()) onSendMessage(prompt)
                                     else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage, onSendAttachment)
                                     messageText = ""
+                                    settingsStore.chatDraftText = ""
                                     selectedAttachments = emptyList()
+                                    syncAttachmentDraft(emptyList())
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -2347,9 +2402,11 @@ fun AnuTasksScreen(
     onDeleteTask: (String) -> Unit,
     onAddTask: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
+    val taskStore = remember { AnuSettingsStore.getInstance(context) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var newTaskTitle by remember { mutableStateOf("") }
-    var newTaskTime by remember { mutableStateOf("7:00 PM") }
+    var newTaskTitle by remember { mutableStateOf(taskStore.taskDraftTitle) }
+    var newTaskTime by remember { mutableStateOf(taskStore.taskDraftTime) }
     var showMenu by remember { mutableStateOf(false) }
     val colors = LocalAnuColors.current
     val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
@@ -2570,7 +2627,10 @@ fun AnuTasksScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = newTaskTitle,
-                        onValueChange = { newTaskTitle = it },
+                        onValueChange = {
+                            newTaskTitle = it
+                            taskStore.taskDraftTitle = it
+                        },
                         label = { Text("Task Title") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -2579,7 +2639,10 @@ fun AnuTasksScreen(
 
                     OutlinedTextField(
                         value = newTaskTime,
-                        onValueChange = { newTaskTime = it },
+                        onValueChange = {
+                            newTaskTime = it
+                            taskStore.taskDraftTime = it
+                        },
                         label = { Text("Time (e.g. 7:00 PM)") },
                         singleLine = true,
                         trailingIcon = {
@@ -2610,7 +2673,9 @@ fun AnuTasksScreen(
                                     val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, min) }
                                     val ampm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
                                     val h = if (cal.get(Calendar.HOUR) == 0) 12 else cal.get(Calendar.HOUR)
-                                    newTaskTime = String.format(Locale.US, "%d:%02d %s", h, cal.get(Calendar.MINUTE), ampm)
+                                    val formatted = String.format(Locale.US, "%d:%02d %s", h, cal.get(Calendar.MINUTE), ampm)
+                                    newTaskTime = formatted
+                                    taskStore.taskDraftTime = formatted
                                 },
                                 label = { Text(label, fontSize = 11.sp) }
                             )
@@ -2625,7 +2690,9 @@ fun AnuTasksScreen(
                             onConfirm = { hour, minute ->
                                 val ampm = if (hour >= 12) "PM" else "AM"
                                 val h12 = if (hour % 12 == 0) 12 else hour % 12
-                                newTaskTime = String.format(Locale.US, "%d:%02d %s", h12, minute, ampm)
+                                val formatted = String.format(Locale.US, "%d:%02d %s", h12, minute, ampm)
+                                newTaskTime = formatted
+                                taskStore.taskDraftTime = formatted
                                 showTimePickerDialog = false
                             },
                             onDismiss = { showTimePickerDialog = false }
@@ -2639,6 +2706,7 @@ fun AnuTasksScreen(
                         if (newTaskTitle.isNotBlank()) {
                             onAddTask(newTaskTitle, newTaskTime)
                             newTaskTitle = ""
+                            taskStore.taskDraftTitle = ""
                             showAddDialog = false
                         }
                     },

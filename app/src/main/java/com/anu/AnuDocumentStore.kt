@@ -106,6 +106,26 @@ object AnuDocumentStore {
         }.getOrDefault(emptyList())
     }
 
+    fun delete(context: Context, record: Record) {
+        runCatching { File(record.path).delete() }
+        val remaining = list(context).filterNot { it.path == record.path }
+        val array = JSONArray()
+        remaining.forEach {
+            array.put(JSONObject().apply {
+                put("id", it.id)
+                put("name", it.name)
+                put("mimeType", it.mimeType)
+                put("path", it.path)
+                put("size", it.size)
+                put("timestampMillis", it.timestampMillis)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RECORDS, array.toString())
+            .apply()
+    }
+
     private fun saveRecord(context: Context, record: Record) {
         val records = list(context).filterNot { it.path == record.path }.toMutableList()
         records.add(0, record)

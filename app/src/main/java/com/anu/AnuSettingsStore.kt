@@ -852,6 +852,147 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("trig_wifi_disconnected", value).apply(); notifyChanged() }
 
     // -------------------------------------------------------------
+    // PERSISTENT INPUT & ATTACHMENT DRAFTS + CUSTOM RULES
+    // -------------------------------------------------------------
+    var homeDraftText: String
+        get() = prefs.getString("draft_home_text", "") ?: ""
+        set(value) { prefs.edit().putString("draft_home_text", value).apply() }
+
+    var chatDraftText: String
+        get() = prefs.getString("draft_chat_text", "") ?: ""
+        set(value) { prefs.edit().putString("draft_chat_text", value).apply() }
+
+    var chatDraftAttachmentsJson: String
+        get() = prefs.getString("draft_chat_attachments_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("draft_chat_attachments_json", value).apply() }
+
+    fun getChatDraftAttachmentTuples(): List<Triple<String, String, String>> {
+        return runCatching {
+            val arr = JSONArray(chatDraftAttachmentsJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.optString("uri")
+                    val n = o.optString("name")
+                    val m = o.optString("mime").ifBlank { "application/octet-stream" }
+                    if (u.isNotBlank()) add(Triple(u, n, m))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveChatDraftAttachmentTuples(items: List<Triple<String, String, String>>) {
+        val arr = JSONArray()
+        items.forEach { (u, n, m) ->
+            arr.put(JSONObject().apply {
+                put("uri", u)
+                put("name", n)
+                put("mime", m)
+            })
+        }
+        chatDraftAttachmentsJson = arr.toString()
+    }
+
+    var visionDraftPrompt: String
+        get() = prefs.getString("draft_vision_prompt", "") ?: ""
+        set(value) { prefs.edit().putString("draft_vision_prompt", value).apply() }
+
+    var visionDraftModeId: String
+        get() = prefs.getString("draft_vision_mode_id", "live") ?: "live"
+        set(value) { prefs.edit().putString("draft_vision_mode_id", value).apply() }
+
+    var visionDraftGalleryPath: String
+        get() = prefs.getString("draft_vision_gallery_path", "") ?: ""
+        set(value) { prefs.edit().putString("draft_vision_gallery_path", value).apply() }
+
+    var creatorDraftTool: String
+        get() = prefs.getString("draft_creator_tool", "TITLES") ?: "TITLES"
+        set(value) { prefs.edit().putString("draft_creator_tool", value).apply() }
+
+    var creatorDraftLanguage: String
+        get() = prefs.getString("draft_creator_language", "Odia") ?: "Odia"
+        set(value) { prefs.edit().putString("draft_creator_language", value).apply() }
+
+    var creatorDraftChannel: String
+        get() = prefs.getString("draft_creator_channel", "") ?: ""
+        set(value) { prefs.edit().putString("draft_creator_channel", value).apply() }
+
+    var creatorDraftTopic: String
+        get() = prefs.getString("draft_creator_topic", "") ?: ""
+        set(value) { prefs.edit().putString("draft_creator_topic", value).apply() }
+
+    var creatorDraftOutput: String
+        get() = prefs.getString("draft_creator_output", "") ?: ""
+        set(value) { prefs.edit().putString("draft_creator_output", value).apply() }
+
+    var studyDraftPrompt: String
+        get() = prefs.getString("draft_study_prompt", "") ?: ""
+        set(value) { prefs.edit().putString("draft_study_prompt", value).apply() }
+
+    var studyDraftStrokesJson: String
+        get() = prefs.getString("draft_study_strokes_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("draft_study_strokes_json", value).apply() }
+
+    var taskDraftTitle: String
+        get() = prefs.getString("draft_task_title", "") ?: ""
+        set(value) { prefs.edit().putString("draft_task_title", value).apply() }
+
+    var taskDraftTime: String
+        get() = prefs.getString("draft_task_time", "7:00 PM") ?: "7:00 PM"
+        set(value) { prefs.edit().putString("draft_task_time", value).apply() }
+
+    var marketsDraftQuery: String
+        get() = prefs.getString("draft_markets_query", "") ?: ""
+        set(value) { prefs.edit().putString("draft_markets_query", value).apply() }
+
+    var customRulesJson: String
+        get() = prefs.getString("anu_custom_rules_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("anu_custom_rules_json", value).apply(); notifyChanged() }
+
+    fun getCustomRules(): List<Pair<String, Boolean>> {
+        return runCatching {
+            val arr = JSONArray(customRulesJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val rule = o.optString("rule").trim()
+                    if (rule.isNotBlank()) add(rule to o.optBoolean("enabled", true))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addCustomRule(rule: String) {
+        val clean = rule.trim()
+        if (clean.isBlank()) return
+        val list = getCustomRules().filterNot { it.first.equals(clean, ignoreCase = true) }.toMutableList()
+        list.add(0, clean to true)
+        saveCustomRules(list)
+    }
+
+    fun toggleCustomRule(rule: String) {
+        val list = getCustomRules().map {
+            if (it.first == rule) it.first to !it.second else it
+        }
+        saveCustomRules(list)
+    }
+
+    fun deleteCustomRule(rule: String) {
+        saveCustomRules(getCustomRules().filterNot { it.first == rule })
+    }
+
+    private fun saveCustomRules(items: List<Pair<String, Boolean>>) {
+        val arr = JSONArray()
+        items.forEach { (r, on) ->
+            arr.put(JSONObject().apply {
+                put("rule", r)
+                put("enabled", on)
+            })
+        }
+        customRulesJson = arr.toString()
+    }
+
+    // -------------------------------------------------------------
     // EXPORT / IMPORT JSON
     // -------------------------------------------------------------
     fun exportSettingsJson(): String {

@@ -64,6 +64,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import kotlin.math.max
+import kotlin.math.hypot
 
 private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, CREATOR, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
 
@@ -100,6 +101,12 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
 
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false
+    }
+    BackHandler(enabled = !drawerOpen && extraRoute != null && extraRoute != AnuDrawerRoute.BROWSER) {
+        extraRoute = null
+    }
+    BackHandler(enabled = !drawerOpen && extraRoute == null && !browserState.isOpen && currentTab != AnuNavTab.HOME) {
+        currentTab = AnuNavTab.HOME
     }
 
     Box(
@@ -231,7 +238,7 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                     AnuDrawerRoute.VISION -> currentTab = AnuNavTab.VISION
                     AnuDrawerRoute.TASKS -> currentTab = AnuNavTab.TASKS
                     AnuDrawerRoute.SETTINGS -> currentTab = AnuNavTab.SETTINGS
-                    AnuDrawerRoute.CONTROL -> onOpenControlCenter()
+                    AnuDrawerRoute.CONTROL -> extraRoute = AnuDrawerRoute.CONTROL
                     AnuDrawerRoute.BROWSER -> {
                         AnuBrowserBridge.open()
                         extraRoute = AnuDrawerRoute.BROWSER
@@ -312,9 +319,22 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                 onAddMemory = { fact -> viewModel.addMemory(fact) },
                 onDeleteMemory = { fact -> viewModel.removeMemory(fact) },
                 onClearAll = { viewModel.clearMemories() },
+                onAskInChat = { prompt ->
+                    extraRoute = null
+                    currentTab = AnuNavTab.CHAT
+                    viewModel.sendSmartChat(prompt)
+                },
                 onClose = { extraRoute = null }
             )
-            AnuDrawerRoute.DOCUMENTS -> AnuDocumentsDialog(viewModel) { extraRoute = null }
+            AnuDrawerRoute.DOCUMENTS -> AnuDocumentsDialog(
+                viewModel = viewModel,
+                onAskInChat = { docPrompt ->
+                    extraRoute = null
+                    currentTab = AnuNavTab.CHAT
+                    viewModel.sendSmartChat(docPrompt)
+                },
+                onClose = { extraRoute = null }
+            )
             AnuDrawerRoute.STUDY -> AnuStudyWhiteboardDialog(viewModel) { extraRoute = null }
             AnuDrawerRoute.CREATOR -> AnuCreatorStudioDialog(
                 onSaveMemory = { fact -> viewModel.addMemory(fact) },
@@ -326,6 +346,7 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
             )
             AnuDrawerRoute.MARKETS -> AnuMarketsHubDialog(
                 assistantName = assistantName,
+                store = settingsStore,
                 onAskChat = { prompt ->
                     extraRoute = null
                     currentTab = AnuNavTab.CHAT
@@ -337,15 +358,59 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                 },
                 onClose = { extraRoute = null }
             )
-            AnuDrawerRoute.RULES -> AnuInfoDialog("$assistantName Rules", { extraRoute = null }) { Text("$assistantName follows your enabled Skills, Voice Guardian authorization, Contacts call confirmation, and background browser privacy rules.", color = colors.textSecondary) }
-            AnuDrawerRoute.PRIVACY -> AnuInfoDialog("Privacy Policy", { extraRoute = null }) { Text("Memories, chats, documents, and intruder snapshots are stored locally on your device. Only requested analysis queries are sent to Gemini using your configured API key.", color = colors.textSecondary) }
+            AnuDrawerRoute.RULES -> AnuRulesManagerDialog(
+                assistantName = assistantName,
+                store = settingsStore,
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.CONTROL -> AnuPcPhoneHubDialog(
+                store = settingsStore,
+                onOpenControlCenter = onOpenControlCenter,
+                onOpenInBrowser = { url ->
+                    AnuBrowserBridge.open(url)
+                    extraRoute = AnuDrawerRoute.BROWSER
+                },
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.PRIVACY -> AnuPrivacyVaultDialog(
+                assistantName = assistantName,
+                memoriesCount = state.memories.size,
+                chatsCount = state.chatMessages.size,
+                store = settingsStore,
+                onClearChat = { viewModel.clearChatHistory() },
+                onClearMemories = { viewModel.clearMemories() },
+                onClose = { extraRoute = null }
+            )
             AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) {
-                Text("$assistantName — your personal AI assistant.", color = colors.textPrimary, fontWeight = FontWeight.Medium)
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                Text("$assistantName — Your Personal AI Assistant", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Package ID: ${context.packageName}", color = colors.textSecondary, fontSize = 12.sp)
+                Text(
+                    "AI Engine: ${if (settingsStore.customGeminiKey.isNotBlank()) "Gemini Connected" else "API Key Required in Settings"}",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp
+                )
                 Spacer(Modifier.height(6.dp))
-                Text("Current Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Package: ${context.packageName}", color = colors.textSecondary, fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = {
+                        val summary = "$assistantName v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • ${context.packageName}"
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(summary))
+                        Toast.makeText(context, "App info copied!", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Copy Diagnostics Info", fontSize = 12.sp)
+                }
             }
-            AnuDrawerRoute.UPGRADE -> AnuInfoDialog("Upgrade", { extraRoute = null }) { Text("You are running all Creator, Vision Studio, Browser & Security Guardian tools unlocked locally with your own Gemini key.", color = colors.textSecondary) }
+            AnuDrawerRoute.UPGRADE -> AnuUpgradeTierDialog(
+                assistantName = assistantName,
+                store = settingsStore,
+                onOpenSettingsTab = { currentTab = AnuNavTab.SETTINGS },
+                onClose = { extraRoute = null }
+            )
             AnuDrawerRoute.NOTIFICATIONS -> AnuNotificationsHubDialog(
                 store = settingsStore,
                 onClose = { extraRoute = null }
@@ -414,9 +479,10 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { Text(orbLabel, color = colors.accentPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp)) }
                 item { Text("HOME", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
-                item { drawerEntry("$assistantName Home", Icons.Default.Home, selectedTab == AnuNavTab.HOME, colors) { onRoute(AnuDrawerRoute.HOME) } }
-                item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
                 item { drawerEntry("Chat", Icons.Default.ChatBubbleOutline, selectedTab == AnuNavTab.CHAT, colors) { onRoute(AnuDrawerRoute.CHAT) } }
+                item { drawerEntry("Vision Lens Studio", Icons.Rounded.CenterFocusStrong, selectedTab == AnuNavTab.VISION, colors) { onRoute(AnuDrawerRoute.VISION) } }
+                item { drawerEntry("Tasks & Reminders", Icons.Rounded.CheckCircleOutline, selectedTab == AnuNavTab.TASKS, colors) { onRoute(AnuDrawerRoute.TASKS) } }
+                item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Built-in Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
                 item { drawerEntry("YouTube Creator Studio", Icons.Rounded.VideoLibrary, false, colors) { onRoute(AnuDrawerRoute.CREATOR) } }
@@ -430,7 +496,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { Text("OTHER", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Privacy Policy", Icons.Default.Lock, false, colors) { onRoute(AnuDrawerRoute.PRIVACY) } }
                 item { drawerEntry("About", Icons.Default.Info, false, colors) { onRoute(AnuDrawerRoute.ABOUT) } }
-                item { drawerEntry("Upgrade", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) } }
+                item { drawerEntry("Engine & Pro Tools", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) } }
                 item { drawerEntry("Notifications", Icons.Default.NotificationsNone, false, colors) { onRoute(AnuDrawerRoute.NOTIFICATIONS) } }
                 item {
                     Text(
@@ -498,7 +564,11 @@ internal object AnuDocumentContextStore {
 }
 
 @Composable
-private fun AnuDocumentsDialog(viewModel: AnuViewModel, onClose: () -> Unit) {
+private fun AnuDocumentsDialog(
+    viewModel: AnuViewModel,
+    onAskInChat: (String) -> Unit,
+    onClose: () -> Unit
+) {
     val context = LocalContext.current
     val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
     val colors = LocalAnuColors.current
@@ -597,6 +667,36 @@ private fun AnuDocumentsDialog(viewModel: AnuViewModel, onClose: () -> Unit) {
                                             fontSize = 10.sp
                                         )
                                     }
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val docUri = Uri.fromFile(java.io.File(doc.path))
+                                                val textResult = withContext(Dispatchers.IO) { AnuDocumentReader.read(context, docUri) }
+                                                textResult.onSuccess { text ->
+                                                    val parts = text.chunked(14000).take(16)
+                                                    val content = parts.mapIndexed { i, p -> "\n\n===== DOCUMENT PART ${i + 1} =====\n$p" }.joinToString("")
+                                                    AnuDocumentContextStore.save(context, doc.name, content)
+                                                    viewModel.onDocumentContextUpdated()
+                                                    onAskInChat("Summarize and help me understand the document: ${doc.name}")
+                                                }.onFailure {
+                                                    onAskInChat("Help me analyze document: ${doc.name}")
+                                                }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Ask", fontSize = 11.5.sp, color = colors.accentPrimary)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            AnuDocumentStore.delete(context, doc)
+                                            documents = AnuDocumentStore.list(context)
+                                            Toast.makeText(context, "Deleted ${doc.name}", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -632,13 +732,21 @@ private data class AnuBoardStroke(
 @Composable
 private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
-    val assistantName = remember { AnuSettingsStore.getInstance(context) }.rememberAssistantName()
+    val settingsStore = remember { AnuSettingsStore.getInstance(context) }
+    val assistantName = settingsStore.rememberAssistantName()
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
-    val strokes = remember { mutableStateListOf<AnuBoardStroke>() }
+    val strokes = remember {
+        mutableStateListOf<AnuBoardStroke>().apply {
+            addAll(decodeBoardStrokes(settingsStore.studyDraftStrokesJson))
+        }
+    }
+    fun persistStrokes() {
+        settingsStore.studyDraftStrokesJson = encodeBoardStrokes(strokes)
+    }
     val redo = remember { mutableStateListOf<AnuBoardStroke>() }
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    var prompt by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf(settingsStore.studyDraftPrompt) }
     var analyzing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     var selectedTool by remember { mutableStateOf(AnuBoardTool.PEN) }
@@ -657,6 +765,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
         strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size), Offset(cx - size, cy + size), Offset(cx + size, cy + size), Offset(cx, cy - size)), selectedColor, 6f, AnuBoardTool.PEN))
         strokes.add(AnuBoardStroke(listOf(Offset(cx - size * 0.82f, cy + size * 0.88f), Offset(cx + size * 0.82f, cy + size * 0.88f)), Color(0xFF10B981), 8f, AnuBoardTool.HIGHLIGHTER))
         strokes.add(AnuBoardStroke(listOf(Offset(cx, cy - size * 0.75f), Offset(cx, cy + size * 0.65f)), Color(0xFFF59E0B), 5f, AnuBoardTool.ARROW))
+        persistStrokes()
         result = "$assistantName is demonstrating the concept on the board. Ask a question below to continue the lesson."
     }
 
@@ -673,8 +782,27 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                     strokeCap = AndroidPaint.Cap.ROUND
                     strokeJoin = AndroidPaint.Join.ROUND
                 }
-                val path = AndroidPath().apply { moveTo(stroke.points.first().x, stroke.points.first().y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
-                canvas.drawPath(path, paint)
+                val start = stroke.points.first()
+                val end = stroke.points.last()
+                when (stroke.tool) {
+                    AnuBoardTool.LINE -> canvas.drawLine(start.x, start.y, end.x, end.y, paint)
+                    AnuBoardTool.RECTANGLE -> canvas.drawRect(minOf(start.x, end.x), minOf(start.y, end.y), maxOf(start.x, end.x), maxOf(start.y, end.y), paint)
+                    AnuBoardTool.CIRCLE -> {
+                        val r = hypot(end.x - start.x, end.y - start.y) / 2f
+                        canvas.drawCircle((start.x + end.x) / 2f, (start.y + end.y) / 2f, r, paint)
+                    }
+                    AnuBoardTool.ARROW -> {
+                        canvas.drawLine(start.x, start.y, end.x, end.y, paint)
+                        val angle = kotlin.math.atan2((end.y - start.y).toDouble(), (end.x - start.x).toDouble())
+                        val headLen = 24f
+                        canvas.drawLine(end.x, end.y, (end.x - headLen * kotlin.math.cos(angle - 0.5)).toFloat(), (end.y - headLen * kotlin.math.sin(angle - 0.5)).toFloat(), paint)
+                        canvas.drawLine(end.x, end.y, (end.x - headLen * kotlin.math.cos(angle + 0.5)).toFloat(), (end.y - headLen * kotlin.math.sin(angle + 0.5)).toFloat(), paint)
+                    }
+                    else -> {
+                        val path = AndroidPath().apply { moveTo(start.x, start.y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
+                        canvas.drawPath(path, paint)
+                    }
+                }
             }
         }
         return bitmap
@@ -692,7 +820,7 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(AnuBoardTool.PEN to "Pen", AnuBoardTool.HIGHLIGHTER to "Mark", AnuBoardTool.ERASER to "Erase", AnuBoardTool.LINE to "Line", AnuBoardTool.ARROW to "Arrow", AnuBoardTool.CIRCLE to "Circle", AnuBoardTool.RECTANGLE to "Box", AnuBoardTool.POINTER to "Point", AnuBoardTool.GESTURE to "Gestures").forEach { (tool, label) ->
+                    listOf(AnuBoardTool.PEN to "Pen", AnuBoardTool.HIGHLIGHTER to "Mark", AnuBoardTool.ERASER to "Erase", AnuBoardTool.LINE to "Line", AnuBoardTool.ARROW to "Arrow", AnuBoardTool.CIRCLE to "Circle", AnuBoardTool.RECTANGLE to "Box", AnuBoardTool.POINTER to "Point", AnuBoardTool.GESTURE to "Gestures", AnuBoardTool.GESTURE to "Gestures").forEach { (tool, label) ->
                         FilterChip(selected = selectedTool == tool, onClick = { selectedTool = tool }, label = { Text(label, fontSize = 10.sp) })
                     }
                 }
@@ -703,9 +831,9 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                     }
                     Slider(value = strokeWidth, onValueChange = { strokeWidth = it }, valueRange = 2f..18f, modifier = Modifier.weight(1f))
                     Text("${strokeWidth.toInt()}px", color = colors.textSecondary, fontSize = 11.sp)
-                    TextButton(onClick = { if (strokes.isNotEmpty()) { redo.add(strokes.removeAt(strokes.lastIndex)) } }) { Text("Undo") }
-                    TextButton(onClick = { if (redo.isNotEmpty()) { strokes.add(redo.removeAt(redo.lastIndex)) } }) { Text("Redo") }
-                    TextButton(onClick = { strokes.clear(); redo.clear(); result = "" }) { Text("Clear") }
+                    TextButton(onClick = { if (strokes.isNotEmpty()) { redo.add(strokes.removeAt(strokes.lastIndex)); persistStrokes() } }) { Text("Undo") }
+                    TextButton(onClick = { if (redo.isNotEmpty()) { strokes.add(redo.removeAt(redo.lastIndex)); persistStrokes() } }) { Text("Redo") }
+                    TextButton(onClick = { strokes.clear(); redo.clear(); result = ""; persistStrokes() }) { Text("Clear") }
                 }
                 Spacer(Modifier.height(6.dp))
                 Surface(Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardWidth = max(1, it.width); boardHeight = max(1, it.height) }, RoundedCornerShape(22.dp), colors.cardBackground, border = BorderStroke(1.dp, colors.cardBorder)) {
@@ -718,10 +846,11 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                                     val points = activePoints
                                     if (selectedTool == AnuBoardTool.ERASER) {
                                         val target = strokes.minByOrNull { stroke -> stroke.points.minOfOrNull { p -> (p.x - points.first().x) * (p.x - points.first().x) + (p.y - points.first().y) * (p.y - points.first().y) } ?: Float.MAX_VALUE }
-                                        if (target != null) strokes.remove(target)
+                                        if (target != null) { strokes.remove(target); persistStrokes() }
                                     } else {
                                         strokes.add(AnuBoardStroke(points, selectedColor, if (selectedTool == AnuBoardTool.HIGHLIGHTER) strokeWidth * 3f else strokeWidth, selectedTool))
                                         redo.clear()
+                                        persistStrokes()
                                     }
                                 }
                                 activePoints = emptyList()
@@ -729,17 +858,31 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                             onDragCancel = { activePoints = emptyList() }
                         )
                     }) {
-                        strokes.forEach { stroke ->
-                            if (stroke.points.size > 1) {
-                                val p = Path().apply { moveTo(stroke.points.first().x, stroke.points.first().y); stroke.points.drop(1).forEach { lineTo(it.x, it.y) } }
-                                val alpha = if (stroke.tool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f
-                                drawPath(p, stroke.color.copy(alpha = alpha), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke.width, cap = StrokeCap.Round))
+                        fun drawBoardShape(pts: List<Offset>, col: Color, w: Float, tool: AnuBoardTool) {
+                            if (pts.size < 2) return
+                            val alpha = if (tool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f
+                            val st = Stroke(w, cap = StrokeCap.Round)
+                            val start = pts.first()
+                            val end = pts.last()
+                            when (tool) {
+                                AnuBoardTool.LINE -> drawLine(col.copy(alpha = alpha), start, end, strokeWidth = w, cap = StrokeCap.Round)
+                                AnuBoardTool.RECTANGLE -> drawRect(col.copy(alpha = alpha), topLeft = Offset(minOf(start.x, end.x), minOf(start.y, end.y)), size = androidx.compose.ui.geometry.Size(kotlin.math.abs(end.x - start.x), kotlin.math.abs(end.y - start.y)), style = st)
+                                AnuBoardTool.CIRCLE -> drawCircle(col.copy(alpha = alpha), radius = hypot(end.x - start.x, end.y - start.y) / 2f, center = Offset((start.x + end.x) / 2f, (start.y + end.y) / 2f), style = st)
+                                AnuBoardTool.ARROW -> {
+                                    drawLine(col.copy(alpha = alpha), start, end, strokeWidth = w, cap = StrokeCap.Round)
+                                    val angle = kotlin.math.atan2((end.y - start.y).toDouble(), (end.x - start.x).toDouble())
+                                    val head = 22f
+                                    drawLine(col, end, Offset((end.x - head * kotlin.math.cos(angle - 0.5)).toFloat(), (end.y - head * kotlin.math.sin(angle - 0.5)).toFloat()), strokeWidth = w, cap = StrokeCap.Round)
+                                    drawLine(col, end, Offset((end.x - head * kotlin.math.cos(angle + 0.5)).toFloat(), (end.y - head * kotlin.math.sin(angle + 0.5)).toFloat()), strokeWidth = w, cap = StrokeCap.Round)
+                                }
+                                else -> {
+                                    val p = Path().apply { moveTo(start.x, start.y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+                                    drawPath(p, col.copy(alpha = alpha), style = st)
+                                }
                             }
                         }
-                        if (activePoints.size > 1) {
-                            val p = Path().apply { moveTo(activePoints.first().x, activePoints.first().y); activePoints.drop(1).forEach { lineTo(it.x, it.y) } }
-                            drawPath(p, selectedColor.copy(alpha = if (selectedTool == AnuBoardTool.HIGHLIGHTER) 0.28f else 1f), style = androidx.compose.ui.graphics.drawscope.Stroke(strokeWidth, cap = StrokeCap.Round))
-                        }
+                        strokes.forEach { stroke -> drawBoardShape(stroke.points, stroke.color, stroke.width, stroke.tool) }
+                        if (activePoints.size > 1) drawBoardShape(activePoints, selectedColor, if (selectedTool == AnuBoardTool.HIGHLIGHTER) strokeWidth * 3f else strokeWidth, selectedTool)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -753,13 +896,22 @@ private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Uni
                         val instruction = prompt.ifBlank { "Analyze this whiteboard. Explain it step by step like a teacher. Identify diagrams, formulas and labels." }
                         val key = AnuSettingsStore.getInstance(context).customGeminiKey.trim()
                         GeminiVisionClient(key).analyze(bytes, instruction, object : GeminiVisionClient.Callback {
-                            override fun onSuccess(text: String) { scope.launch { result = text; analyzing = false; viewModel.sendText("[STUDY / WHITEBOARD ANALYSIS]\n$text\n\nExplain the result naturally and step by step to the student.") } }
+                            override fun onSuccess(text: String) { scope.launch { result = text; analyzing = false; settingsStore.studyDraftPrompt = ""; prompt = ""; viewModel.sendText("[STUDY / WHITEBOARD ANALYSIS]\n$text\n\nExplain the result naturally and step by step to the student.") } }
                             override fun onError(message: String) { scope.launch { result = message; analyzing = false } }
                         })
                     }, Modifier.weight(1f), enabled = !analyzing) { Text(if (analyzing) "Analyzing…" else "Ask $assistantName") }
                 }
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ask $assistantName: solve this, explain it, make notes…") }, maxLines = 3)
+                OutlinedTextField(
+                    prompt,
+                    {
+                        prompt = it
+                        settingsStore.studyDraftPrompt = it
+                    },
+                    Modifier.fillMaxWidth(),
+                    placeholder = { Text("Ask $assistantName: solve this, explain it, make notes…") },
+                    maxLines = 3
+                )
                 if (result.isNotBlank()) Surface(Modifier.fillMaxWidth().heightIn(max = 180.dp), RoundedCornerShape(16.dp), colors.chipBackground) { Text(result, Modifier.padding(12.dp).verticalScroll(rememberScrollState()), color = colors.textPrimary, fontSize = 13.sp) }
             }
         }
@@ -777,6 +929,49 @@ private fun createWhiteboardBitmap(paths: List<List<Offset>>, width: Int, height
 
 private fun displayName(context: Context, uri: Uri): String = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else uri.lastPathSegment.orEmpty() } ?: uri.lastPathSegment.orEmpty() }.getOrDefault("document")
 
+private fun encodeBoardStrokes(strokes: List<AnuBoardStroke>): String {
+    val arr = org.json.JSONArray()
+    strokes.takeLast(80).forEach { st ->
+        val pts = org.json.JSONArray()
+        st.points.forEach { p -> pts.put(org.json.JSONArray().put(p.x.toDouble()).put(p.y.toDouble())) }
+        arr.put(org.json.JSONObject().apply {
+            put("tool", st.tool.name)
+            put("width", st.width.toDouble())
+            put("r", st.color.red.toDouble())
+            put("g", st.color.green.toDouble())
+            put("b", st.color.blue.toDouble())
+            put("a", st.color.alpha.toDouble())
+            put("pts", pts)
+        })
+    }
+    return arr.toString()
+}
+
+private fun decodeBoardStrokes(raw: String): List<AnuBoardStroke> = runCatching {
+    val arr = org.json.JSONArray(raw)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val tool = runCatching { AnuBoardTool.valueOf(o.optString("tool")) }.getOrDefault(AnuBoardTool.PEN)
+            val w = o.optDouble("width", 5.0).toFloat()
+            val col = Color(
+                red = o.optDouble("r", 0.42).toFloat(),
+                green = o.optDouble("g", 0.22).toFloat(),
+                blue = o.optDouble("b", 1.0).toFloat(),
+                alpha = o.optDouble("a", 1.0).toFloat()
+            )
+            val ptsArr = o.optJSONArray("pts") ?: continue
+            val pts = buildList {
+                for (j in 0 until ptsArr.length()) {
+                    val p = ptsArr.optJSONArray(j) ?: continue
+                    add(Offset(p.optDouble(0).toFloat(), p.optDouble(1).toFloat()))
+                }
+            }
+            if (pts.size > 1) add(AnuBoardStroke(pts, col, w, tool))
+        }
+    }
+}.getOrDefault(emptyList())
+
 private object AnuDocumentReader {
     private const val MAX_TEXT = 8L * 1024L * 1024L
 
@@ -788,309 +983,6 @@ private object AnuDocumentReader {
                 append("It can also be analyzed directly by attaching it in Chat.")
             }
             else -> "File saved: ${payload.name} (${payload.mimeType})."
-        }
-    }
-}
-
-@Composable
-private fun AnuMemoriesManagerDialog(
-    assistantName: String,
-    memories: List<String>,
-    onAddMemory: (String) -> Unit,
-    onDeleteMemory: (String) -> Unit,
-    onClearAll: () -> Unit,
-    onClose: () -> Unit
-) {
-    val colors = LocalAnuColors.current
-    val context = LocalContext.current
-    var search by remember { mutableStateOf("") }
-    var newFact by remember { mutableStateOf("") }
-    val filtered = remember(memories, search) {
-        if (search.isBlank()) memories else memories.filter { it.contains(search.trim(), ignoreCase = true) }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 18.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = colors.cardBackground,
-            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f))
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("$assistantName Memories", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("${memories.size} saved facts stored locally", fontSize = 11.5.sp, color = colors.textSecondary)
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Search memories...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.accentPrimary) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newFact,
-                        onValueChange = { newFact = it },
-                        placeholder = { Text("Teach a new fact...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val clean = newFact.trim()
-                            if (clean.isNotBlank()) {
-                                onAddMemory(clean)
-                                newFact = ""
-                                Toast.makeText(context, "Saved to Memory", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, "Add", tint = Color.White)
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (filtered.isEmpty()) {
-                        item {
-                            Text(
-                                text = if (memories.isEmpty()) "No saved memories yet. Tell $assistantName what to remember or add above." else "No matching memories found.",
-                                fontSize = 12.5.sp,
-                                color = colors.textSecondary,
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-                        }
-                    } else {
-                        items(filtered) { fact ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = colors.inputBackground,
-                                border = BorderStroke(1.dp, colors.cardBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = fact,
-                                        fontSize = 13.sp,
-                                        color = colors.textPrimary,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = { onDeleteMemory(fact) }, modifier = Modifier.size(30.dp)) {
-                                        Icon(Icons.Rounded.DeleteOutline, "Delete memory", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (memories.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            onClearAll()
-                            Toast.makeText(context, "All memories cleared", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text("Clear all memories", color = Color(0xFFEF4444), fontSize = 12.5.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AnuMarketsHubDialog(
-    assistantName: String,
-    onAskChat: (String) -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onClose: () -> Unit
-) {
-    val colors = LocalAnuColors.current
-    val marketItems = remember {
-        listOf(
-            Triple("Nifty 50 Index", "Check today's Nifty 50 live price, trend & support/resistance", "https://www.google.com/finance/quote/NIFTY_50:INDEXNSE"),
-            Triple("BSE Sensex", "Check today's BSE Sensex level and market breadth", "https://www.google.com/finance/quote/SENSEX:INDEXBOM"),
-            Triple("Gold & Silver India", "Check today's 24K Gold & Silver rates in India", "https://www.google.com/search?q=gold+rate+india+today"),
-            Triple("USD / INR Forex", "Check live USD to INR exchange rate and trend", "https://www.google.com/finance/quote/USD-INR"),
-            Triple("Bitcoin (BTC/INR)", "Check Bitcoin current price and 24h market sentiment", "https://www.google.com/finance/quote/BTC-INR")
-        )
-    }
-
-    Dialog(onDismissRequest = onClose) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = colors.cardBackground,
-            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Markets Workspace", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("Quick live charts or ask $assistantName", fontSize = 11.5.sp, color = colors.textSecondary)
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
-                    }
-                }
-
-                marketItems.forEach { (title, query, url) ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.inputBackground,
-                        border = BorderStroke(1.dp, colors.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { onOpenUrl(url) },
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.weight(1f).height(34.dp)
-                                ) {
-                                    Text("Live Chart", fontSize = 11.5.sp)
-                                }
-                                Button(
-                                    onClick = { onAskChat(query) },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.weight(1f).height(34.dp)
-                                ) {
-                                    Text("Ask $assistantName", fontSize = 11.5.sp, color = Color.White)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AnuNotificationsHubDialog(
-    store: AnuSettingsStore,
-    onClose: () -> Unit
-) {
-    val colors = LocalAnuColors.current
-    val context = LocalContext.current
-    val version by store.stateVersion.collectAsState()
-    val hasListener = remember(version) { AnuCapabilityManager.hasNotificationAccess(context) }
-    val touchLogs = remember(version) { store.getTouchGuardLogs().take(5) }
-    val morningSummary = remember(version) { if (store.morningBriefingEnabled) store.morningBriefingTime else "OFF" }
-    val eveningSummary = remember(version) { if (store.eveningRecapEnabled) store.eveningRecapTime else "OFF" }
-
-    Dialog(onDismissRequest = onClose) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = colors.cardBackground,
-            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Notifications & Alerts", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.inputBackground,
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = if (hasListener) "Notification Access: Allowed" else "Notification Access: Off",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (hasListener) Color(0xFF10B981) else colors.textPrimary
-                        )
-                        Text(
-                            text = "Morning Briefing: $morningSummary • Evening Recap: $eveningSummary",
-                            fontSize = 11.5.sp,
-                            color = colors.textSecondary
-                        )
-                        Button(
-                            onClick = { AnuCapabilityManager.openNotificationAccess(context) },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                            modifier = Modifier.fillMaxWidth().height(38.dp)
-                        ) {
-                            Text("Open Android Notification Settings", fontSize = 12.sp, color = Color.White)
-                        }
-                    }
-                }
-
-                Text("Recent Touch Guard Security Logs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                if (touchLogs.isEmpty()) {
-                    Text("No security alerts triggered recently.", fontSize = 12.sp, color = colors.textSecondary)
-                } else {
-                    touchLogs.forEach { entry ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.inputBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(entry, fontSize = 12.sp, color = colors.textPrimary, modifier = Modifier.padding(10.dp))
-                        }
-                    }
-                }
-            }
         }
     }
 }

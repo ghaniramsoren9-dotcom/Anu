@@ -42,7 +42,7 @@ private enum class CreatorToolMode(val label: String, val icon: ImageVector, val
 }
 
 /**
- * YouTube Creator Studio Mode tailored for @premabhaktidhaara and Odia/Hindi/Hinglish/English creators.
+ * YouTube Creator Studio Mode with persistent drafts across navigation/back.
  */
 @Composable
 fun AnuCreatorStudioDialog(
@@ -56,12 +56,16 @@ fun AnuCreatorStudioDialog(
     val scope = rememberCoroutineScope()
     val store = remember { AnuSettingsStore.getInstance(context) }
 
-    var selectedTool by remember { mutableStateOf(CreatorToolMode.TITLES) }
-    var targetLanguage by remember { mutableStateOf("Odia") }
-    var topicInput by remember { mutableStateOf("") }
-    var channelContext by remember { mutableStateOf("@premabhaktidhaara") }
+    var selectedTool by remember {
+        mutableStateOf(
+            runCatching { CreatorToolMode.valueOf(store.creatorDraftTool) }.getOrDefault(CreatorToolMode.TITLES)
+        )
+    }
+    var targetLanguage by remember { mutableStateOf(store.creatorDraftLanguage) }
+    var topicInput by remember { mutableStateOf(store.creatorDraftTopic) }
+    var channelContext by remember { mutableStateOf(store.creatorDraftChannel) }
     var isGenerating by remember { mutableStateOf(false) }
-    var generatedOutput by remember { mutableStateOf("") }
+    var generatedOutput by remember { mutableStateOf(store.creatorDraftOutput) }
 
     val glassBg = if (colors.isDark) colors.cardBackground else Color.White
     val fieldBg = if (colors.isDark) colors.inputBackground else Color(0xFFF6F5FA)
@@ -104,8 +108,22 @@ fun AnuCreatorStudioDialog(
                             Text("Titles, Hooks, Scripts, SEO & Shorts", fontSize = 11.5.sp, color = colors.textSecondary)
                         }
                     }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    Row {
+                        if (topicInput.isNotBlank() || channelContext.isNotBlank() || generatedOutput.isNotBlank()) {
+                            TextButton(onClick = {
+                                topicInput = ""
+                                channelContext = ""
+                                generatedOutput = ""
+                                store.creatorDraftTopic = ""
+                                store.creatorDraftChannel = ""
+                                store.creatorDraftOutput = ""
+                            }) {
+                                Text("Clear", fontSize = 11.5.sp, color = colors.textSecondary)
+                            }
+                        }
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                        }
                     }
                 }
 
@@ -117,7 +135,10 @@ fun AnuCreatorStudioDialog(
                             shape = CircleShape,
                             color = if (active) colors.accentPrimary else fieldBg,
                             border = BorderStroke(1.dp, if (active) colors.accentPrimary else colors.cardBorder),
-                            onClick = { selectedTool = tool }
+                            onClick = {
+                                selectedTool = tool
+                                store.creatorDraftTool = tool.name
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -144,7 +165,10 @@ fun AnuCreatorStudioDialog(
                             shape = CircleShape,
                             color = if (active) colors.accentPrimary.copy(alpha = 0.16f) else Color.Transparent,
                             border = BorderStroke(1.dp, if (active) colors.accentPrimary else colors.cardBorder),
-                            modifier = Modifier.clickable { targetLanguage = lang }
+                            modifier = Modifier.clickable {
+                                targetLanguage = lang
+                                store.creatorDraftLanguage = lang
+                            }
                         ) {
                             Text(
                                 text = lang,
@@ -159,8 +183,12 @@ fun AnuCreatorStudioDialog(
 
                 OutlinedTextField(
                     value = channelContext,
-                    onValueChange = { channelContext = it },
-                    label = { Text("Channel Handle / Style") },
+                    onValueChange = {
+                        channelContext = it
+                        store.creatorDraftChannel = it
+                    },
+                    label = { Text("Channel Handle / Style (optional)") },
+                    placeholder = { Text("e.g., @YourChannel or devotional / tech") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
@@ -168,9 +196,12 @@ fun AnuCreatorStudioDialog(
 
                 OutlinedTextField(
                     value = topicInput,
-                    onValueChange = { topicInput = it },
+                    onValueChange = {
+                        topicInput = it
+                        store.creatorDraftTopic = it
+                    },
                     label = { Text("Video Topic / Idea") },
-                    placeholder = { Text("e.g., Jagannath Bhajan Story or Morning Motivation...") },
+                    placeholder = { Text("Enter video topic or idea...") },
                     minLines = 2,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
@@ -191,8 +222,11 @@ fun AnuCreatorStudioDialog(
                         }
                         isGenerating = true
                         scope.launch {
-                            val sys = "You are a YouTube packaging, script, and SEO strategist helping creator ${store.userName} (${channelContext.ifBlank { "@premabhaktidhaara" }}). Write natural, authentic, spoken-friendly content in $targetLanguage."
-                            val prompt = "${selectedTool.promptGuide}\n\nChannel: ${channelContext.trim()}\nLanguage: $targetLanguage\nVideo Topic: $topic"
+                            val creatorWho = store.userName.trim().ifBlank { "a YouTube creator" }
+                            val channelPart = if (channelContext.isBlank()) "" else " for channel ${channelContext.trim()}"
+                            val sys = "You are a YouTube packaging, script, and SEO strategist helping $creatorWho$channelPart. Write natural, authentic, spoken-friendly content in $targetLanguage."
+                            val channelPromptLine = if (channelContext.isBlank()) "" else "\nChannel: ${channelContext.trim()}"
+                            val prompt = "${selectedTool.promptGuide}$channelPromptLine\nLanguage: $targetLanguage\nVideo Topic: $topic"
                             val res = withContext(Dispatchers.IO) {
                                 AnuTextChatClient.generateReply(
                                     apiKey = apiKey,
@@ -204,8 +238,12 @@ fun AnuCreatorStudioDialog(
                                 )
                             }
                             isGenerating = false
-                            res.onSuccess { generatedOutput = it.trim() }
-                                .onFailure { generatedOutput = "Error generating: ${it.message}" }
+                            res.onSuccess {
+                                generatedOutput = it.trim()
+                                store.creatorDraftOutput = generatedOutput
+                            }.onFailure {
+                                generatedOutput = "Error generating: ${it.message}"
+                            }
                         }
                     },
                     enabled = !isGenerating,

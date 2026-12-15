@@ -173,15 +173,37 @@ fun AnuSoftVisionStudioScreen(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var isTorchOn by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
-    var selectedMode by remember { mutableStateOf(AnuLensMode.LIVE) }
+    var selectedMode by remember {
+        mutableStateOf(
+            AnuLensMode.values().firstOrNull { it.id == settingsStore.visionDraftModeId } ?: AnuLensMode.LIVE
+        )
+    }
     var isAnalyzing by remember { mutableStateOf(false) }
-    var visionPrompt by remember { mutableStateOf("") }
+    var visionPrompt by remember { mutableStateOf(settingsStore.visionDraftPrompt) }
     var lastObservationTime by remember { mutableStateOf("") }
     var detectedUrl by remember { mutableStateOf<String?>(null) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
 
-    var galleryBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var galleryBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var galleryBitmap by remember {
+        mutableStateOf(
+            settingsStore.visionDraftGalleryPath.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching {
+                    val f = java.io.File(path)
+                    if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                }.getOrNull()
+            }
+        )
+    }
+    var galleryBytes by remember {
+        mutableStateOf(
+            settingsStore.visionDraftGalleryPath.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching {
+                    val f = java.io.File(path)
+                    if (f.exists()) f.readBytes() else null
+                }.getOrNull()
+            }
+        )
+    }
 
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var cameraControlRef by remember { mutableStateOf<CameraControl?>(null) }
@@ -254,6 +276,9 @@ fun AnuSoftVisionStudioScreen(
                 }.getOrNull()
                 if (loaded != null) {
                     val compressed = compressBitmapToJpeg(loaded, maxDim = 1280, quality = 85)
+                    val draftFile = java.io.File(context.filesDir, "vision_draft.jpg")
+                    runCatching { draftFile.writeBytes(compressed) }
+                    settingsStore.visionDraftGalleryPath = draftFile.absolutePath
                     withContext(Dispatchers.Main) {
                         galleryBitmap = loaded
                         galleryBytes = compressed
@@ -451,6 +476,7 @@ fun AnuSoftVisionStudioScreen(
                     onClick = {
                         galleryBitmap = null
                         galleryBytes = null
+                        settingsStore.visionDraftGalleryPath = ""
                         lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                             CameraSelector.LENS_FACING_FRONT
                         } else {
@@ -601,6 +627,7 @@ fun AnuSoftVisionStudioScreen(
                     onClick = {
                         galleryBitmap = null
                         galleryBytes = null
+                        settingsStore.visionDraftGalleryPath = ""
                     }
                 ) {
                     Row(
@@ -667,6 +694,7 @@ fun AnuSoftVisionStudioScreen(
                     border = BorderStroke(1.dp, if (selected) colors.accentPrimary else glassBorderColor),
                     onClick = {
                         selectedMode = mode
+                        settingsStore.visionDraftModeId = mode.id
                         if (galleryBytes != null && mode != AnuLensMode.LIVE) {
                             analyzeCurrentVisual()
                         }
@@ -872,7 +900,10 @@ fun AnuSoftVisionStudioScreen(
                     }
                     BasicTextField(
                         value = visionPrompt,
-                        onValueChange = { visionPrompt = it },
+                        onValueChange = {
+                            visionPrompt = it
+                            settingsStore.visionDraftPrompt = it
+                        },
                         singleLine = true,
                         textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
@@ -881,6 +912,7 @@ fun AnuSoftVisionStudioScreen(
                             if (visionPrompt.isNotBlank()) {
                                 val q = visionPrompt.trim()
                                 visionPrompt = ""
+                                settingsStore.visionDraftPrompt = ""
                                 if (state.isVisionActive && selectedMode == AnuLensMode.LIVE && galleryBitmap == null) {
                                     onSendVisionPrompt(q)
                                 } else {
@@ -900,6 +932,7 @@ fun AnuSoftVisionStudioScreen(
                         val q = visionPrompt.trim()
                         if (q.isNotBlank()) {
                             visionPrompt = ""
+                            settingsStore.visionDraftPrompt = ""
                             if (state.isVisionActive && selectedMode == AnuLensMode.LIVE && galleryBitmap == null) {
                                 onSendVisionPrompt(q)
                             } else {
