@@ -1,6 +1,6 @@
 from pathlib import Path
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
 
 text = DRAWER.read_text(encoding="utf-8")
@@ -22,7 +22,7 @@ for line in [
 # pointerInteropFilter is experimental in the Compose version used by this
 # project. Opt in explicitly rather than treating the warning as a build error.
 if "@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)\nfun AnuMainScreen" not in text:
-    marker = "fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {"
+    marker = "fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {"
     if marker in text:
         text = text.replace(marker, "@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)\n" + marker, 1)
         changed = True

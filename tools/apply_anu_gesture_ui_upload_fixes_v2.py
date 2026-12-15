@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 MAIN = ROOT / "MainActivity.kt"
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
 
@@ -82,7 +82,7 @@ if "private fun anuSendAttachments" not in main:
                 !payload.text.isNullOrBlank() -> {
                     val content = payload.text.chunked(14000).take(16).mapIndexed { i, part -> "\n\n===== ${payload.name} PART ${i + 1} =====\n$part" }.joinToString("")
                     AnuDocumentContextStore.save(context, payload.name, content)
-                    ZoyaSessionManager.onDocumentContextUpdated()
+                    AnuSessionManager.onDocumentContextUpdated()
                     onSendMessage(if (prompt.isBlank()) "I uploaded ${payload.name}. Read it and summarize the important points." else prompt)
                 }
                 payload.bytes != null -> GeminiVisionClient(key).analyze(payload.bytes, if (prompt.isBlank()) "Analyze this attachment (${payload.name}) and explain the important content." else prompt, object : GeminiVisionClient.Callback {

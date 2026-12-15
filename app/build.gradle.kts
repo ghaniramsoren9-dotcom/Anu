@@ -7,10 +7,10 @@ plugins {
 }
 
 android {
-    namespace = "com.ghaniram.zoya"
+    namespace = "com.anu"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.ghaniram.zoya"
+        applicationId = "com.anu"
         minSdk = 26
         targetSdk = 34
         versionCode = 14
@@ -90,13 +90,13 @@ dependencies {
 // This is intentionally idempotent and touches only the two reported compile issues.
 val fixAnuGestureSources = tasks.register("fixAnuGestureSources") {
     doLast {
-        val recognizer = file("src/main/java/com/ghaniram/zoya/AnuAdvancedGestureRecognizer.kt")
+        val recognizer = file("src/main/java/com/anu/AnuAdvancedGestureRecognizer.kt")
         if (recognizer.exists()) {
             val text = recognizer.readText()
             recognizer.writeText(text.replace("import androidx.compose.ui.input.pointer.awaitPointerEvent\n", ""))
         }
 
-        val drawer = file("src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt")
+        val drawer = file("src/main/java/com/anu/AnuDrawerFeatures.kt")
         if (drawer.exists()) {
             val text = drawer.readText()
             val oldEnum = "private enum class AnuBoardTool { PEN, HIGHLIGHTER, ERASER, LINE, ARROW, CIRCLE, RECTANGLE, POINTER, TEXT }"

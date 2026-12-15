@@ -24,12 +24,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git checkout f8eec1057d55ea87f693a17534cb349c26011b8a -- app/src/main/java/com/ghaniram/zoya/MainActivity.kt
+          git checkout f8eec1057d55ea87f693a17534cb349c26011b8a -- app/src/main/java/com/anu/MainActivity.kt
           # The f8 baseline is complete, but contained the compiler-incompatible
           # focusable modifier. Remove only that modifier; preserve all other UI/code.
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('app/src/main/java/com/ghaniram/zoya/MainActivity.kt')
+          p = Path('app/src/main/java/com/anu/MainActivity.kt')
           s = p.read_text(encoding='utf-8')
           s2 = s.replace('                            modifier = Modifier\n                                .fillMaxWidth()\n                                .focusable(),', '                            modifier = Modifier.fillMaxWidth(),')
           if s2 == s:
@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           git config user.name 'Anu Repair Bot'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add app/src/main/java/com/ghaniram/zoya/MainActivity.kt
+          git add app/src/main/java/com/anu/MainActivity.kt
           if git diff --cached --quiet; then
             echo 'MainActivity is already restored; nothing to commit.'
             exit 0

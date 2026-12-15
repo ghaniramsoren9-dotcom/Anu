@@ -1,7 +1,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "app/src/main/java/com/ghaniram/zoya"
+PKG = ROOT / "app/src/main/java/com/anu"
 
 MULTILINGUAL_RULE = (
     " MULTILINGUAL TOOL RULE: Understand the user's request in any language and infer semantic intent, not exact phrases. "
@@ -14,7 +14,7 @@ MULTILINGUAL_RULE = (
     "If the intent is clear, call the appropriate tool immediately; do not ask the user to repeat a command merely because its wording or language differs. Preserve the user's language for the spoken response."
 )
 
-session = PKG / "ZoyaSessionManager.kt"
+session = PKG / "AnuSessionManager.kt"
 if session.exists():
     s = session.read_text(encoding="utf-8")
 

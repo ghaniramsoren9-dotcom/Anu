@@ -19,7 +19,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          p = Path('app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt')
+          p = Path('app/src/main/java/com/anu/AnuSessionManager.kt')
           s = p.read_text(encoding='utf-8')
           changed = False
 
@@ -77,12 +77,12 @@ jobs:
       - name: Commit patch
         shell: bash
         run: |
-          if git diff --quiet -- app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt; then
+          if git diff --quiet -- app/src/main/java/com/anu/AnuSessionManager.kt; then
             echo 'No source changes to commit.'
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
+          git add app/src/main/java/com/anu/AnuSessionManager.kt
           git commit -m 'fix: wire GitHub tool into Anu chat function calling'
           git push

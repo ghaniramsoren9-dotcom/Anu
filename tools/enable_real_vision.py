@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
 
-path = Path("app/src/main/java/com/ghaniram/zoya/MainActivity.kt")
+path = Path("app/src/main/java/com/anu/MainActivity.kt")
 text = path.read_text(encoding="utf-8")
 
 old_call = 'AnuTab.SCAN -> AnuScanner(viewModel::sendText, onRequestMic)'

@@ -2,15 +2,15 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "app/src/main/java/com/ghaniram/zoya"
-session = PKG / "ZoyaSessionManager.kt"
-vm = PKG / "ZoyaViewModel.kt"
+PKG = ROOT / "app/src/main/java/com/anu"
+session = PKG / "AnuSessionManager.kt"
+vm = PKG / "AnuViewModel.kt"
 main = PKG / "MainActivity.kt"
 vision = PKG / "AnuSharedLiveVisionScreen.kt"
 history = PKG / "ChatHistoryStore.kt"
 
 # Replace the temporary preferences-only history with one durable JSON archive.
-history.write_text('''package com.ghaniram.zoya
+history.write_text('''package com.anu
 
 import android.content.ContentValues
 import android.content.Context
@@ -130,10 +130,10 @@ if start >= 0:
     if end >= 0:
         fn = '''    private fun buildSystemInstruction(): String {
         val language = when (_state.value.language) {
-            ZoyaLanguage.ODIA -> "Respond primarily in natural fluent Odia."
-            ZoyaLanguage.SANTALI -> "Respond primarily in natural fluent Santali."
-            ZoyaLanguage.HINDI -> "Respond primarily in natural fluent Hindi."
-            ZoyaLanguage.ENGLISH -> "Respond primarily in natural fluent English."
+            AnuLanguage.ODIA -> "Respond primarily in natural fluent Odia."
+            AnuLanguage.SANTALI -> "Respond primarily in natural fluent Santali."
+            AnuLanguage.HINDI -> "Respond primarily in natural fluent Hindi."
+            AnuLanguage.ENGLISH -> "Respond primarily in natural fluent English."
         }
         val memories = memoryStore.getAll()
         val memoryText = if (memories.isEmpty()) "" else "\\nApproved saved memories:\\n" + memories.joinToString("\\n") { "- $it" }
@@ -152,7 +152,7 @@ session.write_text(s, encoding="utf-8")
 v = vm.read_text(encoding="utf-8")
 if 'fun exportChatBackup(): Uri?' not in v:
     v = v.replace('import android.app.Application\n', 'import android.app.Application\nimport android.net.Uri\n', 1)
-    v = v.replace('    fun clearMemories() = ZoyaSessionManager.clearMemories()', '    fun exportChatBackup(): Uri? = ZoyaSessionManager.exportChatBackup()\n    fun clearChatHistory() = ZoyaSessionManager.clearChatHistory()\n    fun clearMemories() = ZoyaSessionManager.clearMemories()', 1)
+    v = v.replace('    fun clearMemories() = AnuSessionManager.clearMemories()', '    fun exportChatBackup(): Uri? = AnuSessionManager.exportChatBackup()\n    fun clearChatHistory() = AnuSessionManager.clearChatHistory()\n    fun clearMemories() = AnuSessionManager.clearMemories()', 1)
 vm.write_text(v, encoding="utf-8")
 
 # Generated chat UI: add backup/share/clear controls without changing the message renderer.

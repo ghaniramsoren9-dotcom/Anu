@@ -1,7 +1,7 @@
 from pathlib import Path
 import subprocess
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 MAIN = ROOT / "MainActivity.kt"
 PHONE = ROOT / "PhoneControlManager.kt"
 
@@ -9,14 +9,14 @@ KNOWN_GOOD_MAIN = "f8eec1057d55ea87f693a17534cb349c26011b8a"
 
 try:
     restored = subprocess.check_output(
-        ["git", "show", f"{KNOWN_GOOD_MAIN}:app/src/main/java/com/ghaniram/zoya/MainActivity.kt"],
+        ["git", "show", f"{KNOWN_GOOD_MAIN}:app/src/main/java/com/anu/MainActivity.kt"],
         text=True,
     )
 except Exception:
     subprocess.run(["git", "fetch", "--depth=1", "origin", KNOWN_GOOD_MAIN], check=False)
     try:
         restored = subprocess.check_output(
-            ["git", "show", f"{KNOWN_GOOD_MAIN}:app/src/main/java/com/ghaniram/zoya/MainActivity.kt"],
+            ["git", "show", f"{KNOWN_GOOD_MAIN}:app/src/main/java/com/anu/MainActivity.kt"],
             text=True,
         )
     except Exception as exc:

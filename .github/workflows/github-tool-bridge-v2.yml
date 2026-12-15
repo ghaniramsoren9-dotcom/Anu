@@ -20,12 +20,12 @@ jobs:
           git diff --check
       - name: Commit source patch
         run: |
-          if git diff --quiet -- app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt; then
+          if git diff --quiet -- app/src/main/java/com/anu/AnuSessionManager.kt; then
             echo "No source changes needed"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt
+          git add app/src/main/java/com/anu/AnuSessionManager.kt
           git commit -m 'fix: expose GitHub repository actions to Anu chat'
           git push

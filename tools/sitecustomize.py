@@ -27,7 +27,7 @@ if Path(sys.argv[0]).name == "fix_compile_errors.py":
         runpy.run_path(str(imports), run_name="__main__")
 
 if Path(sys.argv[0]).name == "apply_conversation_history.py":
-    p = Path(sys.argv[0]).resolve().parent.parent / "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
+    p = Path(sys.argv[0]).resolve().parent.parent / "app/src/main/java/com/anu/AnuSessionManager.kt"
     if p.exists():
         s = p.read_text(encoding="utf-8")
         changed = False

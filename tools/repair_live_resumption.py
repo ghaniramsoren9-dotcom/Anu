@@ -1,9 +1,9 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "app/src/main/java/com/ghaniram/zoya"
+PKG = ROOT / "app/src/main/java/com/anu"
 client = PKG / "GeminiLiveClient.kt"
-session = PKG / "ZoyaSessionManager.kt"
+session = PKG / "AnuSessionManager.kt"
 
 c = client.read_text(encoding="utf-8")
 s = session.read_text(encoding="utf-8")

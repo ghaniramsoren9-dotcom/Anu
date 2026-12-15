@@ -2,10 +2,10 @@ from pathlib import Path
 import re
 import subprocess
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 MAIN = ROOT / "MainActivity.kt"
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
-SESSION = ROOT / "ZoyaSessionManager.kt"
+SESSION = ROOT / "AnuSessionManager.kt"
 SETTINGS_HOME = ROOT / "settings/AnuSettingsHomeScreen.kt"
 SETTINGS_CONTAINER = ROOT / "settings/AnuSettingsContainerScreen.kt"
 
@@ -67,7 +67,7 @@ private data class AnuBoardStroke(
 )
 
 @Composable
-private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
+private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
@@ -224,8 +224,8 @@ if "import org.json.JSONArray\n" not in main:
     main = main.replace("import java.util.*\n", "import java.util.*\nimport org.json.JSONArray\nimport org.json.JSONObject\n", 1)
 
 # Add restore/export callback parameter only once.
-old_sig = '''fun AnuChatScreen(\n    state: ZoyaUiState,\n    onSendMessage: (String) -> Unit,\n    onVoiceClick: () -> Unit,\n    onClearChat: () -> Unit\n) {'''
-new_sig = '''fun AnuChatScreen(\n    state: ZoyaUiState,\n    onSendMessage: (String) -> Unit,\n    onVoiceClick: () -> Unit,\n    onClearChat: () -> Unit,\n    onRestoreChat: (List<ChatMessage>) -> Unit = {}\n) {'''
+old_sig = '''fun AnuChatScreen(\n    state: AnuUiState,\n    onSendMessage: (String) -> Unit,\n    onVoiceClick: () -> Unit,\n    onClearChat: () -> Unit\n) {'''
+new_sig = '''fun AnuChatScreen(\n    state: AnuUiState,\n    onSendMessage: (String) -> Unit,\n    onVoiceClick: () -> Unit,\n    onClearChat: () -> Unit,\n    onRestoreChat: (List<ChatMessage>) -> Unit = {}\n) {'''
 if old_sig in main:
     main = main.replace(old_sig, new_sig, 1); mark()
 

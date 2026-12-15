@@ -1,1 +1,1 @@
-APK build verification trigger after fixing nullable AnuSettingsStore access in ZoyaSessionManager.kt.
+APK build verification trigger after fixing nullable AnuSettingsStore access in AnuSessionManager.kt.

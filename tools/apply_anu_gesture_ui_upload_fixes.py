@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 MAIN = ROOT / "MainActivity.kt"
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
 
@@ -48,7 +48,7 @@ private data class AnuBoardStroke(
 )
 
 @Composable
-private fun AnuStudyWhiteboardDialog(viewModel: ZoyaViewModel, onClose: () -> Unit) {
+private fun AnuStudyWhiteboardDialog(viewModel: AnuViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalAnuColors.current
     val scope = rememberCoroutineScope()
@@ -216,7 +216,7 @@ if "private fun anuSendAttachments" not in main:
                     val parts = payload.text.chunked(14000).take(16)
                     val content = parts.mapIndexed { index, part -> "\n\n===== ${payload.name} PART ${index + 1}/${parts.size} =====\n$part" }.joinToString("")
                     AnuDocumentContextStore.save(context, payload.name, content)
-                    ZoyaSessionManager.onDocumentContextUpdated()
+                    AnuSessionManager.onDocumentContextUpdated()
                     onSendMessage(if (prompt.isBlank()) "I uploaded ${payload.name}. Please read it and summarize the important points." else prompt)
                 }
                 payload.bytes != null -> {

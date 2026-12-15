@@ -4,7 +4,7 @@ from pathlib import Path
 # This workflow step used to rewrite it using a brittle exact source pattern;
 # that caused CI to fail whenever the surrounding UI was refactored.
 # Keep the step as a safe, idempotent validation instead of mutating source.
-main = Path("app/src/main/java/com/ghaniram/zoya/MainActivity.kt")
+main = Path("app/src/main/java/com/anu/MainActivity.kt")
 if not main.exists():
     raise SystemExit("MainActivity.kt not found")
 

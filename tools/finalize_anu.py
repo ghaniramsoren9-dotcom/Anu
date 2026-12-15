@@ -2,8 +2,8 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-session = ROOT / "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
-vision = ROOT / "app/src/main/java/com/ghaniram/zoya/AnuSharedLiveVisionScreen.kt"
+session = ROOT / "app/src/main/java/com/anu/AnuSessionManager.kt"
+vision = ROOT / "app/src/main/java/com/anu/AnuSharedLiveVisionScreen.kt"
 
 # The earlier build step creates ChatHistoryStore and basic persistence. This final
 # pass fixes the remaining turn-boundary bug so a new Anu response never appends

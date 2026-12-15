@@ -1,9 +1,9 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "app/src/main/java/com/ghaniram/zoya"
+PKG = ROOT / "app/src/main/java/com/anu"
 audio = PKG / "AudioEngine.kt"
-session = PKG / "ZoyaSessionManager.kt"
+session = PKG / "AnuSessionManager.kt"
 
 # Make AudioEngine report a real capture failure, not just AudioRecord's state.
 a = audio.read_text(encoding="utf-8")

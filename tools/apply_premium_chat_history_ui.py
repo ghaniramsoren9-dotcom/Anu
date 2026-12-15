@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = ROOT / "app/src/main/java/com/ghaniram/zoya/MainActivity.kt"
+MAIN = ROOT / "app/src/main/java/com/anu/MainActivity.kt"
 
 s = MAIN.read_text(encoding="utf-8")
 

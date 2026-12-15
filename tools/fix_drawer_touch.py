@@ -1,6 +1,6 @@
 from pathlib import Path
 
-DRAWER = Path("app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt")
+DRAWER = Path("app/src/main/java/com/anu/AnuDrawerFeatures.kt")
 text = DRAWER.read_text(encoding="utf-8")
 
 # Do not reintroduce await* pointer APIs. The project uses pointerInteropFilter

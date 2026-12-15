@@ -1,7 +1,7 @@
 from pathlib import Path
 import runpy
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
 
 text = DRAWER.read_text(encoding="utf-8")

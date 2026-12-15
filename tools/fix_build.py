@@ -2,10 +2,10 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-session_path = ROOT / "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
-history_path = ROOT / "app/src/main/java/com/ghaniram/zoya/ChatHistoryStore.kt"
+session_path = ROOT / "app/src/main/java/com/anu/AnuSessionManager.kt"
+history_path = ROOT / "app/src/main/java/com/anu/ChatHistoryStore.kt"
 
-history_path.write_text(r'''package com.ghaniram.zoya
+history_path.write_text(r'''package com.anu
 
 import android.content.Context
 import org.json.JSONArray

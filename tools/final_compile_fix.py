@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
 
-p = Path('app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt')
+p = Path('app/src/main/java/com/anu/AnuDrawerFeatures.kt')
 s = p.read_text(encoding='utf-8')
 
 # Required Compose pointer APIs.

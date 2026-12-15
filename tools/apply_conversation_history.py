@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
-PKG = APP / "src/main/java/com/ghaniram/zoya"
+PKG = APP / "src/main/java/com/anu"
 
 def replace_once(text, old, new, label):
     if old not in text:
@@ -124,8 +124,8 @@ if "val chatConversations: List<AnuConversationSummary>" not in s:
 p_models.write_text(s, encoding="utf-8")
 print("Models.kt verified with AnuConversationSummary")
 
-# 6. ZoyaSessionManager.kt: full direct action handling and conversation management
-p_sm = PKG / "ZoyaSessionManager.kt"
+# 6. AnuSessionManager.kt: full direct action handling and conversation management
+p_sm = PKG / "AnuSessionManager.kt"
 s = p_sm.read_text(encoding="utf-8")
 if "CONVERSATION_MARKER" not in s:
     s = s.replace("    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())\n", """    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -256,7 +256,7 @@ if "private fun splitConversations(" not in s:
     }
 
 """
-    s = s.replace("    fun setLanguage(lang: ZoyaLanguage) {", helper + "    fun setLanguage(lang: ZoyaLanguage) {", 1)
+    s = s.replace("    fun setLanguage(lang: AnuLanguage) {", helper + "    fun setLanguage(lang: AnuLanguage) {", 1)
 
 # Direct command execution in sendText
 if "tryExecuteDirectAction" in s and "val directResult = tryExecuteDirectAction(clean)" not in s:
@@ -426,7 +426,7 @@ if old_instr in s:
 new_init = '''        val persisted = runBlocking(Dispatchers.IO) { repository.getAllChatMessages() }
         val activeId = prefs.getString(ACTIVE_CONVERSATION_PREF, null) ?: UUID.randomUUID().toString()
         prefs.edit().putString(ACTIVE_CONVERSATION_PREF, activeId).apply()
-        _state.value = ZoyaUiState(
+        _state.value = AnuUiState(
             language = language,
             quote = idleQuotes[language]?.random().orEmpty(),
             tasks = loadTasks(),
@@ -439,7 +439,7 @@ new_init = '''        val persisted = runBlocking(Dispatchers.IO) { repository.g
             val id = prefs.getString(ACTIVE_CONVERSATION_PREF, activeId) ?: activeId
             _state.update { it.copy(chatMessages = messagesForConversation(messages, id), chatConversations = conversationSummaries(messages), activeConversationId = id) }
         } } }'''
-old_init = '''        _state.value = ZoyaUiState(language = language, quote = idleQuotes[language]?.random().orEmpty(), tasks = loadTasks())
+old_init = '''        _state.value = AnuUiState(language = language, quote = idleQuotes[language]?.random().orEmpty(), tasks = loadTasks())
         scope.launch { runCatching { repository.allMemoriesFlow.collect { memories -> _state.update { it.copy(memories = memories) } } } }
         scope.launch { runCatching { repository.allChatMessagesFlow.collect { messages ->
             val id = prefs.getString(ACTIVE_CONVERSATION_PREF, activeId) ?: activeId
@@ -449,18 +449,18 @@ if old_init in s:
     s = s.replace(old_init, new_init, 1)
 
 p_sm.write_text(s, encoding="utf-8")
-print("ZoyaSessionManager updated")
+print("AnuSessionManager updated")
 
-# 7. ZoyaViewModel.kt: facade methods
-p_vm = PKG / "ZoyaViewModel.kt"
+# 7. AnuViewModel.kt: facade methods
+p_vm = PKG / "AnuViewModel.kt"
 s = p_vm.read_text(encoding="utf-8")
 if "fun newConversation()" not in s:
-    s = s.replace("    fun clearMemories() = ZoyaSessionManager.clearMemories()\n", """    fun newConversation() = ZoyaSessionManager.newConversation()
-    fun selectConversation(id: String) = ZoyaSessionManager.selectConversation(id)
-    fun clearMemories() = ZoyaSessionManager.clearMemories()
+    s = s.replace("    fun clearMemories() = AnuSessionManager.clearMemories()\n", """    fun newConversation() = AnuSessionManager.newConversation()
+    fun selectConversation(id: String) = AnuSessionManager.selectConversation(id)
+    fun clearMemories() = AnuSessionManager.clearMemories()
 """, 1)
 p_vm.write_text(s, encoding="utf-8")
-print("ZoyaViewModel updated")
+print("AnuViewModel updated")
 
 # 8. MainActivity.kt: clean, soft, minimized chat & history UI
 p_main = PKG / "MainActivity.kt"
@@ -505,10 +505,10 @@ if "val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY
     s = s.replace(old_greeting, new_greeting, 1)
 
 # Clean displayed text in Chat message bubble (remove <tone:warm>)
-if "ZoyaSessionManager.cleanAnuReply" not in s:
+if "AnuSessionManager.cleanAnuReply" not in s:
     s = s.replace(
         'val cleanText = msg.text.removePrefix("You:").removePrefix("You :").trim()',
-        'val cleanText = if (msg.role == ChatRole.ANU) ZoyaSessionManager.cleanAnuReply(msg.text) else msg.text.removePrefix("You:").removePrefix("You :").trim()',
+        'val cleanText = if (msg.role == ChatRole.ANU) AnuSessionManager.cleanAnuReply(msg.text) else msg.text.removePrefix("You:").removePrefix("You :").trim()',
         1
     )
 
@@ -536,13 +536,13 @@ if "onNewConversation = { viewModel.newConversation() }" not in s:
 if "onNewConversation: () -> Unit" not in s:
     s = s.replace(
         """fun AnuChatScreen(
-    state: ZoyaUiState,
+    state: AnuUiState,
     onSendMessage: (String) -> Unit,
     onVoiceClick: () -> Unit,
     onClearChat: () -> Unit
 ) {""",
         """fun AnuChatScreen(
-    state: ZoyaUiState,
+    state: AnuUiState,
     onSendMessage: (String) -> Unit,
     onNewConversation: () -> Unit = {},
     onSelectConversation: (String) -> Unit = {},

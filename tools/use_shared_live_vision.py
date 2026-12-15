@@ -14,27 +14,27 @@ def replace_once(path, old, new):
 
 # Shared Live session wiring.
 replace_once(
-    "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt",
+    "app/src/main/java/com/anu/AnuSessionManager.kt",
     "    fun connect() { ensureInitialized(); prefs.edit().putBoolean(\"active\", true).apply(); startForegroundService(); connectInternal() }",
     "    fun connect() { ensureInitialized(); prefs.edit().putBoolean(\"active\", true).apply(); startForegroundService(); connectInternal() }\n    fun startVisionSession() { ensureInitialized(); prefs.edit().putBoolean(\"active\", true).apply(); startForegroundService(); if (!isConnected()) connectInternal() }\n    fun sendVisionFrame(base64Jpeg: String) { ensureInitialized(); if (base64Jpeg.isNotBlank() && isConnected()) client?.sendVideoFrame(base64Jpeg) }"
 )
 
 replace_once(
-    "app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt",
+    "app/src/main/java/com/anu/AnuSessionManager.kt",
     "private fun buildSystemInstruction(): String { val languageInstruction = when (",
     "private fun buildSystemInstruction(): String { val visionInstruction = \" Camera input is Anu's eyes. Treat camera frames as live visual context for the same Anu conversation. Never start a separate Vision conversation and never respond only because a frame arrived. Answer the user's spoken/text turn using the newest available frame when relevant.\"; val languageInstruction = visionInstruction + when ("
 )
 
 replace_once(
-    "app/src/main/java/com/ghaniram/zoya/ZoyaViewModel.kt",
-    "    fun connect() = ZoyaSessionManager.connect()\n    fun disconnect() = ZoyaSessionManager.disconnect()",
-    "    fun connect() = ZoyaSessionManager.connect()\n    fun startVisionSession() = ZoyaSessionManager.startVisionSession()\n    fun sendVisionFrame(base64Jpeg: String) = ZoyaSessionManager.sendVisionFrame(base64Jpeg)\n    fun disconnect() = ZoyaSessionManager.disconnect()"
+    "app/src/main/java/com/anu/AnuViewModel.kt",
+    "    fun connect() = AnuSessionManager.connect()\n    fun disconnect() = AnuSessionManager.disconnect()",
+    "    fun connect() = AnuSessionManager.connect()\n    fun startVisionSession() = AnuSessionManager.startVisionSession()\n    fun sendVisionFrame(base64Jpeg: String) = AnuSessionManager.sendVisionFrame(base64Jpeg)\n    fun disconnect() = AnuSessionManager.disconnect()"
 )
 
 # Improve the generated Live Vision UI: entering the Vision tab starts the shared
 # session automatically after camera permission is available; no second Vision
 # conversation or manual LIVE toggle is required.
-vision_path = ROOT / "app/src/main/java/com/ghaniram/zoya/AnuSharedLiveVisionScreen.kt"
+vision_path = ROOT / "app/src/main/java/com/anu/AnuSharedLiveVisionScreen.kt"
 vision = vision_path.read_text(encoding="utf-8")
 vision = vision.replace(
     "var live by remember { mutableStateOf(false) }",

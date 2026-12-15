@@ -1,11 +1,11 @@
 from pathlib import Path
 import subprocess
 
-ROOT = Path('app/src/main/java/com/ghaniram/zoya')
+ROOT = Path('app/src/main/java/com/anu')
 MAIN = ROOT / 'MainActivity.kt'
 DRAWER = ROOT / 'AnuDrawerFeatures.kt'
-VM = ROOT / 'ZoyaViewModel.kt'
-SESSION = ROOT / 'ZoyaSessionManager.kt'
+VM = ROOT / 'AnuViewModel.kt'
+SESSION = ROOT / 'AnuSessionManager.kt'
 changed = False
 
 def replace_once(path, old, new, label):
@@ -167,7 +167,7 @@ if 'animation = tween(2400, easing = FastOutSlowInEasing)' in drawer:
     changed = True
 
 # Preserve the prior Compose fixes in case a clean checkout does not have them.
-marker = 'private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.ghaniram.zoya.ui.theme.AnuCustomColors, onClick: () -> Unit) {'
+marker = 'private fun drawerEntry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, colors: com.anu.ui.theme.AnuCustomColors, onClick: () -> Unit) {'
 if marker in drawer:
     before, after = drawer.split(marker, 1)
     if not before.rstrip().endswith('@Composable'):
@@ -250,10 +250,10 @@ DRAWER.write_text(drawer, encoding='utf-8')
 # ViewModel hook.
 vm = VM.read_text(encoding='utf-8')
 if 'fun onDocumentContextUpdated()' not in vm:
-    anchor = '    fun onApiKeyUpdated(newKey: String) = ZoyaSessionManager.onApiKeyUpdated(newKey)'
+    anchor = '    fun onApiKeyUpdated(newKey: String) = AnuSessionManager.onApiKeyUpdated(newKey)'
     if anchor not in vm:
-        raise SystemExit('ZoyaViewModel anchor not found')
-    vm = vm.replace(anchor, '    fun onDocumentContextUpdated() = ZoyaSessionManager.onDocumentContextUpdated()\n\n' + anchor, 1)
+        raise SystemExit('AnuViewModel anchor not found')
+    vm = vm.replace(anchor, '    fun onDocumentContextUpdated() = AnuSessionManager.onDocumentContextUpdated()\n\n' + anchor, 1)
     VM.write_text(vm, encoding='utf-8')
     changed = True
 
@@ -262,7 +262,7 @@ session = SESSION.read_text(encoding='utf-8')
 if 'fun onDocumentContextUpdated()' not in session:
     anchor = '    fun onApiKeyUpdated(newKey: String) {'
     if anchor not in session:
-        raise SystemExit('ZoyaSessionManager anchor not found')
+        raise SystemExit('AnuSessionManager anchor not found')
     session = session.replace(anchor, '''    fun onDocumentContextUpdated() {
         ensureInitialized()
         if (isConnected()) reconnect()

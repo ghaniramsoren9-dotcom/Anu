@@ -1,7 +1,7 @@
 import re, subprocess
 from pathlib import Path
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 
 
 def remove_duplicate_function(text: str, signature: str, next_marker: str) -> str:
@@ -19,7 +19,7 @@ def remove_duplicate_function(text: str, signature: str, next_marker: str) -> st
     return prefix + suffix
 
 
-session = ROOT / "ZoyaSessionManager.kt"
+session = ROOT / "AnuSessionManager.kt"
 if session.exists():
     s = session.read_text(encoding="utf-8")
     s = remove_duplicate_function(s, "private fun buildSystemInstruction(): String {", "private fun property")

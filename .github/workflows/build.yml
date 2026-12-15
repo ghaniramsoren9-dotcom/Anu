@@ -85,10 +85,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          MAIN="app/src/main/java/com/ghaniram/zoya/MainActivity.kt"
-          DRAWER="app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt"
-          SESSION="app/src/main/java/com/ghaniram/zoya/ZoyaSessionManager.kt"
-          VIEWMODEL="app/src/main/java/com/ghaniram/zoya/ZoyaViewModel.kt"
+          MAIN="app/src/main/java/com/anu/MainActivity.kt"
+          DRAWER="app/src/main/java/com/anu/AnuDrawerFeatures.kt"
+          SESSION="app/src/main/java/com/anu/AnuSessionManager.kt"
+          VIEWMODEL="app/src/main/java/com/anu/AnuViewModel.kt"
           test -s "$MAIN"
           test -s "$DRAWER"
           test -s "$SESSION"

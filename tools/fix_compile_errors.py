@@ -2,9 +2,9 @@ from pathlib import Path
 import re
 import runpy
 
-ROOT = Path("app/src/main/java/com/ghaniram/zoya")
+ROOT = Path("app/src/main/java/com/anu")
 DRAWER = ROOT / "AnuDrawerFeatures.kt"
-VIEWMODEL = ROOT / "ZoyaViewModel.kt"
+VIEWMODEL = ROOT / "AnuViewModel.kt"
 
 changed = False
 
@@ -29,7 +29,7 @@ if "import androidx.compose.ui.input.pointer.pointerInteropFilter\n" not in draw
 
 # pointerInteropFilter is experimental in this Compose version and the project
 # treats warnings as errors, so opt in explicitly.
-marker = "fun AnuMainScreen(viewModel: ZoyaViewModel, onOpenControlCenter: () -> Unit) {"
+marker = "fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {"
 if marker in drawer and "@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)\n" + marker not in drawer:
     drawer = drawer.replace(marker, "@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)\n" + marker, 1)
     changed = True
@@ -125,10 +125,10 @@ DRAWER.write_text(drawer, encoding="utf-8")
 # Expose the existing SessionManager restore method through the ViewModel.
 vm = VIEWMODEL.read_text(encoding="utf-8")
 if "fun restoreChatHistory(messages: List<ChatMessage>)" not in vm:
-    anchor = "    fun clearChatHistory() = ZoyaSessionManager.clearChatHistory()\n"
+    anchor = "    fun clearChatHistory() = AnuSessionManager.clearChatHistory()\n"
     if anchor not in vm:
-        raise SystemExit("Compile-fix target not found: ZoyaViewModel chat-history anchor")
-    vm = vm.replace(anchor, anchor + "    fun restoreChatHistory(messages: List<ChatMessage>) = ZoyaSessionManager.restoreChatHistory(messages)\n", 1)
+        raise SystemExit("Compile-fix target not found: AnuViewModel chat-history anchor")
+    vm = vm.replace(anchor, anchor + "    fun restoreChatHistory(messages: List<ChatMessage>) = AnuSessionManager.restoreChatHistory(messages)\n", 1)
     VIEWMODEL.write_text(vm, encoding="utf-8")
     changed = True
 

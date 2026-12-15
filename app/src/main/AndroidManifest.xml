@@ -31,16 +31,16 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <package android:name="com.google.android.youtube" /><package android:name="com.whatsapp" /><package android:name="com.instagram.android" /><package android:name="com.facebook.katana" /><package android:name="com.android.chrome" /><package android:name="com.google.android.apps.maps" /><package android:name="com.spotify.music" />
     </queries>
-    <application android:name=".AnuApplication" android:allowBackup="true" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:supportsRtl="true" android:theme="@style/Theme.Zoya">
-        <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name" android:theme="@style/Theme.Zoya" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
-        <activity android:name=".ZoyaControlCenterActivity" android:exported="false" android:label="Anu Control Center" />
+    <application android:name=".AnuApplication" android:allowBackup="true" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:supportsRtl="true" android:theme="@style/Theme.Anu">
+        <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name" android:theme="@style/Theme.Anu" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+        <activity android:name=".AnuControlCenterActivity" android:exported="false" android:label="Anu Control Center" />
         <activity android:name=".CapabilityDiagnosticsActivity" android:exported="false" android:label="Capability Diagnostics" />
-        <service android:name=".ZoyaForegroundService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="microphone" />
-        <service android:name=".ZoyaOverlayService" android:exported="false" android:stopWithTask="false" />
-        <service android:name=".ZoyaNotificationListenerService" android:exported="true" android:label="Anu Notification Access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service>
-        <receiver android:name=".ZoyaDeviceAdminReceiver" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true"><meta-data android:name="android.app.device_admin" android:resource="@xml/zoya_device_admin" /><intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter></receiver>
-        <receiver android:name=".ZoyaBootReceiver" android:enabled="true" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" /></intent-filter></receiver>
-        <receiver android:name=".ZoyaSystemEventReceiver" android:enabled="true" android:exported="false">
+        <service android:name=".AnuForegroundService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="microphone" />
+        <service android:name=".AnuOverlayService" android:exported="false" android:stopWithTask="false" />
+        <service android:name=".AnuNotificationListenerService" android:exported="true" android:label="Anu Notification Access" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service>
+        <receiver android:name=".AnuDeviceAdminReceiver" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true"><meta-data android:name="android.app.device_admin" android:resource="@xml/anu_device_admin" /><intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter></receiver>
+        <receiver android:name=".AnuBootReceiver" android:enabled="true" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" /></intent-filter></receiver>
+        <receiver android:name=".AnuSystemEventReceiver" android:enabled="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.POWER_CONNECTED" />
                 <action android:name="android.intent.action.POWER_DISCONNECTED" />
@@ -63,6 +63,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/anu_file_paths" />
         </provider>
-        <service android:name=".AccessibilityControlService" android:label="Anu" android:description="@string/accessibility_service_description" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml/zoya_accessibility_service" /></service>
+        <service android:name=".AccessibilityControlService" android:label="Anu" android:description="@string/accessibility_service_description" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"><intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter><meta-data android:name="android.accessibilityservice" android:resource="@xml/anu_accessibility_service" /></service>
     </application>
 </manifest>

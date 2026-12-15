@@ -1,6 +1,6 @@
 from pathlib import Path
 
-DRAWER = Path("app/src/main/java/com/ghaniram/zoya/AnuDrawerFeatures.kt")
+DRAWER = Path("app/src/main/java/com/anu/AnuDrawerFeatures.kt")
 text = DRAWER.read_text(encoding="utf-8")
 if "import java.io.ByteArrayOutputStream\n" not in text and "ByteArrayOutputStream()" in text:
     anchor = "import java.io.BufferedReader\n"
