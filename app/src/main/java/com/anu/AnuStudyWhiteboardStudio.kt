@@ -654,7 +654,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                 } else {
                                     for (i in 1 until pts.size - 1) {
                                         val mid = Offset((pts[i].x + pts[i + 1].x) / 2f, (pts[i].y + pts[i + 1].y) / 2f)
-                                        p.quadraticTo(pts[i].x, pts[i].y, mid.x, mid.y)
+                                        p.quadraticBezierTo(pts[i].x, pts[i].y, mid.x, mid.y)
                                     }
                                     p.lineTo(pts.last().x, pts.last().y)
                                 }
