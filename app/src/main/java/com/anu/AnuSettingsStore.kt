@@ -993,6 +993,116 @@ class AnuSettingsStore private constructor(context: Context) {
     }
 
     // -------------------------------------------------------------
+    // TTS SPEED/PITCH, SUB-AGENT MODE, TRANSLATOR, MACROS & CLIPBOARD
+    // -------------------------------------------------------------
+    var ttsSpeechRate: Float
+        get() = prefs.getFloat("tts_speech_rate", 1.0f)
+        set(value) { prefs.edit().putFloat("tts_speech_rate", value.coerceIn(0.6f, 2.0f)).apply(); notifyChanged() }
+
+    var ttsSpeechPitch: Float
+        get() = prefs.getFloat("tts_speech_pitch", 1.0f)
+        set(value) { prefs.edit().putFloat("tts_speech_pitch", value.coerceIn(0.6f, 1.6f)).apply(); notifyChanged() }
+
+    var activeChatSubAgent: String
+        get() = prefs.getString("active_chat_sub_agent", "General") ?: "General"
+        set(value) { prefs.edit().putString("active_chat_sub_agent", value).apply(); notifyChanged() }
+
+    var translatorSourceLang: String
+        get() = prefs.getString("translator_source_lang", "Odia") ?: "Odia"
+        set(value) { prefs.edit().putString("translator_source_lang", value).apply() }
+
+    var translatorTargetLang: String
+        get() = prefs.getString("translator_target_lang", "English") ?: "English"
+        set(value) { prefs.edit().putString("translator_target_lang", value).apply() }
+
+    var translatorDraftText: String
+        get() = prefs.getString("translator_draft_text", "") ?: ""
+        set(value) { prefs.edit().putString("translator_draft_text", value).apply() }
+
+    var clipboardHistoryJson: String
+        get() = prefs.getString("clipboard_history_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("clipboard_history_json", value).apply(); notifyChanged() }
+
+    fun getClipboardHistory(): List<Pair<String, String>> = runCatching {
+        val arr = JSONArray(clipboardHistoryJson)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val txt = o.optString("text")
+                if (txt.isNotBlank()) add(txt to o.optString("time"))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun addClipboardHistory(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val time = java.text.SimpleDateFormat("hh:mm a", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        }.format(java.util.Date())
+        val current = getClipboardHistory().filterNot { it.first == clean }.toMutableList()
+        current.add(0, clean to time)
+        val arr = JSONArray()
+        current.take(25).forEach { (t, tm) ->
+            arr.put(JSONObject().apply {
+                put("text", t.take(2000))
+                put("time", tm)
+            })
+        }
+        clipboardHistoryJson = arr.toString()
+    }
+
+    fun clearClipboardHistory() {
+        clipboardHistoryJson = "[]"
+    }
+
+    var customMacrosJson: String
+        get() = prefs.getString("custom_macros_json", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("custom_macros_json", value).apply(); notifyChanged() }
+
+    fun getCustomMacros(): List<Triple<String, Int, Int>> = runCatching {
+        val arr = JSONArray(customMacrosJson)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                if (name.isNotBlank()) {
+                    add(Triple(name, o.optInt("vol", 30), o.optInt("bright", 60)))
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun addCustomMacro(name: String, volPercent: Int, brightPercent: Int) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val list = getCustomMacros().filterNot { it.first.equals(clean, ignoreCase = true) }.toMutableList()
+        list.add(0, Triple(clean, volPercent.coerceIn(0, 100), brightPercent.coerceIn(5, 100)))
+        val arr = JSONArray()
+        list.take(20).forEach { (n, v, b) ->
+            arr.put(JSONObject().apply {
+                put("name", n)
+                put("vol", v)
+                put("bright", b)
+            })
+        }
+        customMacrosJson = arr.toString()
+    }
+
+    fun deleteCustomMacro(name: String) {
+        val list = getCustomMacros().filterNot { it.first.equals(name, ignoreCase = true) }
+        val arr = JSONArray()
+        list.forEach { (n, v, b) ->
+            arr.put(JSONObject().apply {
+                put("name", n)
+                put("vol", v)
+                put("bright", b)
+            })
+        }
+        customMacrosJson = arr.toString()
+    }
+
+    // -------------------------------------------------------------
     // EXPORT / IMPORT JSON
     // -------------------------------------------------------------
     fun exportSettingsJson(): String {

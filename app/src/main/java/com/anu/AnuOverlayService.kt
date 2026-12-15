@@ -44,6 +44,7 @@ class AnuOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var companionView: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var quickMenuView: android.widget.LinearLayout? = null
     private var rigView: MeshAnuView? = null
     private var faceView: FaceAnimationView? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -69,7 +70,7 @@ class AnuOverlayService : Service() {
         if (!moved) {
             longPressTriggered = true
             companionView?.performLongClick()
-            openControlCenter()
+            showQuickMenuPopup()
         }
     }
 
@@ -362,6 +363,85 @@ class AnuOverlayService : Service() {
         }
     }
 
+    private fun showQuickMenuPopup() {
+        val wm = windowManager ?: return
+        dismissQuickMenuPopup()
+        val density = resources.displayMetrics.density
+        val pad = (10 * density).toInt()
+        val bg = android.graphics.drawable.GradientDrawable().apply {
+            setColor(android.graphics.Color.parseColor("#F5FFFFFF"))
+            setStroke((1 * density).toInt(), android.graphics.Color.parseColor("#446C38FF"))
+            cornerRadius = 18 * density
+        }
+        val menu = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = bg
+            setPadding(pad, pad, pad, pad)
+        }
+        fun addMenuItem(label: String, onTap: () -> Unit) {
+            val tv = android.widget.TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(android.graphics.Color.parseColor("#1A1230"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding((10 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                setOnClickListener {
+                    dismissQuickMenuPopup()
+                    onTap()
+                }
+            }
+            menu.addView(tv)
+        }
+        addMenuItem("🎙 Talk") {
+            startActivity(AnuNavigationBridge.launchActionIntent(this, "voice"))
+        }
+        addMenuItem("💬 Chat") {
+            startActivity(AnuNavigationBridge.launchActionIntent(this, "chat"))
+        }
+        addMenuItem("👁 Vision") {
+            startActivity(AnuNavigationBridge.launchActionIntent(this, "vision"))
+        }
+        addMenuItem("⚡ Macros") {
+            startActivity(AnuNavigationBridge.launchActionIntent(this, "macros"))
+        }
+        addMenuItem("🎛 Control Center") {
+            openControlCenter()
+        }
+        addMenuItem("✕ Close Menu") {
+            dismissQuickMenuPopup()
+        }
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val baseX = params?.x ?: 20
+        val baseY = params?.y ?: 160
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (baseX + (40 * density)).toInt().coerceAtLeast(16)
+            y = baseY.coerceAtLeast(80)
+        }
+        runCatching {
+            wm.addView(menu, lp)
+            quickMenuView = menu
+            handler.postDelayed({ dismissQuickMenuPopup() }, 8000L)
+        }
+    }
+
+    private fun dismissQuickMenuPopup() {
+        quickMenuView?.let { runCatching { windowManager?.removeView(it) } }
+        quickMenuView = null
+    }
+
     private fun resizeCompanion() {
         val wm = windowManager ?: return
         val lp = params ?: return
@@ -377,6 +457,7 @@ class AnuOverlayService : Service() {
     }
 
     private fun hideCompanion() {
+        dismissQuickMenuPopup()
         Choreographer.getInstance().removeFrameCallback(animationFrameCallback)
         handler.removeCallbacks(blinkRunnable)
         handler.removeCallbacks(longPressRunnable)
@@ -395,6 +476,7 @@ class AnuOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        dismissQuickMenuPopup()
         handler.removeCallbacksAndMessages(null)
         companionView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         rigView?.release()

@@ -201,6 +201,68 @@ class DeviceContactLocationManager(private val app: Application) {
     }
 
     fun indiaTime(): String = AnuTimeHelper.nowIstFormatted()
+
+    fun lookupContactEmails(query: String): List<Pair<String, String>> {
+        if (!has(Manifest.permission.READ_CONTACTS) || query.isBlank()) return emptyList()
+        val wanted = normalize(query)
+        val out = mutableListOf<Pair<String, String>>()
+        app.contentResolver.query(
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Email.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Email.ADDRESS
+            ),
+            null,
+            null,
+            ContactsContract.CommonDataKinds.Email.DISPLAY_NAME + " COLLATE NOCASE ASC"
+        )?.use { c ->
+            val ni = c.getColumnIndex(ContactsContract.CommonDataKinds.Email.DISPLAY_NAME)
+            val ei = c.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+            while (c.moveToNext()) {
+                val name = c.getString(ni).orEmpty().trim()
+                val email = c.getString(ei).orEmpty().trim()
+                if (name.isNotBlank() && email.contains("@") && normalize(name).contains(wanted)) {
+                    out.add(name to email)
+                }
+            }
+        }
+        return out.distinctBy { it.second.lowercase(Locale.ROOT) }.take(5)
+    }
+
+    fun sendVerifiedSms(query: String, message: String, userConfirmed: Boolean = false): String {
+        val cleanMsg = message.trim()
+        if (cleanMsg.isBlank()) return "SMS message text is empty."
+        if (!has(Manifest.permission.SEND_SMS)) {
+            return "SMS permission (SEND_SMS) is not enabled for ${assistantName()}."
+        }
+        val raw = query.trim()
+        val digits = raw.filter(Char::isDigit)
+        val isRawNumber = digits.length >= 7 && raw.none { it.isLetter() }
+        val (targetName, targetNumber) = if (isRawNumber) {
+            (searchContacts(raw).firstOrNull()?.displayName ?: raw) to raw
+        } else {
+            val matches = searchContacts(raw)
+            if (matches.isEmpty()) return "No contact found matching '$raw'. No SMS was sent."
+            val best = matches.first()
+            best.displayName to best.phoneNumber
+        }
+        if (!userConfirmed) {
+            return "SMS CONFIRMATION REQUIRED: Ready to send SMS to $targetName ($targetNumber) with text: \"$cleanMsg\". Ask the user to confirm before calling sendSms with confirmed=true."
+        }
+        return runCatching {
+            val smsManager = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                app.getSystemService(android.telephony.SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                android.telephony.SmsManager.getDefault()
+            } ?: error("SmsManager unavailable")
+            val parts = smsManager.divideMessage(cleanMsg)
+            if (parts.size > 1) smsManager.sendMultipartTextMessage(targetNumber, null, parts, null, null)
+            else smsManager.sendTextMessage(targetNumber, null, cleanMsg, null, null)
+            "SMS sent to $targetName ($targetNumber)."
+        }.getOrElse { "Could not send SMS: ${it.message ?: "unknown error"}" }
+    }
+
     private fun has(permission: String): Boolean = ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
 }

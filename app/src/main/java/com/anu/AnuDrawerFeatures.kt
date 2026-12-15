@@ -66,7 +66,7 @@ import java.util.zip.ZipInputStream
 import kotlin.math.max
 import kotlin.math.hypot
 
-private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, CREATOR, MARKETS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
+private enum class AnuDrawerRoute { HOME, CHAT, VISION, TASKS, SETTINGS, MEMORIES, DOCUMENTS, BROWSER, STUDY, CREATOR, MARKETS, TRANSLATOR, MACROS, CLIPBOARD, WA_REPORTS, CONTROL, RULES, PRIVACY, ABOUT, UPGRADE, NOTIFICATIONS }
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -90,9 +90,32 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micGranted = granted; if (granted) viewModel.connect() }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    val pendingNavAction by AnuNavigationBridge.pendingAction.collectAsState()
     var drawerGestureStartX by remember { mutableFloatStateOf(0f) }
     var drawerGestureStartY by remember { mutableFloatStateOf(0f) }
     var drawerGestureTracking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingNavAction) {
+        val action = pendingNavAction ?: return@LaunchedEffect
+        AnuNavigationBridge.consume()
+        drawerOpen = false
+        when (action) {
+            "voice" -> {
+                currentTab = AnuNavTab.HOME
+                extraRoute = null
+                if (!micGranted) micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                else if (state.connectionState == ConnectionState.DISCONNECTED) viewModel.connect()
+            }
+            "chat" -> { extraRoute = null; currentTab = AnuNavTab.CHAT }
+            "vision" -> { extraRoute = null; currentTab = AnuNavTab.VISION }
+            "tasks" -> { extraRoute = null; currentTab = AnuNavTab.TASKS }
+            "home" -> { extraRoute = null; currentTab = AnuNavTab.HOME }
+            "translator" -> extraRoute = AnuDrawerRoute.TRANSLATOR
+            "macros" -> extraRoute = AnuDrawerRoute.MACROS
+            "clipboard" -> extraRoute = AnuDrawerRoute.CLIPBOARD
+            "whatsapp_report" -> extraRoute = AnuDrawerRoute.WA_REPORTS
+        }
+    }
 
     LaunchedEffect(guardianAlert?.id) {
         val alert = guardianAlert ?: return@LaunchedEffect
@@ -174,7 +197,9 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                                 onRestoreChat = { messages -> viewModel.restoreChatHistory(messages) },
                                 onSendAttachment = { name, mimeType, bytes, prompt -> viewModel.sendSilentAttachment(name, mimeType, bytes, prompt) },
                                 onOpenDocuments = { extraRoute = AnuDrawerRoute.DOCUMENTS },
-                                onToggleSpeakerMuted = { muted -> viewModel.setSpeakerMuted(muted) }
+                                onToggleSpeakerMuted = { muted -> viewModel.setSpeakerMuted(muted) },
+                                onSaveMemory = { fact -> viewModel.addMemory(fact) },
+                                onRegenerate = { viewModel.regenerateLastResponse() }
                             )
                             AnuNavTab.VISION -> AnuVisionTabScreen(
                                 state = state,
@@ -358,6 +383,28 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                 },
                 onClose = { extraRoute = null }
             )
+            AnuDrawerRoute.TRANSLATOR -> AnuTranslatorDialog(
+                store = settingsStore,
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.MACROS -> AnuMacrosHubDialog(
+                store = settingsStore,
+                onActivateMacro = { mode -> viewModel.activateModeMacro(mode) },
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.CLIPBOARD -> AnuClipboardHubDialog(
+                store = settingsStore,
+                onAskChat = { prompt ->
+                    extraRoute = null
+                    currentTab = AnuNavTab.CHAT
+                    viewModel.sendSmartChat(prompt)
+                },
+                onClose = { extraRoute = null }
+            )
+            AnuDrawerRoute.WA_REPORTS -> AnuWhatsAppReportHubDialog(
+                store = settingsStore,
+                onClose = { extraRoute = null }
+            )
             AnuDrawerRoute.RULES -> AnuRulesManagerDialog(
                 assistantName = assistantName,
                 store = settingsStore,
@@ -486,6 +533,10 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
                 item { drawerEntry("Built-in Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
                 item { drawerEntry("YouTube Creator Studio", Icons.Rounded.VideoLibrary, false, colors) { onRoute(AnuDrawerRoute.CREATOR) } }
+                item { drawerEntry("Live Translator", Icons.Rounded.Translate, false, colors) { onRoute(AnuDrawerRoute.TRANSLATOR) } }
+                item { drawerEntry("Mode Macros", Icons.Rounded.AutoAwesomeMotion, false, colors) { onRoute(AnuDrawerRoute.MACROS) } }
+                item { drawerEntry("Clipboard Vault", Icons.Rounded.ContentPaste, false, colors) { onRoute(AnuDrawerRoute.CLIPBOARD) } }
+                item { drawerEntry("WhatsApp Reports", Icons.Rounded.Forum, false, colors) { onRoute(AnuDrawerRoute.WA_REPORTS) } }
                 item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) } }
                 item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) } }
                 item { drawerEntry("Study / Whiteboard", Icons.Default.Brush, false, colors) { onRoute(AnuDrawerRoute.STUDY) } }

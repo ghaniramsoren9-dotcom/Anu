@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anu.AnuSettingsStore
+import com.anu.AnuWhatsAppReportHubDialog
 import com.anu.ui.theme.LocalAnuColors
 
 /**
@@ -44,6 +45,7 @@ fun AnuWhatsAppReportsScreen(
     var showNewFormatDialog by remember { mutableStateOf(false) }
     var newFormatTitle by remember { mutableStateOf("") }
     var newFormatTemplate by remember { mutableStateOf("") }
+    var showReportBuilder by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -56,6 +58,29 @@ fun AnuWhatsAppReportsScreen(
         )
 
         SettingsScrollBody {
+            item {
+                SettingsCardContainer {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Daily Report Sender", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Generate formatted reports and share straight to WhatsApp", fontSize = 11.sp, color = colors.textSecondary)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { showReportBuilder = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                            shape = androidx.compose.foundation.shape.CircleShape
+                        ) {
+                            Text("Build", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
             // Your WhatsApp Groups
             item {
                 SettingsCardContainer {
@@ -248,6 +273,13 @@ fun AnuWhatsAppReportsScreen(
                 }
             },
             containerColor = colors.cardBackground
+        )
+    }
+
+    if (showReportBuilder) {
+        AnuWhatsAppReportHubDialog(
+            store = store,
+            onClose = { showReportBuilder = false }
         )
     }
 }

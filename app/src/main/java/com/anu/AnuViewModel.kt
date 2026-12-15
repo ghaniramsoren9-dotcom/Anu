@@ -90,6 +90,8 @@ class AnuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendSilentChat(text: String) = AnuSessionManager.sendSilentChat(text)
+    fun regenerateLastResponse() = AnuSessionManager.regenerateLastResponse()
+    fun activateModeMacro(modeName: String): String = AnuSessionManager.activateModeMacro(modeName)
     fun sendSilentAttachment(name: String, mimeType: String, bytes: ByteArray, prompt: String) =
         AnuSessionManager.sendSilentAttachment(name, mimeType, bytes, prompt)
 

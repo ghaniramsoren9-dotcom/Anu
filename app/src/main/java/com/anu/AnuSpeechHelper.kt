@@ -92,6 +92,9 @@ object AnuSpeechHelper {
             else -> Locale("en", "IN")
         }
         runCatching {
+            val store = AnuSettingsStore.getInstance(context)
+            engine.setSpeechRate(store.ttsSpeechRate.coerceIn(0.6f, 2.0f))
+            engine.setPitch(store.ttsSpeechPitch.coerceIn(0.6f, 1.6f))
             val langRes = engine.isLanguageAvailable(targetLocale)
             if (langRes >= TextToSpeech.LANG_AVAILABLE) {
                 engine.language = targetLocale

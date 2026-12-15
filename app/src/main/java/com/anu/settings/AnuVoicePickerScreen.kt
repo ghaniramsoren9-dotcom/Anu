@@ -285,6 +285,48 @@ fun AnuVoicePickerScreen(
             }
 
             item {
+                var speechRate by remember { mutableFloatStateOf(store.ttsSpeechRate) }
+                var speechPitch by remember { mutableFloatStateOf(store.ttsSpeechPitch) }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.cardBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Voice Speed & Pitch (TTS)", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Speed", fontSize = 11.5.sp, color = colors.textSecondary)
+                            Text("${String.format(java.util.Locale.US, "%.2f", speechRate)}x", fontSize = 11.5.sp, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Slider(
+                            value = speechRate,
+                            onValueChange = {
+                                speechRate = it
+                                store.ttsSpeechRate = it
+                            },
+                            valueRange = 0.6f..1.8f
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Pitch", fontSize = 11.5.sp, color = colors.textSecondary)
+                            Text("${String.format(java.util.Locale.US, "%.2f", speechPitch)}x", fontSize = 11.5.sp, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Slider(
+                            value = speechPitch,
+                            onValueChange = {
+                                speechPitch = it
+                                store.ttsSpeechPitch = it
+                            },
+                            valueRange = 0.7f..1.5f
+                        )
+                    }
+                }
+            }
+
+            item {
                 Spacer(Modifier.height(8.dp))
                 SettingsTipBanner(
                     text = "Real Gemini voices. First ▶ may take 1–2s; next plays are instant (cached). Needs API key + internet."

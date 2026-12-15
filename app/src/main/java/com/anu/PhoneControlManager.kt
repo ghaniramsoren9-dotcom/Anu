@@ -96,6 +96,15 @@ class PhoneControlManager(private val app: Application) {
                 return if (logs.isEmpty()) "No unauthorized touches or movement have been recorded."
                 else "Touch Guard log (${logs.size} events, latest first): " + logs.take(5).joinToString("; ")
             }
+            "timer", "settimer" -> {
+                val secs = value.toIntOrNull() ?: text.filter(Char::isDigit).toIntOrNull()?.times(60) ?: 300
+                return setTimer(secs, text.ifBlank { "Timer" })
+            }
+            "alarm", "setalarm" -> {
+                return setAlarm(7, 0, text.ifBlank { "Alarm" })
+            }
+            "readclipboard", "clipboard" -> return readClipboard()
+            "copyclipboard", "writeclipboard" -> return writeClipboard(textToType)
             "unlockphone", "unlockdevice" -> {
                 val service = AccessibilityControlService.instance
                     ?: return "Accessibility is not enabled, so I cannot unlock the device automatically."
@@ -335,6 +344,129 @@ class PhoneControlManager(private val app: Application) {
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply { putExtra(AlarmClock.EXTRA_HOUR, h); putExtra(AlarmClock.EXTRA_MINUTES, m); putExtra(AlarmClock.EXTRA_MESSAGE, resolvedMessage); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             if (intent.resolveActivity(app.packageManager) == null) "no alarm app can handle this request" else { app.startActivity(intent); "opened alarm setup for %02d:%02d".format(h, m) }
         } catch (e: Exception) { "could not set alarm: ${e.message ?: "unknown error"}" }
+    }
+
+    fun setTimer(seconds: Int, message: String = ""): String {
+        val total = seconds.coerceIn(5, 86400)
+        val assistantName = runCatching { AnuSettingsStore.getInstance(app).resolvedAssistantName() }.getOrDefault("Anu")
+        val resolvedMsg = message.ifBlank { "$assistantName Timer" }
+        return try {
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, total)
+                putExtra(AlarmClock.EXTRA_MESSAGE, resolvedMsg)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(app.packageManager) == null) "no clock timer app available"
+            else {
+                app.startActivity(intent)
+                val mins = total / 60
+                val rem = total % 60
+                val label = if (mins > 0 && rem > 0) "${mins}m ${rem}s" else if (mins > 0) "${mins}m" else "${total}s"
+                "started countdown timer for $label ($resolvedMsg)"
+            }
+        } catch (e: Exception) {
+            "could not set timer: ${e.message ?: "unknown error"}"
+        }
+    }
+
+    fun sendVerifiedSms(recipient: String, message: String, confirmed: Boolean = false): String =
+        deviceActions.sendVerifiedSms(recipient, message, confirmed)
+
+    fun sendRealEmail(toQuery: String, subject: String, body: String, confirmed: Boolean = false): String {
+        val store = AnuSettingsStore.getInstance(app)
+        val rawTo = toQuery.trim()
+        if (rawTo.isBlank()) return "Recipient email address or name is missing."
+        val resolvedTo = if (rawTo.contains("@")) {
+            rawTo
+        } else {
+            val found = deviceActions.lookupContactEmails(rawTo)
+            when {
+                found.isEmpty() -> return "No email address found for '$rawTo' in Contacts. Ask the user for their email address."
+                found.size == 1 -> found.first().second
+                else -> return "Multiple email contacts match '$rawTo': " + found.joinToString("; ") { "${it.first} (${it.second})" } + ". Ask which email to use."
+            }
+        }
+        val finalSubj = subject.trim().ifBlank { "Message from ${store.userName.ifBlank { store.resolvedAssistantName() }}" }
+        val finalBody = body.trim()
+        if (finalBody.isBlank()) return "Email body is empty."
+        if (!confirmed) {
+            return "EMAIL CONFIRMATION REQUIRED: Ready to email $resolvedTo with subject \"$finalSubj\". Ask the user to confirm before calling sendEmail with confirmed=true."
+        }
+        val res = EmailSender.send(store, resolvedTo, finalSubj, finalBody)
+        return res.message
+    }
+
+    fun readClipboard(): String {
+        val store = AnuSettingsStore.getInstance(app)
+        var text = ""
+        val latch = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val cm = app.getSystemService(ClipboardManager::class.java)
+                text = cm?.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString().orEmpty()
+            }
+            latch.countDown()
+        }
+        runCatching { latch.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val clean = text.trim()
+        if (clean.isNotBlank()) store.addClipboardHistory(clean)
+        return if (clean.isBlank()) "Phone clipboard is currently empty (or restricted in background on this Android version)."
+        else "Clipboard text: ${clean.take(1500)}"
+    }
+
+    fun writeClipboard(text: String): String {
+        val clean = text.trim()
+        if (clean.isBlank()) return "Nothing provided to copy."
+        val store = AnuSettingsStore.getInstance(app)
+        store.addClipboardHistory(clean)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var copied = false
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val cm = app.getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText(store.resolvedAssistantName(), clean))
+                copied = true
+            }
+            latch.countDown()
+        }
+        runCatching { latch.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return if (copied) "Copied to clipboard (${clean.length} characters)." else "Saved to Anu clipboard history."
+    }
+
+    fun applyModeMacro(modeName: String): String {
+        val norm = modeName.trim().lowercase()
+        val store = AnuSettingsStore.getInstance(app)
+        val customMatch = store.getCustomMacros().firstOrNull { it.first.equals(modeName.trim(), ignoreCase = true) }
+        if (customMatch != null) {
+            val volMsg = setMediaVolume(customMatch.second)
+            val brightMsg = if (Settings.System.canWrite(app)) setBrightness(customMatch.third) else "brightness unchanged (needs permission)"
+            return "Activated custom macro '${customMatch.first}': $volMsg, $brightMsg."
+        }
+        return when {
+            norm.contains("study") || norm.contains("focus") -> {
+                val v = setMediaVolume(20)
+                val b = if (Settings.System.canWrite(app)) setBrightness(65) else "display unchanged"
+                "Study Focus Mode activated ($v, $b). Stay focused!"
+            }
+            norm.contains("work") || norm.contains("office") -> {
+                val v = setMediaVolume(40)
+                val b = if (Settings.System.canWrite(app)) setBrightness(75) else "display unchanged"
+                "Work Mode activated ($v, $b)."
+            }
+            norm.contains("sleep") || norm.contains("night") -> {
+                flashlight(false)
+                val v = setMediaVolume(0)
+                val b = if (Settings.System.canWrite(app)) setBrightness(15) else "display unchanged"
+                "Sleep Mode activated ($v, $b, flashlight off). Good Night!"
+            }
+            norm.contains("driv") -> {
+                store.drivingModeRejectCalls = true
+                val v = setMediaVolume(75)
+                "Driving Mode activated ($v, auto call-safety reply armed)."
+            }
+            else -> "Activated '$modeName' profile."
+        }
     }
 
     private fun runPanel(success: String, panelAction: String, fallbackAction: String): String = try {

@@ -216,6 +216,7 @@ object AnuSessionManager {
     private fun saveTasks(tasks: List<AnuTask>) {
         val array = JSONArray(); tasks.forEach { t -> array.put(JSONObject().apply { put("id", t.id); put("title", t.title); put("time", t.timeLabel); put("done", t.isCompleted) }) }
         prefs.edit().putString("saved_tasks", array.toString()).apply()
+        runCatching { AnuHomeWidgetProvider.refreshAll(app) }
     }
     private fun loadTasks(): List<AnuTask> {
         val raw = prefs.getString("saved_tasks", null) ?: return emptyList()
@@ -274,7 +275,34 @@ object AnuSessionManager {
                 }
                 return@launch
             }
-            val apiKey = runCatching { AnuSettingsStore.getInstance(app).customGeminiKey.trim() }.getOrDefault("")
+            val settings = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull()
+            val subAgent = settings?.activeChatSubAgent ?: "General"
+            val useCodingRouter = subAgent == "Coder (Custom)" && settings != null &&
+                settings.customProvidersEnabled && settings.codingModelsOrder.split(',').firstOrNull()?.trim()?.startsWith("gemini-") == false
+            if (useCodingRouter && settings != null) {
+                val fullCoderPrompt = "${buildSystemInstruction()}\n\nUSER CODE/TECH TASK:\n$clean"
+                val latch = java.util.concurrent.CountDownLatch(1)
+                var coderReply = ""
+                CodingModelRouter(settings).generate(fullCoderPrompt, object : CodingModelRouter.Callback {
+                    override fun onSuccess(text: String, model: String) {
+                        coderReply = "$text\n\n_[$model]_"
+                        latch.countDown()
+                    }
+                    override fun onError(message: String) {
+                        coderReply = ""
+                        latch.countDown()
+                    }
+                })
+                runCatching { latch.await(60, java.util.concurrent.TimeUnit.SECONDS) }
+                if (coderReply.isNotBlank()) {
+                    val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, coderReply, System.currentTimeMillis())
+                    repository.saveChatMessage(replyMsg)
+                    _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+                    if (settings.chatVoiceReplyEnabled) AnuSpeechHelper.speak(app, coderReply)
+                    return@launch
+                }
+            }
+            val apiKey = settings?.customGeminiKey?.trim().orEmpty()
             val replyText = if (apiKey.isBlank()) {
                 "Please add your Gemini API key in Settings -> Personal."
             } else {
@@ -294,6 +322,27 @@ object AnuSessionManager {
                 AnuSpeechHelper.speak(app, replyText)
             }
         }
+    }
+
+    fun regenerateLastResponse() {
+        ensureInitialized()
+        val msgs = _state.value.chatMessages
+        val lastUserIdx = msgs.indexOfLast { it.role == ChatRole.USER }
+        if (lastUserIdx < 0) return
+        val lastUserPrompt = msgs[lastUserIdx].text.removePrefix("You:").trim()
+        if (lastUserPrompt.isBlank()) return
+        val kept = msgs.take(lastUserIdx)
+        scope.launch(Dispatchers.IO) {
+            repository.clearChatMessages()
+            kept.forEach { repository.saveChatMessage(it) }
+            _state.update { it.copy(chatMessages = kept) }
+            sendSmartChat(lastUserPrompt)
+        }
+    }
+
+    fun activateModeMacro(modeName: String): String {
+        ensureInitialized()
+        return phoneControls.applyModeMacro(modeName)
     }
 
     fun sendSilentAttachment(name: String, mimeType: String, bytes: ByteArray, prompt: String) {
@@ -558,7 +607,54 @@ object AnuSessionManager {
             }
         }
         "openApp" -> verifyUiAfterAction(phoneControls.openApp(args.optString("appName")))
-        "createTaskReminder", "setReminder", "addTask" -> { val title = args.optString("title").ifBlank { "Reminder" }; val time = args.optString("time").ifBlank { "8:00 PM" }; addTask(title, time); "Successfully created and scheduled task reminder '$title' for $time. It is now saved in the user's Tasks section." }
+        "createTaskReminder", "setReminder", "addTask" -> { val title = args.optString("title").ifBlank { "Reminder" }; val time = args.optString("time").ifBlank { "8:00 PM" }; addTask(title, time); AnuHomeWidgetProvider.refreshAll(app); "Successfully created and scheduled task reminder '$title' for $time. It is now saved in the user's Tasks section." }
+        "sendEmail" -> phoneControls.sendRealEmail(args.optString("to"), args.optString("subject"), args.optString("body"), args.optBoolean("confirmed", false))
+        "sendSms" -> phoneControls.sendVerifiedSms(args.optString("recipient"), args.optString("message"), args.optBoolean("confirmed", false))
+        "readNotifications" -> {
+            val svc = AnuNotificationListenerService.instance
+            if (svc == null) "Notification access is not enabled in Android Settings."
+            else {
+                val items = svc.readActiveNotifications()
+                if (items.isEmpty()) "No active notifications right now." else items.take(10).joinToString("\n")
+            }
+        }
+        "replyNotification" -> {
+            val svc = AnuNotificationListenerService.instance
+            svc?.replyToNotification(args.optString("query"), args.optString("replyText"))
+                ?: "Notification access is not enabled."
+        }
+        "setAlarm" -> phoneControls.setAlarm(args.optInt("hour", 7), args.optInt("minute", 0), args.optString("message"))
+        "setTimer" -> {
+            val mins = args.optInt("minutes", 0)
+            val secs = args.optInt("seconds", 0)
+            phoneControls.setTimer((mins * 60 + secs).coerceAtLeast(10), args.optString("message"))
+        }
+        "clipboardAction" -> {
+            val act = args.optString("action").lowercase().trim()
+            if (act == "copy" || act == "write") phoneControls.writeClipboard(args.optString("text"))
+            else phoneControls.readClipboard()
+        }
+        "activateMode" -> phoneControls.applyModeMacro(args.optString("mode"))
+        "sendWhatsAppReport" -> {
+            val store = AnuSettingsStore.getInstance(app)
+            val grp = args.optString("groupName").ifBlank { store.getWhatsAppGroups().firstOrNull().orEmpty() }
+            val reportText = args.optString("reportText").trim()
+            if (reportText.isBlank()) "Report body is empty."
+            else {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, reportText)
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val launched = runCatching { app.startActivity(share); true }.getOrDefault(false)
+                if (launched) "Opened WhatsApp to share report${if (grp.isNotBlank()) " for group '$grp'" else ""}."
+                else {
+                    phoneControls.writeClipboard(reportText)
+                    "WhatsApp app not directly reachable; report copied to clipboard."
+                }
+            }
+        }
         "phoneAction", "modifySystem", "systemAction", "controlPhone" -> verifyUiAfterAction(phoneControls.accessibilityAction(args.optString("action").ifBlank { args.optString("command") }, args.optString("text"), args.optString("value").ifBlank { args.optString("percent") }))
         "accessibilityAction" -> verifyUiAfterAction(phoneControls.accessibilityAction(args.optString("action").ifBlank { args.optString("command") }, args.optString("text"), args.optString("value").ifBlank { args.optString("percent") }))
         "readScreen" -> AccessibilityControlService.instance?.uiSnapshot() ?: "Screen reading is unavailable because ${currentAssistantName()} Accessibility is not enabled."
@@ -602,7 +698,16 @@ object AnuSessionManager {
         val device = JSONObject().put("name", "getDeviceInfo").put("description", "Read fresh LOCAL device telemetry including current India Standard Time (IST, Asia/Kolkata), date, battery, RAM, storage, CPU, and GPS location. ALWAYS use this for time, date, or hardware questions.")
         val taskTool = JSONObject().put("name", "createTaskReminder").put("description", "Create and schedule a task reminder in $assistantName's Tasks list. ALWAYS call this tool whenever the user asks to set a reminder or alarm, so that it is saved and shown in the task UI.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("title", prop("string", "Title or description of the task.")).put("time", prop("string", "Time label, e.g. 7:00 PM, 8:30 AM, 19:00"))).put("required", JSONArray().put("title").put("time")))
         val sosTool = JSONObject().put("name", "emergencySos").put("description", "Send an Emergency SOS SMS with last known location to configured SOS contacts and optionally call the first SOS contact.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("reason", prop("string", "Short description of the emergency.")).put("call", prop("boolean", "Whether to also dial the primary SOS contact."))).put("required", JSONArray()))
-        return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(openBrowserTool).put(readBrowserTool).put(lookupContactTool).put(placeCallTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool)
+        val emailTool = JSONObject().put("name", "sendEmail").put("description", "Send a real email via configured SMTP settings. Leave confirmed=false first to verify recipient & ask user confirmation!").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("to", prop("string", "Recipient email address or contact name.")).put("subject", prop("string", "Email subject.")).put("body", prop("string", "Complete email body.")).put("confirmed", prop("boolean", "Keep false until user confirms."))).put("required", JSONArray().put("to").put("body")))
+        val smsTool = JSONObject().put("name", "sendSms").put("description", "Send an SMS message after verifying recipient from Contacts. Keep confirmed=false until user confirms.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("recipient", prop("string", "Contact name or phone number.")).put("message", prop("string", "SMS text message.")).put("confirmed", prop("boolean", "Keep false until user confirms."))).put("required", JSONArray().put("recipient").put("message")))
+        val notifReadTool = JSONObject().put("name", "readNotifications").put("description", "Read current active phone notifications (WhatsApp, SMS, apps) when Notification Access is enabled.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()))
+        val notifReplyTool = JSONObject().put("name", "replyNotification").put("description", "Reply directly to an active notification by sender/app query.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("query", prop("string", "Sender name or app name.")).put("replyText", prop("string", "Reply text."))).put("required", JSONArray().put("query").put("replyText")))
+        val alarmTool = JSONObject().put("name", "setAlarm").put("description", "Set a native Android Clock alarm at hour (0-23) and minute (0-59).").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("hour", prop("integer", "Hour 0-23")).put("minute", prop("integer", "Minute 0-59")).put("message", prop("string", "Optional alarm label."))).put("required", JSONArray().put("hour").put("minute")))
+        val timerTool = JSONObject().put("name", "setTimer").put("description", "Start a native Android Clock countdown timer.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("minutes", prop("integer", "Minutes")).put("seconds", prop("integer", "Additional seconds")).put("message", prop("string", "Timer label."))).put("required", JSONArray()))
+        val clipTool = JSONObject().put("name", "clipboardAction").put("description", "Read the current phone clipboard text or copy text to clipboard when user asks.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("action", prop("string", "read or copy")).put("text", prop("string", "Text to copy if action=copy."))).put("required", JSONArray().put("action")))
+        val modeTool = JSONObject().put("name", "activateMode").put("description", "Activate a device mode macro (Study, Work, Sleep, Driving, or custom macro) adjusting volume/brightness/settings.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("mode", prop("string", "Mode name like Study, Work, Sleep, Driving."))).put("required", JSONArray().put("mode")))
+        val waReportTool = JSONObject().put("name", "sendWhatsAppReport").put("description", "Share a formatted daily report to WhatsApp after the user confirms the message.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("groupName", prop("string", "Target group name.")).put("reportText", prop("string", "Formatted report content."))).put("required", JSONArray().put("reportText")))
+        return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(openBrowserTool).put(readBrowserTool).put(lookupContactTool).put(placeCallTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool).put(emailTool).put(smsTool).put(notifReadTool).put(notifReplyTool).put(alarmTool).put(timerTool).put(clipTool).put(modeTool).put(waReportTool)
     }
 
     private fun buildSystemInstruction(): String {
@@ -614,7 +719,15 @@ object AnuSessionManager {
         val skillsPrompt = if (activeSkillsList.isEmpty()) "" else "\nENABLED SKILLS (${activeSkillsList.joinToString(", ")}): Apply best practices for these active skills whenever relevant (including YouTube scripts/titles/SEO, emails, WhatsApp, study focus, or daily briefings)."
         val activeRulesList = settings?.getCustomRules()?.filter { it.second }?.map { it.first }.orEmpty()
         val customRulesPrompt = if (activeRulesList.isEmpty()) "" else "\nUSER CUSTOM RULES (MUST OBEY): " + activeRulesList.joinToString(" | ")
-        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n\n${conversationContext()}"
+        val subAgentRole = settings?.activeChatSubAgent ?: "General"
+        val subAgentPrompt = when (subAgentRole) {
+            "Coder", "Coder (Custom)" -> "\nACTIVE SPECIALIST AGENT: Software Engineer & Code Architect. Give clean, bug-free, copy-ready code inside fenced code blocks."
+            "YouTube Creator" -> "\nACTIVE SPECIALIST AGENT: YouTube Packaging, Hook, Retention & SEO Strategist."
+            "Study Tutor" -> "\nACTIVE SPECIALIST AGENT: Patient Teacher & Exam Problem Solver. Break concepts down step-by-step."
+            "Researcher" -> "\nACTIVE SPECIALIST AGENT: Deep Web & Document Research Analyst. Cite clear facts and summaries."
+            else -> ""
+        }
+        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt$subAgentPrompt\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n\n${conversationContext()}"
     }
 
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =

@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
+        dispatchAnuLaunchAction(intent)
         setContent {
             AnuTheme {
                 AnuMainScreen(
@@ -139,6 +140,19 @@ class MainActivity : ComponentActivity() {
                     AnuOverlayService.start(this)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchAnuLaunchAction(intent)
+    }
+
+    private fun dispatchAnuLaunchAction(launchIntent: Intent?) {
+        val action = launchIntent?.getStringExtra("anu_action")?.trim().orEmpty()
+        if (action.isNotBlank()) {
+            AnuNavigationBridge.dispatch(action)
         }
     }
 }
@@ -1046,12 +1060,21 @@ fun AnuChatScreen(
     onRestoreChat: (List<ChatMessage>) -> Unit = {},
     onSendAttachment: ((String, String, ByteArray, String) -> Unit)? = null,
     onOpenDocuments: (() -> Unit)? = null,
-    onToggleSpeakerMuted: ((Boolean) -> Unit)? = null
+    onToggleSpeakerMuted: ((Boolean) -> Unit)? = null,
+    onSaveMemory: (String) -> Unit = { AnuSessionManager.addMemory(it) },
+    onRegenerate: () -> Unit = { AnuSessionManager.regenerateLastResponse() }
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var chatSearchQuery by remember { mutableStateOf("") }
+    var isDictating by remember { mutableStateOf(false) }
     var showChatHistoryDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val dictateMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) android.widget.Toast.makeText(context, "Microphone permission required for dictation", android.widget.Toast.LENGTH_SHORT).show()
+    }
     val colors = LocalAnuColors.current
     val glassSurface = if (colors.isDark) colors.cardBackground.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
     val glassBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f)
@@ -1133,7 +1156,10 @@ fun AnuChatScreen(
         }.onFailure { android.widget.Toast.makeText(context, "Could not restore backup: ${it.message}", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
-    val displayMessages = state.chatMessages
+    val displayMessages = remember(state.chatMessages, chatSearchQuery, showSearchBar) {
+        if (!showSearchBar || chatSearchQuery.isBlank()) state.chatMessages
+        else state.chatMessages.filter { it.text.contains(chatSearchQuery.trim(), ignoreCase = true) }
+    }
     val density = LocalDensity.current
     val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
     LaunchedEffect(isKeyboardVisible) {
@@ -1202,6 +1228,19 @@ fun AnuChatScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        showSearchBar = !showSearchBar
+                        if (!showSearchBar) chatSearchQuery = ""
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (showSearchBar) Icons.Rounded.SearchOff else Icons.Rounded.Search,
+                        contentDescription = "Search chat",
+                        tint = if (showSearchBar) colors.accentPrimary else colors.textSecondary
+                    )
+                }
+
                 IconButton(
                     onClick = {
                         val nextMuted = voiceReplyEnabled
@@ -1284,6 +1323,53 @@ fun AnuChatScreen(
                         leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Color(0xFFDC2626)) }
                     )
                 }
+                }
+            }
+        }
+
+        // Sub-Agent Role Bar + Collapsible In-Chat Search
+        AnuSubAgentModeBar(
+            store = settingsStore,
+            onModeChanged = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                AnuSessionManager.onSettingsUpdated()
+            }
+        )
+
+        AnimatedVisibility(visible = showSearchBar) {
+            Surface(
+                shape = CircleShape,
+                color = glassSurface,
+                border = BorderStroke(1.dp, glassBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, tint = colors.accentPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (chatSearchQuery.isEmpty()) Text("Search in conversation...", fontSize = 12.5.sp, color = colors.textSecondary)
+                        BasicTextField(
+                            value = chatSearchQuery,
+                            onValueChange = { chatSearchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 12.5.sp, color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (chatSearchQuery.isNotEmpty()) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            "Clear",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp).clickable { chatSearchQuery = "" }
+                        )
+                    }
                 }
             }
         }
@@ -1520,11 +1606,9 @@ fun AnuChatScreen(
                                     Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
-                                        Text(
-                                            text = cleanText,
-                                            fontSize = 14.sp,
-                                            color = colors.textPrimary,
-                                            lineHeight = 20.sp
+                                        AnuFormattedMessageContent(
+                                            rawText = cleanText,
+                                            textColor = colors.textPrimary
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(
@@ -1535,6 +1619,21 @@ fun AnuChatScreen(
                                         )
                                     }
                                 }
+                                val isLastAnu = msg.id == displayMessages.lastOrNull { it.role == ChatRole.ANU }?.id
+                                AnuMessageActionStrip(
+                                    text = cleanText,
+                                    isSpeakingNow = isSpeakingNow,
+                                    showRegenerate = isLastAnu && !state.isAnuResponding,
+                                    onSpeakToggle = {
+                                        if (isSpeakingNow) AnuSpeechHelper.stop()
+                                        else AnuSpeechHelper.speak(context, cleanText)
+                                    },
+                                    onPinMemory = { onSaveMemory(cleanText.take(300)) },
+                                    onRegenerate = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRegenerate()
+                                    }
+                                )
                             }
                         }
                     }
@@ -1645,6 +1744,52 @@ fun AnuChatScreen(
                         Spacer(Modifier.width(4.dp))
                     }
 
+                    // Dictate-to-Draft Mic (transcribes into draft input without touching live call or auto-sending)
+                    IconButton(
+                        onClick = {
+                            if (isDictating) {
+                                AnuSpeechToDraftHelper.stop()
+                                isDictating = false
+                            } else {
+                                val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (!hasMic) {
+                                    dictateMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isDictating = true
+                                    val langTag = when (state.language) {
+                                        AnuLanguage.ODIA -> "or-IN"
+                                        AnuLanguage.HINDI -> "hi-IN"
+                                        else -> "en-IN"
+                                    }
+                                    AnuSpeechToDraftHelper.startDictation(
+                                        context = context,
+                                        languageTag = langTag,
+                                        onResult = { spoken ->
+                                            isDictating = false
+                                            val updated = if (messageText.isBlank()) spoken else "${messageText.trimEnd()} $spoken"
+                                            messageText = updated
+                                            settingsStore.chatDraftText = updated
+                                        },
+                                        onError = { err ->
+                                            isDictating = false
+                                            android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = "Dictate to draft",
+                            tint = if (isDictating) Color(0xFFEF4444) else colors.accentPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -1652,6 +1797,7 @@ fun AnuChatScreen(
                             .background(colors.accentPrimary)
                             .clickable {
                                 if (messageText.isNotBlank() || selectedAttachments.isNotEmpty()) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val prompt = messageText.trim()
                                     if (selectedAttachments.isEmpty()) onSendMessage(prompt)
                                     else anuSendAttachments(context, selectedAttachments, prompt, onSendMessage, onSendAttachment)
@@ -1864,6 +2010,19 @@ fun AnuTypingIndicatorBubble(assistantName: String = "Anu") {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchAnuLaunchAction(intent)
+    }
+
+    private fun dispatchAnuLaunchAction(launchIntent: Intent?) {
+        val action = launchIntent?.getStringExtra("anu_action")?.trim().orEmpty()
+        if (action.isNotBlank()) {
+            AnuNavigationBridge.dispatch(action)
         }
     }
 }
@@ -3023,6 +3182,19 @@ fun AnuBottomNavBar(
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchAnuLaunchAction(intent)
+    }
+
+    private fun dispatchAnuLaunchAction(launchIntent: Intent?) {
+        val action = launchIntent?.getStringExtra("anu_action")?.trim().orEmpty()
+        if (action.isNotBlank()) {
+            AnuNavigationBridge.dispatch(action)
         }
     }
 }
