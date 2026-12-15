@@ -29,10 +29,10 @@ object AnuSpeechHelper {
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking
 
-    fun speak(context: Context, rawText: String) {
+    fun speak(context: Context, rawText: String, forceSpeak: Boolean = false) {
         val appCtx = context.applicationContext
         val store = AnuSettingsStore.getInstance(appCtx)
-        if (!store.chatVoiceReplyEnabled) return
+        if (!forceSpeak && !store.chatVoiceReplyEnabled) return
 
         val clean = cleanSpeechText(rawText)
         if (clean.isBlank()) return
@@ -41,17 +41,27 @@ object AnuSpeechHelper {
 
         val apiKey = store.customGeminiKey.trim()
         val voice = store.selectedVoiceSpeaker.takeIf { it.isNotBlank() } ?: "Kore"
-        val chunks = chunkSpeechText(clean, maxChunkLen = 300).take(6)
+        val rate = store.ttsSpeechRate
+        val pitch = store.ttsSpeechPitch
+        val chunks = chunkSpeechText(clean, maxChunkLen = 320).take(20)
+        val hasOlChiki = clean.any { it in '\u1C50'..'\u1C7F' }
 
         speechJob = scope.launch {
             var delegatedToSystemTts = false
             _isSpeaking.value = true
             try {
-                if (apiKey.isNotBlank()) {
+                if (apiKey.isNotBlank() && !hasOlChiki) {
                     var failed = false
                     for (chunk in chunks) {
                         if (!isActive) return@launch
-                        val err = GeminiVoicePreview.speakAndAwait(apiKey, voice, chunk)
+                        val err = GeminiVoicePreview.speakAndAwait(
+                            apiKey = apiKey,
+                            voiceName = voice,
+                            phrase = chunk,
+                            context = appCtx,
+                            speed = rate,
+                            pitch = pitch
+                        )
                         if (err != null) {
                             failed = true
                             break

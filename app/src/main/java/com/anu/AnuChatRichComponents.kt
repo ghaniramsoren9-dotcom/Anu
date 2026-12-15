@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -134,62 +136,66 @@ fun AnuFormattedMessageContent(
     val clipboard = LocalClipboardManager.current
     val segments = remember(rawText) { parseMessageSegments(rawText) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        segments.forEach { seg ->
-            when (seg) {
-                is AnuMsgSegment.TextBlock -> {
-                    val formatted = buildFormattedText(seg.text, textColor, colors.accentPrimary)
-                    Text(
-                        text = formatted,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
-                    )
-                }
-                is AnuMsgSegment.CodeBlock -> {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (colors.isDark) Color(0xFF0B1120) else Color(0xFFF3F4F8),
-                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(colors.accentPrimary.copy(alpha = 0.12f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = seg.lang.uppercase(),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.accentPrimary
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.clickable {
-                                        clipboard.setText(AnnotatedString(seg.code))
-                                        Toast.makeText(context, "Code copied!", Toast.LENGTH_SHORT).show()
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            segments.forEach { seg ->
+                when (seg) {
+                    is AnuMsgSegment.TextBlock -> {
+                        val formatted = buildFormattedText(seg.text, textColor, colors.accentPrimary)
+                        Text(
+                            text = formatted,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    is AnuMsgSegment.CodeBlock -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (colors.isDark) Color(0xFF0B1120) else Color(0xFFF3F4F8),
+                            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                DisableSelection {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(colors.accentPrimary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = seg.lang.uppercase(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.accentPrimary
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.clickable {
+                                                clipboard.setText(AnnotatedString(seg.code))
+                                                Toast.makeText(context, "Code copied!", Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, "Copy code", tint = colors.accentPrimary, modifier = Modifier.size(13.dp))
+                                            Text("Copy Code", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.accentPrimary)
+                                        }
                                     }
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, "Copy code", tint = colors.accentPrimary, modifier = Modifier.size(13.dp))
-                                    Text("Copy Code", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.accentPrimary)
                                 }
+                                Text(
+                                    text = seg.code,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = if (colors.isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(10.dp)
+                                )
                             }
-                            Text(
-                                text = seg.code,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = if (colors.isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(10.dp)
-                            )
                         }
                     }
                 }

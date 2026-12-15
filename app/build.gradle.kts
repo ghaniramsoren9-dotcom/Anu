@@ -13,8 +13,11 @@ android {
         applicationId = "com.anu"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.7.4"
+        versionCode = 15
+        versionName = "1.7.5"
+        val ciBuildNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 520
+        buildConfigField("int", "CI_BUILD_NUMBER", "$ciBuildNum")
+        buildConfigField("String", "GITHUB_REPO", "\"ghaniramsoren9-dotcom/Anu\"")
     }
 
     signingConfigs {

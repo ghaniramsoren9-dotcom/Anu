@@ -1,49 +1,76 @@
 package com.anu
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
+import android.os.Build
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Low-latency Gemini TTS voice preview.
- * - Short phrase (faster synthesis)
- * - In-memory cache per voice (2nd play is instant)
- * - Model fallback if primary TTS model unavailable
+ * Low-latency Gemini TTS voice preview & speech player.
+ * - Persistent disk cache + in-memory cache (subsequent & prefetched plays are instant 0ms)
+ * - Parallel background prefetching when Voice Picker opens
+ * - Supports live playback speed & pitch adjustments via AudioTrack PlaybackParams
+ * - Instant cancellation when user switches voices rapidly
  */
 object GeminiVoicePreview {
     private const val TAG = "GeminiVoicePreview"
     private val MODELS = listOf(
-        "gemini-2.5-flash-preview-tts",   // fastest / cheapest
-        "gemini-3.1-flash-tts-preview"    // fallback
+        "gemini-2.5-flash-preview-tts",
+        "gemini-3.1-flash-tts-preview"
     )
-    // Keep phrase short — generation time scales with length
     private const val DEFAULT_PHRASE = "Hi, I'm Anu."
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(6, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
     private val cache = ConcurrentHashMap<String, ByteArray>()
+    private val prefetchScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val prefetchSemaphore = Semaphore(3)
+    private var prefetchJob: Job? = null
 
     @Volatile private var currentTrack: AudioTrack? = null
+    @Volatile private var activeCall: Call? = null
+    @Volatile private var diskCacheDir: File? = null
+
+    fun init(context: Context) {
+        if (diskCacheDir == null) {
+            diskCacheDir = File(context.applicationContext.cacheDir, "voice_previews").apply { mkdirs() }
+        }
+    }
 
     fun stop() {
+        runCatching { activeCall?.cancel() }
+        activeCall = null
         runCatching {
             currentTrack?.pause()
             currentTrack?.stop()
@@ -54,6 +81,69 @@ object GeminiVoicePreview {
 
     fun clearCache() {
         cache.clear()
+        runCatching { diskCacheDir?.listFiles()?.forEach { it.delete() } }
+    }
+
+    private fun cacheFile(key: String): File? {
+        val dir = diskCacheDir ?: return null
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(28)
+        return File(dir, "$digest.pcm")
+    }
+
+    private fun getCachedPcm(key: String): ByteArray? {
+        cache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
+        val disk = runCatching { cacheFile(key)?.takeIf { it.exists() && it.length() > 100 }?.readBytes() }.getOrNull()
+        if (disk != null && disk.isNotEmpty()) {
+            cache[key] = disk
+            return disk
+        }
+        return null
+    }
+
+    private fun putCachedPcm(key: String, pcm: ByteArray) {
+        if (pcm.isEmpty()) return
+        cache[key] = pcm
+        if (cache.size > 48) {
+            val first = cache.keys.firstOrNull()
+            if (first != null) cache.remove(first)
+        }
+        runCatching {
+            cacheFile(key)?.writeBytes(pcm)
+        }
+    }
+
+    /** Background-warms a batch of voice samples so tapping Play is instantaneous. */
+    fun prefetchVoices(
+        context: Context,
+        apiKey: String,
+        voiceNames: List<String>,
+        phrase: String = DEFAULT_PHRASE
+    ) {
+        if (apiKey.isBlank()) return
+        init(context)
+        prefetchJob?.cancel()
+        prefetchJob = prefetchScope.launch {
+            voiceNames.distinct().take(10).forEach { voice ->
+                launch {
+                    prefetchSemaphore.withPermit {
+                        val key = "$voice|$phrase"
+                        if (getCachedPcm(key) == null) {
+                            for (model in MODELS) {
+                                val res = fetchPcm(apiKey, model, voice, phrase, registerActiveCall = false)
+                                val pcm = res.getOrNull()
+                                if (pcm != null && pcm.isNotEmpty()) {
+                                    putCachedPcm(key, pcm)
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -62,32 +152,31 @@ object GeminiVoicePreview {
     suspend fun playPreview(
         apiKey: String,
         voiceName: String,
-        phrase: String = DEFAULT_PHRASE
+        phrase: String = DEFAULT_PHRASE,
+        context: Context? = null,
+        speed: Float = 1.0f,
+        pitch: Float = 1.0f
     ): String? = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
             return@withContext "Add your Gemini API key in Settings → Personal first."
         }
+        context?.let { init(it) }
         stop()
 
         val cacheKey = "$voiceName|$phrase"
-        val cached = cache[cacheKey]
-        if (cached != null && cached.isNotEmpty()) {
-            playPcm(cached)
+        val cached = getCachedPcm(cacheKey)
+        if (cached != null) {
+            playPcm(cached, speed, pitch)
             return@withContext null
         }
 
         var lastError: String? = null
         for (model in MODELS) {
-            val result = fetchPcm(apiKey, model, voiceName, phrase)
+            val result = fetchPcm(apiKey, model, voiceName, phrase, registerActiveCall = true)
             if (result.isSuccess) {
                 val pcm = result.getOrNull()!!
-                cache[cacheKey] = pcm
-                // Bound cache size
-                if (cache.size > 40) {
-                    val first = cache.keys.firstOrNull()
-                    if (first != null) cache.remove(first)
-                }
-                playPcm(pcm)
+                putCachedPcm(cacheKey, pcm)
+                playPcm(pcm, speed, pitch)
                 return@withContext null
             }
             lastError = result.exceptionOrNull()?.message ?: "Unknown error"
@@ -100,25 +189,25 @@ object GeminiVoicePreview {
     suspend fun speakAndAwait(
         apiKey: String,
         voiceName: String,
-        phrase: String
+        phrase: String,
+        context: Context? = null,
+        speed: Float = 1.0f,
+        pitch: Float = 1.0f
     ): String? = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext "Missing API key."
+        context?.let { init(it) }
         stop()
 
         val cacheKey = "$voiceName|$phrase"
-        var pcm = cache[cacheKey]
+        var pcm = getCachedPcm(cacheKey)
         if (pcm == null || pcm.isEmpty()) {
             var lastError: String? = null
             for (model in MODELS) {
-                val result = fetchPcm(apiKey, model, voiceName, phrase)
+                val result = fetchPcm(apiKey, model, voiceName, phrase, registerActiveCall = true)
                 if (result.isSuccess) {
                     pcm = result.getOrNull()
                     if (pcm != null && pcm.isNotEmpty()) {
-                        cache[cacheKey] = pcm
-                        if (cache.size > 40) {
-                            val first = cache.keys.firstOrNull()
-                            if (first != null) cache.remove(first)
-                        }
+                        putCachedPcm(cacheKey, pcm)
                         break
                     }
                 } else {
@@ -131,9 +220,10 @@ object GeminiVoicePreview {
             }
         }
 
-        val durationMs = (pcm.size * 1000L) / 48_000L
-        playPcm(pcm)
-        delay((durationMs + 140L).coerceAtLeast(250L))
+        val safeSpeed = speed.coerceIn(0.6f, 2.0f)
+        val durationMs = ((pcm.size * 1000L) / 48_000L / safeSpeed).toLong()
+        playPcm(pcm, safeSpeed, pitch)
+        delay((durationMs + 120L).coerceAtLeast(220L))
         null
     }
 
@@ -141,7 +231,8 @@ object GeminiVoicePreview {
         apiKey: String,
         model: String,
         voiceName: String,
-        phrase: String
+        phrase: String,
+        registerActiveCall: Boolean
     ): Result<ByteArray> {
         return runCatching {
             val body = JSONObject().apply {
@@ -162,15 +253,21 @@ object GeminiVoicePreview {
                 .header("Content-Type", "application/json")
                 .build()
 
-            client.newCall(request).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    val detail = runCatching {
-                        JSONObject(raw).optJSONObject("error")?.optString("message")
-                    }.getOrNull()
-                    error("${resp.code}${if (!detail.isNullOrBlank()) ": $detail" else ""}")
+            val call = client.newCall(request)
+            if (registerActiveCall) activeCall = call
+            try {
+                call.execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val detail = runCatching {
+                            JSONObject(raw).optJSONObject("error")?.optString("message")
+                        }.getOrNull()
+                        error("${resp.code}${if (!detail.isNullOrBlank()) ": $detail" else ""}")
+                    }
+                    extractPcm(raw) ?: error("No audio data in response")
                 }
-                extractPcm(raw) ?: error("No audio data in response")
+            } finally {
+                if (registerActiveCall && activeCall === call) activeCall = null
             }
         }
     }
@@ -193,7 +290,6 @@ object GeminiVoicePreview {
                 val data = inline.optString("data")
                 if (data.isBlank()) continue
                 var bytes = Base64.decode(data, Base64.DEFAULT)
-                // Strip WAV header if present (RIFF....WAVE)
                 if (bytes.size > 44 &&
                     bytes[0] == 'R'.code.toByte() &&
                     bytes[1] == 'I'.code.toByte() &&
@@ -208,7 +304,7 @@ object GeminiVoicePreview {
         }.getOrNull()
     }
 
-    private fun playPcm(pcm: ByteArray) {
+    private fun playPcm(pcm: ByteArray, speed: Float = 1.0f, pitch: Float = 1.0f) {
         val sampleRate = 24000
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -234,6 +330,14 @@ object GeminiVoicePreview {
             .build()
         currentTrack = track
         track.write(pcm, 0, pcm.size)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && (speed != 1.0f || pitch != 1.0f)) {
+            runCatching {
+                val params = PlaybackParams()
+                    .setSpeed(speed.coerceIn(0.6f, 2.0f))
+                    .setPitch(pitch.coerceIn(0.6f, 1.6f))
+                track.playbackParams = params
+            }
+        }
         track.play()
     }
 }

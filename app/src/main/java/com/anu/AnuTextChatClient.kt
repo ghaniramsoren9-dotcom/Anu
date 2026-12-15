@@ -31,6 +31,78 @@ object AnuTextChatClient {
     @Volatile
     private var cachedDiscoveredModels: List<String> = emptyList()
 
+    @Volatile
+    private var lastWorkingModel: String? = null
+
+    /** Fast lightweight text generation without chat history or tool schemas (used by Live Translator & Study Studio). */
+    fun translateQuick(
+        apiKey: String,
+        sourceLang: String,
+        targetLang: String,
+        text: String,
+        scriptHint: String = ""
+    ): Result<String> = generateRawPrompt(
+        apiKey = apiKey,
+        systemInstruction = buildString {
+            append("You are an expert, fast real-time bilingual interpreter. ")
+            if (sourceLang.equals("Auto", ignoreCase = true)) {
+                append("Automatically detect the input language and translate accurately, naturally, and expressively into $targetLang. ")
+            } else {
+                append("Translate accurately and naturally from $sourceLang into $targetLang. ")
+            }
+            if (targetLang.equals("Santali", ignoreCase = true)) {
+                append(if (scriptHint == "Roman") "Write Santali cleanly in Roman/Latin script. " else "Write Santali cleanly in Ol Chiki (ᱥᱟᱱᱛᱟᱲᱤ) script, or if unclear include clear natural phrasing. ")
+            }
+            append("Preserve tone and meaning. Output ONLY the translated text with no quotes or preamble.")
+        },
+        userPrompt = text.trim(),
+        maxOutputTokens = 2048,
+        temperature = 0.25
+    )
+
+    fun generateRawPrompt(
+        apiKey: String,
+        systemInstruction: String,
+        userPrompt: String,
+        maxOutputTokens: Int = 8192,
+        temperature: Double = 0.72,
+        responseMimeType: String? = null
+    ): Result<String> = runCatching {
+        if (apiKey.isBlank()) error("Gemini API key is missing. Add it in Settings -> Personal.")
+        val clean = userPrompt.trim()
+        if (clean.isBlank()) error("Input text is empty.")
+        val contents = JSONArray().put(
+            JSONObject()
+                .put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", clean)))
+        )
+        val responseJson = callWithFallbackModel(
+            apiKey = apiKey,
+            systemInstruction = systemInstruction,
+            contents = contents,
+            tools = null,
+            maxOutputTokens = maxOutputTokens,
+            temperature = temperature,
+            responseMimeType = responseMimeType
+        )
+        val parts = responseJson.optJSONArray("candidates")
+            ?.optJSONObject(0)
+            ?.optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?: error("Gemini returned an empty response.")
+        val out = buildString {
+            for (i in 0 until parts.length()) {
+                val t = parts.optJSONObject(i)?.optString("text").orEmpty()
+                if (t.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(t)
+                }
+            }
+        }.trim()
+        if (out.isBlank()) error("Gemini returned empty output.")
+        out
+    }
+
     fun generateReply(
         apiKey: String,
         systemInstruction: String,
@@ -139,21 +211,34 @@ object AnuTextChatClient {
         apiKey: String,
         systemInstruction: String,
         contents: JSONArray,
-        tools: JSONArray?
+        tools: JSONArray?,
+        maxOutputTokens: Int = 8192,
+        temperature: Double = 0.72,
+        responseMimeType: String? = null
     ): JSONObject {
-        val candidatePool = (cachedDiscoveredModels + primaryTextModels).distinct()
+        val candidatePool = buildList {
+            lastWorkingModel?.let { add(it) }
+            addAll(cachedDiscoveredModels)
+            addAll(primaryTextModels)
+        }.distinct()
         var lastError: Throwable? = null
 
         for (model in candidatePool) {
-            val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools)
-            if (result.isSuccess) return result.getOrThrow()
+            val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools, maxOutputTokens, temperature, responseMimeType)
+            if (result.isSuccess) {
+                lastWorkingModel = model
+                return result.getOrThrow()
+            }
             lastError = result.exceptionOrNull()
 
             // If tool schema causes HTTP 400 on a fallback model, retry cleanly without tools.
             val msg = lastError?.message.orEmpty()
             if (tools != null && msg.startsWith("HTTP 400:") && (msg.contains("function", true) || msg.contains("tool", true) || msg.contains("schema", true))) {
-                val noToolRes = callGenerateContent(model, apiKey, systemInstruction, contents, null)
-                if (noToolRes.isSuccess) return noToolRes.getOrThrow()
+                val noToolRes = callGenerateContent(model, apiKey, systemInstruction, contents, null, maxOutputTokens, temperature, responseMimeType)
+                if (noToolRes.isSuccess) {
+                    lastWorkingModel = model
+                    return noToolRes.getOrThrow()
+                }
             }
         }
 
@@ -162,8 +247,11 @@ object AnuTextChatClient {
         if (discovered.isNotEmpty()) {
             cachedDiscoveredModels = discovered
             for (model in discovered.take(4)) {
-                val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools)
-                if (result.isSuccess) return result.getOrThrow()
+                val result = callGenerateContent(model, apiKey, systemInstruction, contents, tools, maxOutputTokens, temperature, responseMimeType)
+                if (result.isSuccess) {
+                    lastWorkingModel = model
+                    return result.getOrThrow()
+                }
                 lastError = result.exceptionOrNull()
             }
         }
@@ -176,7 +264,10 @@ object AnuTextChatClient {
         apiKey: String,
         systemInstruction: String,
         contents: JSONArray,
-        tools: JSONArray?
+        tools: JSONArray?,
+        maxOutputTokens: Int = 8192,
+        temperature: Double = 0.72,
+        responseMimeType: String? = null
     ): Result<JSONObject> = runCatching {
         val body = JSONObject().apply {
             if (systemInstruction.isNotBlank()) {
@@ -187,7 +278,16 @@ object AnuTextChatClient {
             }
             put("contents", contents)
             if (tools != null) put("tools", tools)
-            put("generationConfig", JSONObject().put("temperature", 0.5))
+            put(
+                "generationConfig",
+                JSONObject().apply {
+                    put("temperature", temperature)
+                    put("maxOutputTokens", maxOutputTokens)
+                    if (!responseMimeType.isNullOrBlank()) {
+                        put("responseMimeType", responseMimeType)
+                    }
+                }
+            )
         }
         val request = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")

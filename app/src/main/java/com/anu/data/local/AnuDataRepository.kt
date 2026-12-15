@@ -24,12 +24,20 @@ class AnuDataRepository(
         chatMessageDao.getAllMessages().map { it.toChatMessage() }
     }
 
-    suspend fun saveChatMessage(message: ChatMessage) = withContext(ioDispatcher) {
-        chatMessageDao.insertMessage(ChatMessageEntity.fromChatMessage(message))
+    suspend fun getAllChatEntities(): List<ChatMessageEntity> = withContext(ioDispatcher) {
+        chatMessageDao.getAllMessages()
     }
 
-    suspend fun updateChatMessage(message: ChatMessage) = withContext(ioDispatcher) {
-        chatMessageDao.updateMessage(ChatMessageEntity.fromChatMessage(message))
+    suspend fun saveChatMessage(message: ChatMessage, sessionId: String = "default_session") = withContext(ioDispatcher) {
+        chatMessageDao.insertMessage(ChatMessageEntity.fromChatMessage(message, sessionId))
+    }
+
+    suspend fun updateChatMessage(message: ChatMessage, sessionId: String = "default_session") = withContext(ioDispatcher) {
+        chatMessageDao.updateMessage(ChatMessageEntity.fromChatMessage(message, sessionId))
+    }
+
+    suspend fun deleteChatSession(sessionId: String) = withContext(ioDispatcher) {
+        chatMessageDao.deleteMessagesBySession(sessionId)
     }
 
     suspend fun clearChatMessages() = withContext(ioDispatcher) {

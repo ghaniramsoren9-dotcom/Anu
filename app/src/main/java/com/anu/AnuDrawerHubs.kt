@@ -385,6 +385,29 @@ internal fun AnuNotificationsHubDialog(
     val eveningSummary = remember(version) { if (store.eveningRecapEnabled) store.eveningRecapTime else "OFF" }
     var replyTargetKey by remember { mutableStateOf<String?>(null) }
     var replyDraft by remember { mutableStateOf("") }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var showUpdaterDialog by remember { mutableStateOf(false) }
+    val remoteRelease by AnuUpdateManager.latestRelease.collectAsState()
+    val scope = rememberCoroutineScope()
+    val savedUpdateBuild = remember(version) { store.latestRemoteBuild }
+    val savedUpdateTag = remember(version) { store.latestRemoteTag }
+    val savedChangelog = remember(version) { store.latestChangelog }
+    val effectiveBuild = remoteRelease?.buildNumber ?: savedUpdateBuild
+    val effectiveTag = remoteRelease?.tagName ?: savedUpdateTag
+    val effectiveNotes = remoteRelease?.changelog?.takeIf { it.isNotBlank() } ?: savedChangelog
+    val hasNewUpdate = effectiveBuild > BuildConfig.CI_BUILD_NUMBER && effectiveTag.isNotBlank()
+
+    LaunchedEffect(Unit) {
+        if (remoteRelease == null) {
+            checkingUpdate = true
+            AnuUpdateManager.checkForUpdates(context, force = false, notifySystem = false)
+            checkingUpdate = false
+        }
+    }
+
+    if (showUpdaterDialog) {
+        AnuAppUpdateDialog(store = store, onClose = { showUpdaterDialog = false })
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -446,6 +469,62 @@ internal fun AnuNotificationsHubDialog(
                             modifier = Modifier.fillMaxWidth().height(38.dp)
                         ) {
                             Text(if (hasListener) "Manage Notification Access" else "Allow Notification Access", fontSize = 12.sp, color = Color.White)
+                        }
+                    }
+                }
+
+                // GitHub App Update & Feature Changelog Banner inside Notifications
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (hasNewUpdate) colors.accentPrimary.copy(alpha = 0.12f) else colors.inputBackground,
+                    border = BorderStroke(1.dp, if (hasNewUpdate) colors.accentPrimary else colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (hasNewUpdate) "🚀 App Update Available ($effectiveTag)" else "✅ App Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasNewUpdate) colors.accentPrimary else colors.textPrimary
+                            )
+                        }
+                        if (checkingUpdate) {
+                            Text("Checking GitHub releases for new features...", fontSize = 11.5.sp, color = colors.textSecondary)
+                        } else if (effectiveNotes.isNotBlank()) {
+                            Text(
+                                text = effectiveNotes,
+                                fontSize = 11.5.sp,
+                                color = colors.textPrimary,
+                                maxLines = 8,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    checkingUpdate = true
+                                    scope.launch {
+                                        AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
+                                        checkingUpdate = false
+                                    }
+                                },
+                                enabled = !checkingUpdate,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) { Text(if (checkingUpdate) "Checking..." else "Check GitHub", fontSize = 11.sp) }
+
+                            Button(
+                                onClick = { showUpdaterDialog = true },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                                modifier = Modifier.weight(1.2f).height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text(if (hasNewUpdate) "Update & Changes" else "Open Updater", fontSize = 11.sp, color = Color.White)
+                            }
                         }
                     }
                 }

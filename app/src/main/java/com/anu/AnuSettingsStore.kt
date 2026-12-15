@@ -1103,6 +1103,85 @@ class AnuSettingsStore private constructor(context: Context) {
     }
 
     // -------------------------------------------------------------
+    // GITHUB UPDATES & RELEASE CHANGELOG NOTIFICATIONS
+    // -------------------------------------------------------------
+    var latestRemoteTag: String
+        get() = prefs.getString("latest_remote_tag", "") ?: ""
+        set(value) { prefs.edit().putString("latest_remote_tag", value).apply(); notifyChanged() }
+
+    var latestRemoteBuild: Int
+        get() = prefs.getInt("latest_remote_build", 0)
+        set(value) { prefs.edit().putInt("latest_remote_build", value).apply(); notifyChanged() }
+
+    var latestChangelog: String
+        get() = prefs.getString("latest_changelog", "") ?: ""
+        set(value) { prefs.edit().putString("latest_changelog", value).apply(); notifyChanged() }
+
+    var latestApkUrl: String
+        get() = prefs.getString("latest_apk_url", "") ?: ""
+        set(value) { prefs.edit().putString("latest_apk_url", value).apply(); notifyChanged() }
+
+    var lastNotifiedBuild: Int
+        get() = prefs.getInt("last_notified_build", 0)
+        set(value) { prefs.edit().putInt("last_notified_build", value).apply() }
+
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong("last_update_check_ms", 0L)
+        set(value) { prefs.edit().putLong("last_update_check_ms", value).apply() }
+
+    // -------------------------------------------------------------
+    // CATEGORIZED CHAT SESSION METADATA & STUDY STUDIO PREFS
+    // -------------------------------------------------------------
+    var studyBoardStyle: Int
+        get() = prefs.getInt("study_board_style", 0)
+        set(value) { prefs.edit().putInt("study_board_style", value).apply(); notifyChanged() }
+
+    var studyTeachLanguage: String
+        get() = prefs.getString("study_teach_language", "Odia") ?: "Odia"
+        set(value) { prefs.edit().putString("study_teach_language", value).apply(); notifyChanged() }
+
+    var chatSessionMetaJson: String
+        get() = prefs.getString("chat_session_meta_json", "{}") ?: "{}"
+        set(value) { prefs.edit().putString("chat_session_meta_json", value).apply(); notifyChanged() }
+
+    fun recordChatSessionMeta(
+        sessionId: String,
+        category: String,
+        title: String,
+        preview: String,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        if (sessionId.isBlank()) return
+        val root = runCatching { JSONObject(chatSessionMetaJson) }.getOrElse { JSONObject() }
+        val existing = root.optJSONObject(sessionId)
+        val finalTitle = existing?.optString("title")?.takeIf { it.isNotBlank() } ?: title.take(64)
+        val obj = JSONObject().apply {
+            put("category", category.ifBlank { "General" })
+            put("title", finalTitle.ifBlank { "Conversation" })
+            put("preview", preview.take(120))
+            put("updatedAt", updatedAt)
+        }
+        root.put(sessionId, obj)
+        chatSessionMetaJson = root.toString()
+    }
+
+    fun getChatSessionMeta(sessionId: String): Triple<String, String, Long> {
+        val root = runCatching { JSONObject(chatSessionMetaJson) }.getOrNull() ?: return Triple("General", "", 0L)
+        val o = root.optJSONObject(sessionId) ?: return Triple("General", "", 0L)
+        return Triple(
+            o.optString("category", "General").ifBlank { "General" },
+            o.optString("title", ""),
+            o.optLong("updatedAt", 0L)
+        )
+    }
+
+    fun deleteChatSessionMeta(sessionId: String) {
+        val root = runCatching { JSONObject(chatSessionMetaJson) }.getOrElse { JSONObject() }
+        root.remove(sessionId)
+        chatSessionMetaJson = root.toString()
+    }
+
+    // -------------------------------------------------------------
     // EXPORT / IMPORT JSON
     // -------------------------------------------------------------
     fun exportSettingsJson(): String {

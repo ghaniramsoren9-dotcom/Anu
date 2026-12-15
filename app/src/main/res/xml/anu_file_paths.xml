@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="anu_backups" path="backups/" />
+    <cache-path name="anu_updates" path="updates/" />
+    <files-path name="anu_chat_drafts" path="chat_draft_files/" />
+    <external-files-path name="anu_ext_downloads" path="Download/" />
 </paths>

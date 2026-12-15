@@ -115,24 +115,38 @@ fun AnuVoicePickerScreen(
         else -> anuVoices
     }
 
+    LaunchedEffect(selectedCategory, store.customGeminiKey) {
+        val key = store.customGeminiKey.trim()
+        if (key.isNotBlank()) {
+            GeminiVoicePreview.prefetchVoices(
+                context = context,
+                apiKey = key,
+                voiceNames = currentList.map { it.speaker },
+                phrase = "Hi, I'm $assistantName."
+            )
+        }
+    }
+
     fun playGeminiPreview(voice: AnuVoiceOption) {
         val apiKey = store.customGeminiKey.trim()
         if (apiKey.isBlank()) {
             Toast.makeText(context, "Add Gemini API key in Settings → Personal first", Toast.LENGTH_LONG).show()
             return
         }
-        // Allow interrupting previous preview
         GeminiVoicePreview.stop()
         isPlayingTone = voice.speaker
         scope.launch {
             val err = GeminiVoicePreview.playPreview(
                 apiKey = apiKey,
                 voiceName = voice.speaker,
-                phrase = "Hi, I'm $assistantName."
+                phrase = "Hi, I'm $assistantName.",
+                context = context,
+                speed = store.ttsSpeechRate,
+                pitch = store.ttsSpeechPitch
             )
             if (isPlayingTone == voice.speaker) isPlayingTone = null
-            if (err != null) {
-                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+            if (err != null && !err.contains("canceled", ignoreCase = true)) {
+                Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
             }
         }
     }

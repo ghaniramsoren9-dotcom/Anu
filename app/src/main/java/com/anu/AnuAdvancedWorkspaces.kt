@@ -1,10 +1,12 @@
 package com.anu
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-/** Live Dual-Language Interpreter (Odia <-> English / Hindi / Santali) with voice dictation & TTS. */
+/** Live Dual-Language Interpreter (Auto / Odia <-> English / Hindi / Santali) with voice dictation, system fallback & instant TTS. */
 @Composable
 fun AnuTranslatorDialog(
     store: AnuSettingsStore,
@@ -51,36 +53,116 @@ fun AnuTranslatorDialog(
 
     var sourceLang by remember { mutableStateOf(store.translatorSourceLang) }
     var targetLang by remember { mutableStateOf(store.translatorTargetLang) }
+    var santaliScript by remember { mutableStateOf("Ol Chiki") }
     var inputText by remember { mutableStateOf(store.translatorDraftText) }
     var translatedText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf("") }
     var isTranslating by remember { mutableStateOf(false) }
     var isDictating by remember { mutableStateOf(false) }
+    var reverseConversation by remember { mutableStateOf(false) }
+    var autoSpeak by remember { mutableStateOf(true) }
 
-    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            isDictating = true
-            val tag = when (sourceLang) {
-                "Odia" -> "or-IN"
-                "Hindi" -> "hi-IN"
-                else -> "en-IN"
+    val sourceLangs = remember { listOf("Auto", "Odia", "English", "Hindi", "Santali") }
+    val targetLangs = remember { listOf("Odia", "English", "Hindi", "Santali") }
+
+    fun localeTagFor(lang: String): String = when (lang) {
+        "Odia" -> "or-IN"
+        "Hindi" -> "hi-IN"
+        "English" -> "en-IN"
+        else -> "en-IN"
+    }
+
+    fun runTranslation(textToTranslate: String, fromLang: String, toLang: String) {
+        val clean = textToTranslate.trim()
+        if (clean.isBlank()) return
+        val key = store.customGeminiKey.trim()
+        if (key.isBlank()) {
+            errorMsg = "Add your Gemini API key in Settings -> Personal -> Secrets first."
+            return
+        }
+        errorMsg = ""
+        isTranslating = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AnuTextChatClient.translateQuick(
+                    apiKey = key,
+                    sourceLang = fromLang,
+                    targetLang = toLang,
+                    text = clean,
+                    scriptHint = santaliScript
+                )
             }
-            AnuSpeechToDraftHelper.startDictation(
-                context = context,
-                languageTag = tag,
-                onResult = { spoken ->
-                    isDictating = false
-                    inputText = spoken
-                    store.translatorDraftText = spoken
-                },
-                onError = { err ->
-                    isDictating = false
-                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+            isTranslating = false
+            res.onSuccess { translated ->
+                translatedText = translated.trim()
+                if (autoSpeak && translatedText.isNotBlank()) {
+                    AnuSpeechHelper.speak(context, translatedText, forceSpeak = true)
                 }
-            )
+            }.onFailure { err ->
+                errorMsg = err.message ?: "Translation failed."
+            }
         }
     }
 
-    val langs = remember { listOf("Odia", "English", "Hindi", "Santali") }
+    val systemMicFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        isDictating = false
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                inputText = spoken
+                store.translatorDraftText = spoken
+                val activeFrom = if (reverseConversation) targetLang else sourceLang
+                val activeTo = if (reverseConversation) (if (sourceLang == "Auto") "English" else sourceLang) else targetLang
+                runTranslation(spoken, activeFrom, activeTo)
+            }
+        }
+    }
+
+    fun launchSpeech(forReverseTarget: Boolean) {
+        reverseConversation = forReverseTarget
+        val activeLang = if (forReverseTarget) targetLang else sourceLang
+        val tag = localeTagFor(activeLang)
+        isDictating = true
+        errorMsg = ""
+        AnuSpeechToDraftHelper.startDictation(
+            context = context,
+            languageTag = tag,
+            onResult = { spoken ->
+                isDictating = false
+                inputText = spoken
+                store.translatorDraftText = spoken
+                val activeTo = if (forReverseTarget) (if (sourceLang == "Auto") "English" else sourceLang) else targetLang
+                runTranslation(spoken, activeLang, activeTo)
+            },
+            onError = { err ->
+                // Automatically try Android's native Voice Input popup if inline recognizer returns error
+                runCatching {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak in $activeLang...")
+                    }
+                    systemMicFallbackLauncher.launch(intent)
+                }.onFailure {
+                    isDictating = false
+                    errorMsg = err
+                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchSpeech(reverseConversation)
+        else Toast.makeText(context, "Microphone permission required", Toast.LENGTH_SHORT).show()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { AnuSpeechToDraftHelper.stop() }
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -105,10 +187,19 @@ fun AnuTranslatorDialog(
                 ) {
                     Column {
                         Text("Live Language Interpreter", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("Odia ↔ English / Hindi / Santali voice & text", fontSize = 11.5.sp, color = colors.textSecondary)
+                        Text("Real-time Odia ↔ English / Hindi / Santali", fontSize = 11.5.sp, color = colors.textSecondary)
                     }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { autoSpeak = !autoSpeak }) {
+                            Icon(
+                                if (autoSpeak) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                "Auto speak",
+                                tint = if (autoSpeak) colors.accentPrimary else colors.textSecondary
+                            )
+                        }
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                        }
                     }
                 }
 
@@ -123,10 +214,10 @@ fun AnuTranslatorDialog(
 
                     Box(modifier = Modifier.weight(1f)) {
                         OutlinedButton(onClick = { expandFrom = true }, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-                            Text(sourceLang, fontSize = 12.5.sp)
+                            Text(sourceLang, fontSize = 12.5.sp, maxLines = 1)
                         }
                         DropdownMenu(expanded = expandFrom, onDismissRequest = { expandFrom = false }) {
-                            langs.forEach { l ->
+                            sourceLangs.forEach { l ->
                                 DropdownMenuItem(text = { Text(l) }, onClick = {
                                     sourceLang = l; store.translatorSourceLang = l; expandFrom = false
                                 })
@@ -135,25 +226,45 @@ fun AnuTranslatorDialog(
                     }
 
                     IconButton(onClick = {
-                        val tmp = sourceLang
-                        sourceLang = targetLang
-                        targetLang = tmp
-                        store.translatorSourceLang = sourceLang
-                        store.translatorTargetLang = targetLang
+                        val nextSrc = targetLang
+                        val nextDst = if (sourceLang == "Auto") "English" else sourceLang
+                        sourceLang = nextSrc
+                        targetLang = nextDst
+                        store.translatorSourceLang = nextSrc
+                        store.translatorTargetLang = nextDst
+                        if (translatedText.isNotBlank()) {
+                            val prevOut = translatedText
+                            translatedText = inputText
+                            inputText = prevOut
+                            store.translatorDraftText = prevOut
+                        }
                     }) {
                         Icon(Icons.Rounded.SwapHoriz, "Swap", tint = colors.accentPrimary)
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
                         OutlinedButton(onClick = { expandTo = true }, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-                            Text(targetLang, fontSize = 12.5.sp)
+                            Text(targetLang, fontSize = 12.5.sp, maxLines = 1)
                         }
                         DropdownMenu(expanded = expandTo, onDismissRequest = { expandTo = false }) {
-                            langs.forEach { l ->
+                            targetLangs.forEach { l ->
                                 DropdownMenuItem(text = { Text(l) }, onClick = {
                                     targetLang = l; store.translatorTargetLang = l; expandTo = false
                                 })
                             }
+                        }
+                    }
+                }
+
+                if (targetLang == "Santali" || sourceLang == "Santali") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Santali Script:", fontSize = 11.5.sp, color = colors.textSecondary)
+                        listOf("Ol Chiki", "Roman").forEach { script ->
+                            FilterChip(
+                                selected = santaliScript == script,
+                                onClick = { santaliScript = script },
+                                label = { Text(script, fontSize = 11.sp) }
+                            )
                         }
                     }
                 }
@@ -164,13 +275,25 @@ fun AnuTranslatorDialog(
                         inputText = it
                         store.translatorDraftText = it
                     },
-                    label = { Text("Speak or type text in $sourceLang") },
+                    label = { Text("Speak or type text ($sourceLang)") },
                     minLines = 3,
                     maxLines = 5,
                     shape = RoundedCornerShape(16.dp),
+                    trailingIcon = if (inputText.isNotBlank()) {
+                        {
+                            IconButton(onClick = {
+                                inputText = ""
+                                store.translatorDraftText = ""
+                                translatedText = ""
+                            }) {
+                                Icon(Icons.Rounded.Clear, "Clear", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    } else null,
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // Dual Conversation Voice Buttons + Translate Button
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
@@ -180,78 +303,86 @@ fun AnuTranslatorDialog(
                             } else {
                                 val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                                 if (!hasMic) {
+                                    reverseConversation = false
                                     micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                } else {
-                                    isDictating = true
-                                    val tag = when (sourceLang) {
-                                        "Odia" -> "or-IN"
-                                        "Hindi" -> "hi-IN"
-                                        else -> "en-IN"
-                                    }
-                                    AnuSpeechToDraftHelper.startDictation(
-                                        context = context,
-                                        languageTag = tag,
-                                        onResult = { spoken ->
-                                            isDictating = false
-                                            inputText = spoken
-                                            store.translatorDraftText = spoken
-                                        },
-                                        onError = { err ->
-                                            isDictating = false
-                                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
+                                } else launchSpeech(forReverseTarget = false)
                             }
                         },
                         shape = CircleShape,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(if (isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic, null, modifier = Modifier.size(16.dp))
+                        Icon(
+                            if (isDictating && !reverseConversation) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            null,
+                            tint = if (isDictating && !reverseConversation) Color(0xFFEF4444) else colors.accentPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isDictating) "Listening..." else "Speak", fontSize = 12.sp)
+                        Text(if (isDictating && !reverseConversation) "Listening..." else sourceLang, fontSize = 11.5.sp, maxLines = 1)
                     }
 
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            val txt = inputText.trim()
-                            if (txt.isBlank()) return@Button
-                            val key = store.customGeminiKey.trim()
-                            if (key.isBlank()) {
-                                Toast.makeText(context, "Add Gemini API key in Settings", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            isTranslating = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    AnuTextChatClient.generateReply(
-                                        apiKey = key,
-                                        systemInstruction = "You are a precise bilingual translator. Translate accurately and naturally from $sourceLang into $targetLang. Output ONLY the clean translation.",
-                                        history = emptyList(),
-                                        latestUserPrompt = txt,
-                                        tools = JSONArray(),
-                                        executeTool = { _, _ -> "" }
-                                    )
-                                }
-                                isTranslating = false
-                                res.onSuccess { translated ->
-                                    translatedText = translated.trim()
-                                    AnuSpeechHelper.speak(context, translatedText)
-                                }.onFailure { err ->
-                                    translatedText = "Error: ${err.message}"
-                                }
+                            if (isDictating) {
+                                AnuSpeechToDraftHelper.stop()
+                                isDictating = false
+                            } else {
+                                val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (!hasMic) {
+                                    reverseConversation = true
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else launchSpeech(forReverseTarget = true)
                             }
                         },
-                        enabled = !isTranslating,
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isTranslating) "Translating..." else "Translate & Speak", fontSize = 12.sp, color = Color.White)
+                        Icon(
+                            if (isDictating && reverseConversation) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            null,
+                            tint = if (isDictating && reverseConversation) Color(0xFFEF4444) else colors.accentSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isDictating && reverseConversation) "Listening..." else targetLang, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        val activeFrom = if (reverseConversation) targetLang else sourceLang
+                        val activeTo = if (reverseConversation) (if (sourceLang == "Auto") "English" else sourceLang) else targetLang
+                        runTranslation(inputText, activeFrom, activeTo)
+                    },
+                    enabled = !isTranslating && inputText.isNotBlank(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Translating...", fontSize = 12.5.sp, color = Color.White)
+                    } else {
+                        Icon(Icons.Rounded.Translate, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Translate Now", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (errorMsg.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFEF4444).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(errorMsg, fontSize = 12.sp, color = Color(0xFFEF4444), modifier = Modifier.padding(12.dp))
                     }
                 }
 
                 if (translatedText.isNotBlank()) {
+                    val outLabel = if (reverseConversation) (if (sourceLang == "Auto") "English" else sourceLang) else targetLang
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = colors.inputBackground,
@@ -259,14 +390,21 @@ fun AnuTranslatorDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("$targetLang Translation", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colors.accentPrimary)
-                            Text(translatedText, fontSize = 15.sp, color = colors.textPrimary, lineHeight = 22.sp)
+                            Text("$outLabel Translation", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colors.accentPrimary)
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(translatedText, fontSize = 15.sp, color = colors.textPrimary, lineHeight = 22.sp)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    onClick = { AnuSpeechHelper.speak(context, translatedText) },
+                                    onClick = { AnuSpeechHelper.speak(context, translatedText, forceSpeak = true) },
                                     shape = CircleShape,
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Speak", fontSize = 12.sp) }
+                                OutlinedButton(
+                                    onClick = { AnuSpeechHelper.stop() },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(0.8f)
+                                ) { Text("Stop", fontSize = 12.sp) }
                                 OutlinedButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(translatedText))

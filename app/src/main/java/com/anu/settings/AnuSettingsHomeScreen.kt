@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anu.AnuAppUpdateDialog
 import com.anu.AnuBrowserBridge
 import com.anu.AnuSettingsStore
 import com.anu.BuildConfig
@@ -59,6 +60,11 @@ fun AnuSettingsHomeScreen(
     val orbLabel = store.rememberOrbLabel()
     val userName = store.rememberUserName()
     var searchQuery by remember { mutableStateOf("") }
+    var showAppUpdateDialog by remember { mutableStateOf(false) }
+
+    if (showAppUpdateDialog) {
+        AnuAppUpdateDialog(store = store, onClose = { showAppUpdateDialog = false })
+    }
 
     val searchCatalog = remember(assistantName, memoriesCount) {
         listOf(
@@ -86,6 +92,7 @@ fun AnuSettingsHomeScreen(
             SettingsSearchEntry("Connectors", "GitHub, Notion, Telegram integrations", "System", "connectors github notion telegram api", Icons.Outlined.DeviceHub, SettingsScreenDestination.CONNECTORS),
             SettingsSearchEntry("Event Triggers", "Battery, charger, Wi-Fi & app install voice alerts", "System", "event triggers battery low full wifi bluetooth charger silent", Icons.Outlined.NotificationsActive, SettingsScreenDestination.EVENT_TRIGGERS),
             SettingsSearchEntry("Optional Integrations", "Maps, Places & weather providers", "System", "optional maps places weather geofence", Icons.Outlined.Explore, SettingsScreenDestination.OPTIONAL_PLACES),
+            SettingsSearchEntry("GitHub App Updates", "Check latest GitHub release, changelog & install update", "System", "update github apk version release changelog", Icons.Outlined.SystemUpdate, onCustomClick = { showAppUpdateDialog = true }),
             SettingsSearchEntry("Advanced", "All look & feel, security & system controls", "System", "advanced settings", Icons.Outlined.Tune, SettingsScreenDestination.ADVANCED)
         )
     }
@@ -566,6 +573,16 @@ fun AnuSettingsHomeScreen(
                         subtitle = "Maps, Places & weather providers",
                         onClick = { onNavigate(SettingsScreenDestination.OPTIONAL_PLACES) }
                     )
+                    val remoteBuild = remember(settingsVersion) { store.latestRemoteBuild }
+                    val updateReady = remoteBuild > BuildConfig.CI_BUILD_NUMBER
+                    SettingsItemCard(
+                        icon = Icons.Outlined.SystemUpdate,
+                        title = "GitHub Updates",
+                        subtitle = "Direct releases from GitHub • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
+                        badgeText = if (updateReady) "New Build" else "Check",
+                        badgeColor = if (updateReady) colors.accentPrimary else Color(0xFF10B981),
+                        onClick = { showAppUpdateDialog = true }
+                    )
                 }
             }
 
@@ -577,7 +594,7 @@ fun AnuSettingsHomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "$assistantName v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        text = "$assistantName v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
                         fontSize = 11.5.sp,
                         color = colors.textSecondary
                     )

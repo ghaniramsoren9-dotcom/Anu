@@ -19,6 +19,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+data class AnuCategorizedSession(
+    val sessionId: String,
+    val category: String,
+    val title: String,
+    val updatedAtMillis: Long,
+    val messages: List<ChatMessage>
+)
+
 /** Manages persistent Gemini Live WebSocket session lifecycle across views. */
 object AnuSessionManager {
     private lateinit var app: Application
@@ -28,6 +36,7 @@ object AnuSessionManager {
     val liveMicMuted: StateFlow<Boolean> = _liveMicMuted
     private var client: GeminiLiveClient? = null
     private var audioEngine: AudioEngine? = null
+    @Volatile private var currentSessionId: String = "sess_${System.currentTimeMillis()}"
     @Volatile private var modelSpeaking = false
     @Volatile private var proactivePlaybackOnly = false
     private var initialized = false
@@ -49,11 +58,12 @@ object AnuSessionManager {
         app = application
         if (initialized) return
         initialized = true
+        currentSessionId = "sess_${System.currentTimeMillis()}"
         prefs.edit().putBoolean("active", false).apply()
         val language = runCatching { AnuLanguage.valueOf(prefs.getString("language", AnuLanguage.ODIA.name) ?: AnuLanguage.ODIA.name) }.getOrDefault(AnuLanguage.ODIA)
-        _state.value = AnuUiState(language = language, quote = idleQuotes[language]?.random().orEmpty(), tasks = loadTasks())
+        // Always start a fresh visual chat thread when the app restarts cleanly while keeping categorized history archived in Room.
+        _state.value = AnuUiState(language = language, quote = idleQuotes[language]?.random().orEmpty(), tasks = loadTasks(), chatMessages = emptyList())
         scope.launch { runCatching { repository.allMemoriesFlow.collect { memories -> _state.update { it.copy(memories = memories) } } } }
-        scope.launch { runCatching { repository.allChatMessagesFlow.collect { messages -> _state.update { it.copy(chatMessages = messages) } } } }
     }
 
     fun setLanguage(lang: AnuLanguage) { ensureInitialized(); prefs.edit().putString("language", lang.name).apply(); _state.update { it.copy(language = lang, quote = idleQuotes[lang]?.random().orEmpty()) } }
@@ -193,14 +203,19 @@ object AnuSessionManager {
             ProactiveEventEngine.noteUserActivity()
             val msg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, clean, System.currentTimeMillis())
             _state.update { it.copy(chatMessages = it.chatMessages + msg, error = null, isAnuResponding = true) }
-            scope.launch { repository.saveChatMessage(msg) }
+            val sid = currentSessionId
+            scope.launch {
+                repository.saveChatMessage(msg, sid)
+                recordSessionActivity(sid, msg)
+            }
         } else _state.update { it.copy(error = null, isAnuResponding = true) }
         val key = runCatching { AnuSettingsStore.getInstance(app)?.customGeminiKey?.trim().orEmpty() }.getOrDefault("")
         if (key.isBlank()) {
             if (!proactive) {
                 val msg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, "Please add your Gemini API key in Settings.", System.currentTimeMillis())
                 _state.update { it.copy(chatMessages = it.chatMessages + msg, isAnuResponding = false) }
-                scope.launch { repository.saveChatMessage(msg) }
+                val sid = currentSessionId
+                scope.launch { repository.saveChatMessage(msg, sid) }
             }
             return
         }
@@ -225,10 +240,106 @@ object AnuSessionManager {
     fun restoreChatHistory(messages: List<ChatMessage>) {
         ensureInitialized()
         val clean = messages.filter { it.text.isNotBlank() }
+        val sid = currentSessionId
         scope.launch {
-            repository.clearChatMessages()
-            clean.forEach { repository.saveChatMessage(it) }
+            repository.deleteChatSession(sid)
+            clean.forEach { repository.saveChatMessage(it, sid) }
+            clean.firstOrNull { it.role == ChatRole.USER }?.let { recordSessionActivity(sid, it) }
             _state.update { it.copy(chatMessages = clean, isAnuResponding = false, error = null) }
+        }
+    }
+
+    fun startNewChatSession() {
+        ensureInitialized()
+        currentSessionId = "sess_${System.currentTimeMillis()}"
+        _state.update { it.copy(chatMessages = emptyList(), isAnuResponding = false, error = null) }
+    }
+
+    suspend fun loadCategorizedHistorySessions(): List<AnuCategorizedSession> {
+        ensureInitialized()
+        val store = runCatching { AnuSettingsStore.getInstance(app) }.getOrNull()
+        val allEntities = runCatching { repository.getAllChatEntities() }.getOrDefault(emptyList())
+        if (allEntities.isEmpty()) return emptyList()
+        return allEntities
+            .groupBy { it.sessionId.ifBlank { "default_session" } }
+            .map { (sid, rows) ->
+                val msgs = rows.sortedBy { it.timestamp }.map {
+                    ChatMessage(
+                        id = it.id,
+                        role = when (it.role.uppercase()) {
+                            "USER" -> ChatRole.USER
+                            "SYSTEM" -> ChatRole.SYSTEM
+                            else -> ChatRole.ANU
+                        },
+                        text = it.text,
+                        timestampMillis = it.timestamp
+                    )
+                }
+                val (storedCat, storedTitle, storedTime) = store?.getChatSessionMeta(sid) ?: Triple("General", "", 0L)
+                val firstUser = msgs.firstOrNull { m -> m.role == ChatRole.USER }?.text?.trim().orEmpty()
+                val category = if (sid == "default_session" || storedCat == "General") {
+                    inferCategoryFromMessages(msgs, storedCat)
+                } else storedCat
+                val title = storedTitle.ifBlank {
+                    if (firstUser.isNotBlank()) firstUser.take(52)
+                    else msgs.firstOrNull()?.text?.take(52) ?: "Archived Conversation"
+                }
+                val latestTs = maxOf(storedTime, msgs.maxOfOrNull { it.timestampMillis } ?: 0L)
+                AnuCategorizedSession(sid, category, title, latestTs, msgs)
+            }
+            .sortedByDescending { it.updatedAtMillis }
+    }
+
+    fun openArchivedSession(sessionId: String, messages: List<ChatMessage>) {
+        ensureInitialized()
+        currentSessionId = sessionId.ifBlank { "sess_${System.currentTimeMillis()}" }
+        _state.update { it.copy(chatMessages = messages, isAnuResponding = false, error = null) }
+    }
+
+    fun deleteArchivedSession(sessionId: String) {
+        ensureInitialized()
+        scope.launch {
+            repository.deleteChatSession(sessionId)
+            runCatching { AnuSettingsStore.getInstance(app).deleteChatSessionMeta(sessionId) }
+            if (currentSessionId == sessionId) {
+                _state.update { it.copy(chatMessages = emptyList(), isAnuResponding = false) }
+            }
+        }
+    }
+
+    private fun inferCategoryFromMessages(messages: List<ChatMessage>, fallback: String = "General"): String {
+        val sample = messages.take(4).joinToString(" ") { it.text }.lowercase()
+        return when {
+            sample.contains("kotlin") || sample.contains("python") || sample.contains("code") ||
+                sample.contains("bug") || sample.contains("error") || sample.contains("function") ||
+                sample.contains("api") || sample.contains("gradle") -> "Coding & Tech"
+            sample.contains("youtube") || sample.contains("thumbnail") || sample.contains("hook") ||
+                sample.contains("script") || sample.contains("seo") || sample.contains("video") -> "Creator & YouTube"
+            sample.contains("study") || sample.contains("formula") || sample.contains("physics") ||
+                sample.contains("math") || sample.contains("explain") || sample.contains("exam") ||
+                sample.contains("solve") || sample.contains("ଗଣିତ") || sample.contains("ପାଠ") -> "Study & Learning"
+            sample.contains("search") || sample.contains("news") || sample.contains("weather") ||
+                sample.contains("wikipedia") || sample.contains("research") -> "Research & Web"
+            sample.contains("reminder") || sample.contains("alarm") || sample.contains("call") ||
+                sample.contains("timer") || sample.contains("email") || sample.contains("ଗୀତ") -> "Voice & Daily"
+            else -> fallback.ifBlank { "General" }
+        }
+    }
+
+    private fun recordSessionActivity(sessionId: String, msg: ChatMessage) {
+        runCatching {
+            val store = AnuSettingsStore.getInstance(app)
+            val existing = store.getChatSessionMeta(sessionId)
+            val subCat = when (store.activeChatSubAgent) {
+                "Coder", "Coder (Custom)" -> "Coding & Tech"
+                "YouTube Creator" -> "Creator & YouTube"
+                "Study Tutor" -> "Study & Learning"
+                "Researcher" -> "Research & Web"
+                else -> inferCategoryFromMessages(listOf(msg), "General")
+            }
+            val finalCat = if (existing.second.isNotBlank() && existing.first != "General") existing.first else subCat
+            val title = if (msg.role == ChatRole.USER) msg.text.trim().take(52) else existing.second.ifBlank { "Conversation" }
+            store.recordChatSessionMeta(sessionId, finalCat, title, msg.text.trim().take(110), msg.timestampMillis)
         }
     }
 
@@ -260,15 +371,17 @@ object AnuSessionManager {
         if (clean.isBlank()) return
         ProactiveEventEngine.noteUserActivity()
         val userMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, clean, System.currentTimeMillis())
+        val sid = currentSessionId
         val snapshotHistory = _state.value.chatMessages
         _state.update { it.copy(chatMessages = it.chatMessages + userMsg, error = null, isAnuResponding = true) }
         scope.launch(Dispatchers.IO) {
-            repository.saveChatMessage(userMsg)
+            repository.saveChatMessage(userMsg, sid)
+            recordSessionActivity(sid, userMsg)
             val reminderReply = AnuReminderCommand.trySchedule(app, clean)
             if (reminderReply != null) {
                 val replyText = "Reminder set: $clean"
                 val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
-                repository.saveChatMessage(replyMsg)
+                repository.saveChatMessage(replyMsg, sid)
                 _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
                 if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
                     AnuSpeechHelper.speak(app, replyText)
@@ -296,7 +409,7 @@ object AnuSessionManager {
                 runCatching { latch.await(60, java.util.concurrent.TimeUnit.SECONDS) }
                 if (coderReply.isNotBlank()) {
                     val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, coderReply, System.currentTimeMillis())
-                    repository.saveChatMessage(replyMsg)
+                    repository.saveChatMessage(replyMsg, sid)
                     _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
                     if (settings.chatVoiceReplyEnabled) AnuSpeechHelper.speak(app, coderReply)
                     return@launch
@@ -316,7 +429,7 @@ object AnuSessionManager {
                 ).getOrElse { err -> "Could not reply right now: ${err.message ?: "unknown error"}" }
             }
             val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
-            repository.saveChatMessage(replyMsg)
+            repository.saveChatMessage(replyMsg, sid)
             _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
             if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
                 AnuSpeechHelper.speak(app, replyText)
@@ -326,17 +439,25 @@ object AnuSessionManager {
 
     fun regenerateLastResponse() {
         ensureInitialized()
+        val lastUser = _state.value.chatMessages.lastOrNull { it.role == ChatRole.USER } ?: return
+        regenerateForUserMessage(lastUser.id)
+    }
+
+    fun regenerateForUserMessage(messageId: String) {
+        ensureInitialized()
         val msgs = _state.value.chatMessages
-        val lastUserIdx = msgs.indexOfLast { it.role == ChatRole.USER }
-        if (lastUserIdx < 0) return
-        val lastUserPrompt = msgs[lastUserIdx].text.removePrefix("You:").trim()
-        if (lastUserPrompt.isBlank()) return
-        val kept = msgs.take(lastUserIdx)
+        val targetIdx = msgs.indexOfFirst { it.id == messageId && it.role == ChatRole.USER }
+            .takeIf { it >= 0 } ?: msgs.indexOfLast { it.role == ChatRole.USER }
+        if (targetIdx < 0) return
+        val promptText = msgs[targetIdx].text.removePrefix("You:").trim()
+        if (promptText.isBlank()) return
+        val kept = msgs.take(targetIdx)
+        val sid = currentSessionId
         scope.launch(Dispatchers.IO) {
-            repository.clearChatMessages()
-            kept.forEach { repository.saveChatMessage(it) }
+            repository.deleteChatSession(sid)
+            kept.forEach { repository.saveChatMessage(it, sid) }
             _state.update { it.copy(chatMessages = kept) }
-            sendSmartChat(lastUserPrompt)
+            sendSmartChat(promptText)
         }
     }
 
@@ -350,9 +471,13 @@ object AnuSessionManager {
         ProactiveEventEngine.noteUserActivity()
         val cleanPrompt = prompt.trim()
         val userText = if (cleanPrompt.isBlank()) "[Attachment: $name]" else "[Attachment: $name]\n$cleanPrompt"
+        val sid = currentSessionId
         val userMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, userText, System.currentTimeMillis())
         _state.update { it.copy(chatMessages = it.chatMessages + userMsg, error = null, isAnuResponding = true) }
-        scope.launch { repository.saveChatMessage(userMsg) }
+        scope.launch {
+            repository.saveChatMessage(userMsg, sid)
+            recordSessionActivity(sid, userMsg)
+        }
 
         val apiKey = runCatching { AnuSettingsStore.getInstance(app).customGeminiKey.trim() }.getOrDefault("")
         val instruction = if (cleanPrompt.isBlank()) {
@@ -363,7 +488,7 @@ object AnuSessionManager {
         GeminiVisionClient(apiKey).analyze(bytes, mimeType, instruction, object : GeminiVisionClient.Callback {
             override fun onSuccess(text: String) {
                 val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, text, System.currentTimeMillis())
-                scope.launch { repository.saveChatMessage(replyMsg) }
+                scope.launch { repository.saveChatMessage(replyMsg, sid) }
                 _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
                 if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
                     AnuSpeechHelper.speak(app, text)
@@ -372,12 +497,29 @@ object AnuSessionManager {
 
             override fun onError(message: String) {
                 val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, "Could not analyze $name: $message", System.currentTimeMillis())
-                scope.launch { repository.saveChatMessage(replyMsg) }
+                scope.launch { repository.saveChatMessage(replyMsg, sid) }
                 _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
             }
         })
     }
-    fun clearChatHistory() { ensureInitialized(); scope.launch { repository.clearChatMessages() }; _state.update { it.copy(chatMessages = emptyList()) } }
+    fun clearChatHistory() {
+        ensureInitialized()
+        val sid = currentSessionId
+        scope.launch {
+            repository.deleteChatSession(sid)
+            runCatching { AnuSettingsStore.getInstance(app).deleteChatSessionMeta(sid) }
+        }
+        _state.update { it.copy(chatMessages = emptyList()) }
+    }
+
+    fun clearAllArchivedChats() {
+        ensureInitialized()
+        scope.launch {
+            repository.clearChatMessages()
+            runCatching { AnuSettingsStore.getInstance(app).chatSessionMetaJson = "{}" }
+        }
+        _state.update { it.copy(chatMessages = emptyList()) }
+    }
     fun dismissError() { ensureInitialized(); _state.update { it.copy(error = null) } }
 
     private fun currentAssistantName(): String =
@@ -497,8 +639,9 @@ object AnuSessionManager {
             }
             override fun onUserText(text: String) {
                 if (!isCurrentSession()) return; val clean = text.removePrefix("You:").removePrefix("You :").trim(); if (clean.isBlank()) return; ProactiveEventEngine.noteUserActivity(); val last = _state.value.chatMessages.lastOrNull()
-                if (last != null && last.id == currentUserId && last.role == ChatRole.USER) { val updated = last.copy(text = clean); _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated) }; scope.launch { repository.updateChatMessage(updated) } }
-                else { val id = UUID.randomUUID().toString(); currentUserId = id; val msg = ChatMessage(id, ChatRole.USER, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg) } }
+                val sid = currentSessionId
+                if (last != null && last.id == currentUserId && last.role == ChatRole.USER) { val updated = last.copy(text = clean); _state.update { s -> s.copy(chatMessages = s.chatMessages.dropLast(1) + updated) }; scope.launch { repository.updateChatMessage(updated, sid); recordSessionActivity(sid, updated) } }
+                else { val id = UUID.randomUUID().toString(); currentUserId = id; val msg = ChatMessage(id, ChatRole.USER, clean, System.currentTimeMillis()); _state.update { s -> s.copy(chatMessages = s.chatMessages + msg) }; scope.launch { repository.saveChatMessage(msg, sid); recordSessionActivity(sid, msg) } }
             }
             override fun onModelText(text: String) {
                 if (!isCurrentSession()) return
@@ -509,6 +652,7 @@ object AnuSessionManager {
                     else -> rawChunk
                 }
                 if (clean.isBlank()) return
+                val sid = currentSessionId
                 val last = _state.value.chatMessages.lastOrNull()
                 if (last != null && last.id == currentAnuId && last.role == ChatRole.ANU) {
                     val updated = last.copy(text = java.text.Normalizer.normalize(last.text + clean, java.text.Normalizer.Form.NFC))
@@ -519,7 +663,7 @@ object AnuSessionManager {
                             visionDescription = if (s.isVisionActive) updated.text else s.visionDescription
                         )
                     }
-                    scope.launch { repository.updateChatMessage(updated) }
+                    scope.launch { repository.updateChatMessage(updated, sid) }
                 } else {
                     val trimmedFirst = clean.trimStart()
                     if (trimmedFirst.isBlank()) return
@@ -532,7 +676,7 @@ object AnuSessionManager {
                             visionDescription = if (s.isVisionActive) trimmedFirst else s.visionDescription
                         )
                     }
-                    scope.launch { repository.saveChatMessage(msg) }
+                    scope.launch { repository.saveChatMessage(msg, sid) }
                 }
             }
             override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (recordingPausedForEcho && prefs.getBoolean("active", false) && !proactivePlaybackOnly && !_liveMicMuted.value) { recordingPausedForEcho = false; audioEngine?.startRecording() } else { recordingPausedForEcho = false }; _state.update { it.copy(connectionState = if (!prefs.getBoolean("active", false)) ConnectionState.DISCONNECTED else if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
@@ -727,7 +871,7 @@ object AnuSessionManager {
             "Researcher" -> "\nACTIVE SPECIALIST AGENT: Deep Web & Document Research Analyst. Cite clear facts and summaries."
             else -> ""
         }
-        return "You are $assistantName, a proactive personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt$subAgentPrompt\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Keep spoken responses natural and concise after successful actions, e.g. acknowledge what was actually completed.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n\n${conversationContext()}"
+        return "You are $assistantName, a brilliant, warm, expressive, and resourceful personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt$subAgentPrompt\n\nCONVERSATION, CREATIVITY & LENGTH RULES:\n- CAN-DO CREATIVE ATTITUDE: Never give robotic refusals like 'I cannot sing', 'ମୁଁ ଗୀତ ଗାଇପାରେ ନାହିଁ', or 'As an AI I cannot...'. Always say yes cheerfully and fulfill every creative request directly.\n- SINGING SONGS, BHAJANS & POETRY: Whenever the user asks you to sing a song (e.g., 'ଗୀତ ଗାଇ ଦିଅ', 'sing a song', bhajan, lullaby, rap, poem), IMMEDIATELY sing/perform expressive, rhythmic lyrics with verses, chorus, musical melody feel (in Live Voice sing rhythmically with warmth; in Chat present expressive singable stanzas/verses). After performing, you may also offer to open a music app if they want.\n- ADAPTIVE ANSWER LENGTH: Match what the user asks! Keep quick greetings warm and crisp, and whenever the user asks for detailed, in-depth, long-form, complete, full explanation, story, script, or essay ('ଲମ୍ବା କହ', 'detail ରେ ବୁଝାଅ', 'long answer', 'ବିସ୍ତାରରେ କୁହ'), deliver a thorough, comprehensive, rich multi-section long-form answer without cutting it short.\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Be natural, warm, and thorough where appropriate after successful actions.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n\n${conversationContext()}"
     }
 
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =

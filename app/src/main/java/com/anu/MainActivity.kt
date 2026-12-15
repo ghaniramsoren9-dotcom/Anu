@@ -12,6 +12,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import android.graphics.Bitmap
@@ -50,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -1051,6 +1053,7 @@ private fun anuSendAttachments(
 // 2. CHAT WITH ANU SCREEN
 // -------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnuChatScreen(
     state: AnuUiState,
@@ -1062,7 +1065,11 @@ fun AnuChatScreen(
     onOpenDocuments: (() -> Unit)? = null,
     onToggleSpeakerMuted: ((Boolean) -> Unit)? = null,
     onSaveMemory: (String) -> Unit = { AnuSessionManager.addMemory(it) },
-    onRegenerate: () -> Unit = { AnuSessionManager.regenerateLastResponse() }
+    onRegenerate: () -> Unit = { AnuSessionManager.regenerateLastResponse() },
+    onRegenerateMessage: (String) -> Unit = { msgId -> AnuSessionManager.regenerateForUserMessage(msgId) },
+    onNewChat: () -> Unit = { AnuSessionManager.startNewChatSession() },
+    onOpenArchivedSession: (String, List<ChatMessage>) -> Unit = { sid, msgs -> AnuSessionManager.openArchivedSession(sid, msgs) },
+    onDeleteArchivedSession: (String) -> Unit = { sid -> AnuSessionManager.deleteArchivedSession(sid) }
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
@@ -1070,6 +1077,7 @@ fun AnuChatScreen(
     var isDictating by remember { mutableStateOf(false) }
     var showChatHistoryDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showUploadOptionsSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val dictateMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1101,31 +1109,50 @@ fun AnuChatScreen(
     val isSpeakingNow by AnuSpeechHelper.isSpeaking.collectAsState()
     val assistantName = settingsStore.rememberAssistantName()
     val listState = rememberLazyListState()
-    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            val draftDir = java.io.File(context.filesDir, "chat_draft_files").apply { mkdirs() }
-            val existing = selectedAttachments.map { it.name }.toSet()
-            val added = uris.mapNotNull { pickedUri ->
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(pickedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                val dispName = anuAttachmentName(context, pickedUri)
-                val mime = context.contentResolver.getType(pickedUri) ?: "application/octet-stream"
-                val finalUri = runCatching {
-                    val safeName = dispName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "attachment_${System.currentTimeMillis()}" }
-                    val target = java.io.File(draftDir, "${System.currentTimeMillis()}_$safeName")
-                    context.contentResolver.openInputStream(pickedUri)?.use { inp ->
-                        target.outputStream().use { out -> inp.copyTo(out) }
-                    }
-                    if (target.exists() && target.length() > 0L) Uri.fromFile(target) else pickedUri
-                }.getOrDefault(pickedUri)
-                if (dispName !in existing || finalUri.toString() !in selectedAttachments.map { it.uri.toString() }) {
-                    AnuChatAttachment(finalUri, dispName, mime)
-                } else null
+    fun appendPickedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val draftDir = java.io.File(context.filesDir, "chat_draft_files").apply { mkdirs() }
+        val existing = selectedAttachments.map { it.name }.toSet()
+        val added = uris.mapNotNull { pickedUri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(pickedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val updated = selectedAttachments + added
-            selectedAttachments = updated
-            syncAttachmentDraft(updated)
+            val dispName = anuAttachmentName(context, pickedUri)
+            val mime = context.contentResolver.getType(pickedUri) ?: "application/octet-stream"
+            val finalUri = runCatching {
+                val safeName = dispName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "attachment_${System.currentTimeMillis()}" }
+                val target = java.io.File(draftDir, "${System.currentTimeMillis()}_$safeName")
+                context.contentResolver.openInputStream(pickedUri)?.use { inp ->
+                    target.outputStream().use { out -> inp.copyTo(out) }
+                }
+                if (target.exists() && target.length() > 0L) Uri.fromFile(target) else pickedUri
+            }.getOrDefault(pickedUri)
+            if (dispName !in existing || finalUri.toString() !in selectedAttachments.map { it.uri.toString() }) {
+                AnuChatAttachment(finalUri, dispName, mime)
+            } else null
+        }
+        val updated = selectedAttachments + added
+        selectedAttachments = updated
+        syncAttachmentDraft(updated)
+    }
+
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        appendPickedUris(uris)
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
+        appendPickedUris(uris)
+    }
+    val cameraAttachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) {
+            val draftDir = java.io.File(context.filesDir, "chat_draft_files").apply { mkdirs() }
+            val file = java.io.File(draftDir, "camera_${System.currentTimeMillis()}.jpg")
+            runCatching {
+                file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
+                val att = AnuChatAttachment(Uri.fromFile(file), file.name, "image/jpeg")
+                val updated = selectedAttachments + att
+                selectedAttachments = updated
+                syncAttachmentDraft(updated)
+            }
         }
     }
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -1272,6 +1299,11 @@ fun AnuChatScreen(
                     onDismissRequest = { showMenu = false },
                     modifier = Modifier.background(colors.cardBackground)
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("New Chat (+)", color = colors.textPrimary, fontWeight = FontWeight.Medium) },
+                        onClick = { showMenu = false; onNewChat() },
+                        leadingIcon = { Icon(Icons.Rounded.AddComment, null, tint = colors.accentPrimary) }
+                    )
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -1490,12 +1522,14 @@ fun AnuChatScreen(
                                     Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
-                                        Text(
-                                            text = cleanText,
-                                            fontSize = 14.sp,
-                                            color = Color.White,
-                                            lineHeight = 20.sp
-                                        )
+                                        SelectionContainer {
+                                            Text(
+                                                text = cleanText,
+                                                fontSize = 14.sp,
+                                                color = Color.White,
+                                                lineHeight = 20.sp
+                                            )
+                                        }
                                         Spacer(Modifier.height(4.dp))
                                         Row(
                                             modifier = Modifier.align(Alignment.End),
@@ -1516,6 +1550,20 @@ fun AnuChatScreen(
                                         }
                                     }
                                 }
+                                AnuMessageActionStrip(
+                                    text = cleanText,
+                                    isSpeakingNow = isSpeakingNow,
+                                    showRegenerate = !state.isAnuResponding,
+                                    onSpeakToggle = {
+                                        if (isSpeakingNow) AnuSpeechHelper.stop()
+                                        else AnuSpeechHelper.speak(context, cleanText, forceSpeak = true)
+                                    },
+                                    onPinMemory = { onSaveMemory(cleanText.take(300)) },
+                                    onRegenerate = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRegenerateMessage(msg.id)
+                                    }
+                                )
                             }
                             Spacer(Modifier.width(8.dp))
                             // User avatar
@@ -1619,20 +1667,16 @@ fun AnuChatScreen(
                                         )
                                     }
                                 }
-                                val isLastAnu = msg.id == displayMessages.lastOrNull { it.role == ChatRole.ANU }?.id
                                 AnuMessageActionStrip(
                                     text = cleanText,
                                     isSpeakingNow = isSpeakingNow,
-                                    showRegenerate = isLastAnu && !state.isAnuResponding,
+                                    showRegenerate = false,
                                     onSpeakToggle = {
                                         if (isSpeakingNow) AnuSpeechHelper.stop()
-                                        else AnuSpeechHelper.speak(context, cleanText)
+                                        else AnuSpeechHelper.speak(context, cleanText, forceSpeak = true)
                                     },
                                     onPinMemory = { onSaveMemory(cleanText.take(300)) },
-                                    onRegenerate = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onRegenerate()
-                                    }
+                                    onRegenerate = {}
                                 )
                             }
                         }
@@ -1819,16 +1863,92 @@ fun AnuChatScreen(
                 }
             }
 
-            // Attachment button (the separate chat microphone is intentionally removed).
+            // Attachment button opens categorized Upload Options sheet
             Surface(
                 shape = CircleShape,
                 color = glassSurface,
                 border = BorderStroke(1.dp, glassBorder),
-                modifier = Modifier.size(52.dp).clickable { attachmentPicker.launch(arrayOf("*/*")) }
+                modifier = Modifier.size(52.dp).clickable { showUploadOptionsSheet = true }
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.AttachFile, "Add attachment", tint = colors.accentPrimary, modifier = Modifier.size(22.dp))
                 }
+            }
+        }
+    }
+
+    if (showUploadOptionsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showUploadOptionsSheet = false },
+            containerColor = colors.cardBackground
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Upload & Attach to $assistantName", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text("Choose photos, camera, documents, code, audio, video, or any file", fontSize = 12.sp, color = colors.textSecondary)
+
+                @Composable
+                fun uploadOptionCard(icon: ImageVector, title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showUploadOptionsSheet = false
+                            onClick()
+                        }
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                                Text(subtitle, fontSize = 11.sp, color = colors.textSecondary)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                uploadOptionCard(Icons.Rounded.PhotoLibrary, "Photos & Gallery", "Upload images, screenshots & notes", Color(0xFF8B5CF6)) {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                uploadOptionCard(Icons.Rounded.PhotoCamera, "Camera Snapshot", "Capture a fresh photo now", Color(0xFFEC4899)) {
+                    cameraAttachLauncher.launch(null)
+                }
+                uploadOptionCard(Icons.Rounded.Description, "Documents (PDF, DOC, TXT, CSV)", "Read & summarize multi-page documents", Color(0xFF2563EB)) {
+                    attachmentPicker.launch(arrayOf(
+                        "application/pdf",
+                        "text/*",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    ))
+                }
+                uploadOptionCard(Icons.Rounded.Code, "Code & Data Files", "JSON, Kotlin, Python, HTML, XML, Markdown", Color(0xFF10B981)) {
+                    attachmentPicker.launch(arrayOf("text/*", "application/json", "application/xml"))
+                }
+                uploadOptionCard(Icons.Rounded.PermMedia, "Audio & Video Files", "Voice clips, songs & video files", Color(0xFFF59E0B)) {
+                    attachmentPicker.launch(arrayOf("audio/*", "video/*"))
+                }
+                uploadOptionCard(Icons.Rounded.FolderOpen, "All Files (Browse Device)", "Pick any ZIP, APK, document or file", colors.accentPrimary) {
+                    attachmentPicker.launch(arrayOf("*/*"))
+                }
+                if (onOpenDocuments != null) {
+                    uploadOptionCard(Icons.Rounded.LibraryBooks, "Anu Saved Documents Vault", "Open previously uploaded files", colors.accentSecondary) {
+                        onOpenDocuments()
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
             }
         }
     }
@@ -1838,8 +1958,15 @@ fun AnuChatScreen(
             messages = state.chatMessages,
             assistantName = assistantName,
             onDismiss = { showChatHistoryDialog = false },
+            onResumeSession = { sid, msgs ->
+                onOpenArchivedSession(sid, msgs)
+                showChatHistoryDialog = false
+            },
+            onDeleteSession = { sid ->
+                onDeleteArchivedSession(sid)
+            },
             onClear = {
-                onClearChat()
+                AnuSessionManager.clearAllArchivedChats()
                 showChatHistoryDialog = false
             }
         )
@@ -2019,18 +2146,53 @@ fun AnuChatHistoryDialog(
     messages: List<ChatMessage>,
     assistantName: String = "Anu",
     onDismiss: () -> Unit,
+    onResumeSession: (String, List<ChatMessage>) -> Unit = { _, _ -> },
+    onDeleteSession: (String) -> Unit = {},
     onClear: () -> Unit
 ) {
+    val colors = LocalAnuColors.current
     var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var sessions by remember { mutableStateOf<List<AnuCategorizedSession>>(emptyList()) }
+    var loadingSessions by remember { mutableStateOf(true) }
+    var expandedSessionId by remember { mutableStateOf<String?>(null) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     var copiedMsgId by remember { mutableStateOf<String?>(null) }
     var showConfirmClear by remember { mutableStateOf(false) }
 
-    val filteredMessages = remember(messages, searchQuery) {
-        val orderedMessages = messages.sortedBy { it.timestampMillis }
-        if (searchQuery.isBlank()) orderedMessages
-        else orderedMessages.filter { it.text.contains(searchQuery, ignoreCase = true) }
+    LaunchedEffect(messages.size) {
+        loadingSessions = true
+        val loaded = withContext(Dispatchers.IO) {
+            AnuSessionManager.loadCategorizedHistorySessions()
+        }
+        sessions = loaded
+        if (expandedSessionId == null) {
+            expandedSessionId = loaded.firstOrNull()?.sessionId
+        }
+        loadingSessions = false
+    }
+
+    val categories = remember(sessions) {
+        val dynamicCats = sessions.map { it.category }.distinct()
+        val preset = listOf("All", "General", "Study & Learning", "Coding & Tech", "Creator & YouTube", "Research & Web", "Voice & Daily")
+        (preset + dynamicCats).distinct()
+    }
+
+    val filteredSessions = remember(sessions, selectedCategory, searchQuery) {
+        sessions.filter { sess ->
+            val catOk = selectedCategory == "All" || sess.category == selectedCategory
+            val q = searchQuery.trim()
+            val queryOk = q.isBlank() ||
+                sess.title.contains(q, ignoreCase = true) ||
+                sess.category.contains(q, ignoreCase = true) ||
+                sess.messages.any { it.text.contains(q, ignoreCase = true) }
+            catOk && queryOk
+        }
+    }
+
+    val totalSavedMessages = remember(sessions, messages) {
+        maxOf(messages.size, sessions.sumOf { it.messages.size })
     }
 
     val timeFormatter = remember {
@@ -2044,16 +2206,16 @@ fun AnuChatHistoryDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = AnuCardSurface,
-                border = BorderStroke(1.dp, AnuBorder),
+                color = colors.cardBackground,
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.88f)
+                    .fillMaxHeight(0.90f)
             ) {
                 Column(
                     modifier = Modifier
@@ -2071,13 +2233,13 @@ fun AnuChatHistoryDialog(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(AnuLavenderBg),
+                                    .background(colors.chipBackground),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.History,
                                     contentDescription = null,
-                                    tint = AnuPrimary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -2085,29 +2247,29 @@ fun AnuChatHistoryDialog(
                             Column {
                                 Text(
                                     text = "Chat History (ଚାଟ୍ ଇତିହାସ)",
-                                    fontSize = 17.sp,
+                                    fontSize = 16.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AnuTextDark
+                                    color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "${messages.size} total messages in memory",
-                                    fontSize = 11.5.sp,
-                                    color = AnuTextMuted
+                                    text = "${sessions.size} categorized chats • $totalSavedMessages messages saved",
+                                    fontSize = 11.sp,
+                                    color = colors.textSecondary
                                 )
                             }
                         }
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = AnuTextMuted)
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = colors.textSecondary)
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     // Search box
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AnuBackground,
-                        border = BorderStroke(1.dp, AnuBorder),
+                        shape = CircleShape,
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(42.dp)
@@ -2115,40 +2277,70 @@ fun AnuChatHistoryDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Outlined.Search,
                                 contentDescription = null,
-                                tint = AnuTextMuted,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Box(modifier = Modifier.weight(1f)) {
                                 if (searchQuery.isEmpty()) {
-                                    Text("Search conversation...", fontSize = 13.sp, color = AnuTextMuted)
+                                    Text("Search chats & categories...", fontSize = 13.sp, color = colors.textSecondary)
                                 }
                                 BasicTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
-                                    textStyle = TextStyle(fontSize = 13.sp, color = AnuTextDark),
+                                    textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
                                     singleLine = true,
-                                    cursorBrush = SolidColor(AnuPrimary),
+                                    cursorBrush = SolidColor(colors.accentPrimary),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
-                                    Icon(Icons.Filled.Close, "Clear", tint = AnuTextMuted, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Filled.Close, "Clear", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
                                 }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // Category filter pills
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(categories) { cat ->
+                            val selected = selectedCategory == cat
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) colors.accentPrimary else colors.inputBackground,
+                                border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.cardBorder),
+                                modifier = Modifier.clickable { selectedCategory = cat }
+                            ) {
+                                Text(
+                                    text = cat,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else colors.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
                             }
                         }
                     }
 
                     Spacer(Modifier.height(10.dp))
 
-                    if (filteredMessages.isEmpty()) {
+                    if (loadingSessions) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+                        }
+                    } else if (filteredSessions.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -2156,9 +2348,9 @@ fun AnuChatHistoryDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (searchQuery.isBlank()) "No conversation history yet." else "No messages match '$searchQuery'",
+                                text = if (searchQuery.isBlank()) "No saved conversations in $selectedCategory yet." else "No chats match '$searchQuery'",
                                 fontSize = 13.sp,
-                                color = AnuTextMuted
+                                color = colors.textSecondary
                             )
                         }
                     } else {
@@ -2166,65 +2358,126 @@ fun AnuChatHistoryDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(filteredMessages, key = { it.id }) { msg ->
-                                val isUser = msg.role == ChatRole.USER
-                                val clean = msg.text.removePrefix("You:").removePrefix("You :").trim()
-                                val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
+                            items(filteredSessions, key = { it.sessionId }) { session ->
+                                val isExpanded = expandedSessionId == session.sessionId
+                                val dateStr = runCatching { timeFormatter.format(Date(session.updatedAtMillis)) }.getOrDefault("")
 
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isUser) AnuLavenderBg.copy(alpha = 0.6f) else AnuBackground,
-                                    border = BorderStroke(0.5.dp, AnuBorder),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = colors.inputBackground,
+                                    border = BorderStroke(1.dp, if (isExpanded) colors.accentPrimary.copy(alpha = 0.45f) else colors.cardBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { expandedSessionId = if (isExpanded) null else session.sessionId },
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isUser) AnuPrimary else AnuSecondary
-                                                ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = colors.accentPrimary.copy(alpha = 0.14f)
+                                                    ) {
+                                                        Text(
+                                                            text = session.category,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = colors.accentPrimary,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
                                                     Text(
-                                                        text = if (isUser) "You" else "$assistantName ✨",
+                                                        text = "${session.messages.size} msgs • $dateStr",
                                                         fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        color = colors.textSecondary
                                                     )
                                                 }
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(text = time, fontSize = 10.sp, color = AnuTextMuted)
-                                            }
-
-                                            IconButton(
-                                                onClick = {
-                                                    clipboardManager.setText(AnnotatedString(clean))
-                                                    copiedMsgId = msg.id
-                                                },
-                                                modifier = Modifier.size(24.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (copiedMsgId == msg.id) Icons.Filled.Check else Icons.Outlined.ContentCopy,
-                                                    contentDescription = "Copy",
-                                                    tint = if (copiedMsgId == msg.id) AnuStatusGreen else AnuTextMuted,
-                                                    modifier = Modifier.size(14.dp)
+                                                Text(
+                                                    text = session.title,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            Icon(
+                                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                contentDescription = "Expand",
+                                                tint = colors.textSecondary
+                                            )
                                         }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = clean,
-                                            fontSize = 13.sp,
-                                            color = AnuTextDark,
-                                            lineHeight = 18.sp
-                                        )
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { onResumeSession(session.sessionId, session.messages) },
+                                                shape = CircleShape,
+                                                modifier = Modifier.weight(1f).height(34.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Open in Chat", fontSize = 11.sp)
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    onDeleteSession(session.sessionId)
+                                                    sessions = sessions.filterNot { it.sessionId == session.sessionId }
+                                                },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.Delete, "Delete session", tint = Color(0xFFEF4444), modifier = Modifier.size(17.dp))
+                                            }
+                                        }
+
+                                        if (isExpanded) {
+                                            HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f))
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                session.messages.takeLast(12).forEach { msg ->
+                                                    val isUser = msg.role == ChatRole.USER
+                                                    val clean = msg.text.removePrefix("You:").removePrefix("You :").trim()
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = if (isUser) colors.accentPrimary.copy(alpha = 0.12f) else colors.cardBackground,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text(
+                                                                    text = if (isUser) "You" else "$assistantName ✨",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = if (isUser) colors.accentPrimary else colors.accentSecondary
+                                                                )
+                                                                Icon(
+                                                                    imageVector = if (copiedMsgId == msg.id) Icons.Filled.Check else Icons.Outlined.ContentCopy,
+                                                                    contentDescription = "Copy",
+                                                                    tint = if (copiedMsgId == msg.id) Color(0xFF10B981) else colors.textSecondary,
+                                                                    modifier = Modifier.size(14.dp).clickable {
+                                                                        clipboardManager.setText(AnnotatedString(clean))
+                                                                        copiedMsgId = msg.id
+                                                                    }
+                                                                )
+                                                            }
+                                                            SelectionContainer {
+                                                                Text(clean, fontSize = 12.sp, color = colors.textPrimary, lineHeight = 17.sp)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2233,22 +2486,23 @@ fun AnuChatHistoryDialog(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Bottom actions: Share & Clear
+                    // Bottom actions: Export Archive & Clear All
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
-                                if (messages.isNotEmpty()) {
-                                    val full = messages.joinToString("\n\n") { msg ->
+                                val allMsgs = sessions.flatMap { it.messages }.ifEmpty { messages }
+                                if (allMsgs.isNotEmpty()) {
+                                    val full = allMsgs.joinToString("\n\n") { msg ->
                                         val who = if (msg.role == ChatRole.USER) "You" else assistantName
                                         val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
                                         "[$who - $time]\n${msg.text}"
                                     }
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "$assistantName Chat History")
+                                        putExtra(Intent.EXTRA_SUBJECT, "$assistantName Chat History Archive")
                                         putExtra(Intent.EXTRA_TEXT, full)
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Share Chat History"))
@@ -2256,11 +2510,11 @@ fun AnuChatHistoryDialog(
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, AnuBorder)
+                            border = BorderStroke(1.dp, colors.cardBorder)
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = AnuPrimary)
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.accentPrimary)
                             Spacer(Modifier.width(6.dp))
-                            Text("Export", fontSize = 12.5.sp, color = AnuPrimary)
+                            Text("Export All", fontSize = 12.5.sp, color = colors.accentPrimary)
                         }
 
                         Button(
@@ -2271,7 +2525,7 @@ fun AnuChatHistoryDialog(
                         ) {
                             Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFDC2626))
                             Spacer(Modifier.width(6.dp))
-                            Text("Clear All", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                            Text("Clear Archive", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -2282,8 +2536,8 @@ fun AnuChatHistoryDialog(
     if (showConfirmClear) {
         AlertDialog(
             onDismissRequest = { showConfirmClear = false },
-            title = { Text("Clear Chat History?", color = AnuTextDark, fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to permanently clear all messages from private local storage? This cannot be undone.", color = AnuTextMuted) },
+            title = { Text("Clear All Categorized Chats?", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to permanently clear all archived conversations from local storage? This cannot be undone.", color = colors.textSecondary) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -2296,10 +2550,10 @@ fun AnuChatHistoryDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmClear = false }) {
-                    Text("Cancel", color = AnuTextDark)
+                    Text("Cancel", color = colors.textPrimary)
                 }
             },
-            containerColor = AnuCardSurface
+            containerColor = colors.cardBackground
         )
     }
 }
