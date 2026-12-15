@@ -375,19 +375,10 @@ internal fun AnuNotificationsHubDialog(
     val colors = LocalAnuColors.current
     val context = LocalContext.current
     val version by store.stateVersion.collectAsState()
-    val hasListener = remember(version) { AnuCapabilityManager.hasNotificationAccess(context) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val activeNotifications = remember(refreshTick, hasListener) {
-        if (hasListener) AnuNotificationListenerService.instance?.getNotifications().orEmpty() else emptyList()
-    }
-    val touchLogs = remember(version) { store.getTouchGuardLogs().take(5) }
-    val morningSummary = remember(version) { if (store.morningBriefingEnabled) store.morningBriefingTime else "OFF" }
-    val eveningSummary = remember(version) { if (store.eveningRecapEnabled) store.eveningRecapTime else "OFF" }
-    var replyTargetKey by remember { mutableStateOf<String?>(null) }
-    var replyDraft by remember { mutableStateOf("") }
     var checkingUpdate by remember { mutableStateOf(false) }
     var showUpdaterDialog by remember { mutableStateOf(false) }
     val remoteRelease by AnuUpdateManager.latestRelease.collectAsState()
+    val releasesList by AnuUpdateManager.releasesHistory.collectAsState()
     val scope = rememberCoroutineScope()
     val savedUpdateBuild = remember(version) { store.latestRemoteBuild }
     val savedUpdateTag = remember(version) { store.latestRemoteTag }
@@ -398,11 +389,9 @@ internal fun AnuNotificationsHubDialog(
     val hasNewUpdate = effectiveBuild > BuildConfig.CI_BUILD_NUMBER && effectiveTag.isNotBlank()
 
     LaunchedEffect(Unit) {
-        if (remoteRelease == null) {
-            checkingUpdate = true
-            AnuUpdateManager.checkForUpdates(context, force = false, notifySystem = false)
-            checkingUpdate = false
-        }
+        checkingUpdate = true
+        AnuUpdateManager.checkForUpdates(context, force = false, notifySystem = false)
+        checkingUpdate = false
     }
 
     if (showUpdaterDialog) {
@@ -431,12 +420,21 @@ internal fun AnuNotificationsHubDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Notifications & Alerts", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                        Text("Live notifications, quick reply & security alerts", fontSize = 11.5.sp, color = colors.textSecondary)
+                        Text("Update Notifications", fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Text("App release push alerts & new feature changelogs", fontSize = 11.5.sp, color = colors.textSecondary)
                     }
                     Row {
-                        IconButton(onClick = { refreshTick++ }) {
-                            Icon(Icons.Rounded.Refresh, "Refresh", tint = colors.accentPrimary)
+                        IconButton(
+                            onClick = {
+                                checkingUpdate = true
+                                scope.launch {
+                                    AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
+                                    checkingUpdate = false
+                                }
+                            },
+                            enabled = !checkingUpdate
+                        ) {
+                            Icon(Icons.Rounded.Refresh, "Check updates", tint = colors.accentPrimary)
                         }
                         IconButton(onClick = onClose) {
                             Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
@@ -444,167 +442,103 @@ internal fun AnuNotificationsHubDialog(
                     }
                 }
 
+                // Current vs Latest App Update Push Card
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.inputBackground,
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = if (hasListener) "Notification Access: Allowed" else "Notification Access: Off",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (hasListener) Color(0xFF10B981) else colors.textPrimary
-                        )
-                        Text(
-                            text = "Morning Briefing: $morningSummary • Evening Recap: $eveningSummary",
-                            fontSize = 11.5.sp,
-                            color = colors.textSecondary
-                        )
-                        Button(
-                            onClick = { AnuCapabilityManager.openNotificationAccess(context) },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                            modifier = Modifier.fillMaxWidth().height(38.dp)
-                        ) {
-                            Text(if (hasListener) "Manage Notification Access" else "Allow Notification Access", fontSize = 12.sp, color = Color.White)
-                        }
-                    }
-                }
-
-                // GitHub App Update & Feature Changelog Banner inside Notifications
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = if (hasNewUpdate) colors.accentPrimary.copy(alpha = 0.12f) else colors.inputBackground,
                     border = BorderStroke(1.dp, if (hasNewUpdate) colors.accentPrimary else colors.cardBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (hasNewUpdate) "🚀 App Update Available ($effectiveTag)" else "✅ App Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasNewUpdate) colors.accentPrimary else colors.textPrimary
-                            )
-                        }
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (hasNewUpdate) "🚀 New Update Push: $effectiveTag" else "✅ Up to date: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasNewUpdate) colors.accentPrimary else Color(0xFF10B981)
+                        )
                         if (checkingUpdate) {
-                            Text("Checking GitHub releases for new features...", fontSize = 11.5.sp, color = colors.textSecondary)
+                            Text("Checking for latest app updates...", fontSize = 12.sp, color = colors.textSecondary)
                         } else if (effectiveNotes.isNotBlank()) {
                             Text(
                                 text = effectiveNotes,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = colors.textPrimary,
-                                maxLines = 8,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = 16.sp
+                                lineHeight = 17.sp
                             )
+                        } else {
+                            Text("Tap Check Update below to load release changelog.", fontSize = 12.sp, color = colors.textSecondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = {
                                     checkingUpdate = true
                                     scope.launch {
-                                        AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
+                                        AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = true)
                                         checkingUpdate = false
                                     }
                                 },
                                 enabled = !checkingUpdate,
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f).height(34.dp),
+                                modifier = Modifier.weight(1f).height(36.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) { Text(if (checkingUpdate) "Checking..." else "Check GitHub", fontSize = 11.sp) }
+                            ) { Text(if (checkingUpdate) "Checking..." else "Check Update", fontSize = 11.5.sp) }
 
                             Button(
                                 onClick = { showUpdaterDialog = true },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                                modifier = Modifier.weight(1.2f).height(34.dp),
+                                modifier = Modifier.weight(1.2f).height(36.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
-                                Text(if (hasNewUpdate) "Update & Changes" else "Open Updater", fontSize = 11.sp, color = Color.White)
+                                Text(if (hasNewUpdate) "Update Now" else "Open App Update", fontSize = 11.5.sp, color = Color.White)
                             }
                         }
                     }
                 }
 
-                Text("Live Active Notifications (${activeNotifications.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                if (!hasListener) {
-                    Text("Turn ON Notification Access above to read and reply to notifications from here.", fontSize = 12.sp, color = colors.textSecondary)
-                } else if (activeNotifications.isEmpty()) {
-                    Text("No active notifications right now.", fontSize = 12.sp, color = colors.textSecondary)
+                // Release History Feed (Only Update Push Notifications)
+                Text("Release Push History (${releasesList.size})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                if (releasesList.isEmpty() && !checkingUpdate) {
+                    Text("No update push notifications loaded yet. Tap Check Update above.", fontSize = 12.sp, color = colors.textSecondary)
                 } else {
-                    activeNotifications.take(15).forEach { n ->
+                    releasesList.forEachIndexed { idx, rel ->
+                        val isNewer = rel.buildNumber > BuildConfig.CI_BUILD_NUMBER
+                        val isCurrent = rel.buildNumber == BuildConfig.CI_BUILD_NUMBER
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = colors.inputBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder),
+                            border = BorderStroke(1.dp, if (isNewer) colors.accentPrimary.copy(alpha = 0.45f) else colors.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(n.title.ifBlank { n.packageName }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (n.text.isNotBlank()) {
-                                    Text(n.text, fontSize = 12.sp, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = {
-                                        val msg = AnuNotificationListenerService.instance?.openNotification(n.title.ifBlank { n.packageName }) ?: "Unavailable"
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                    }) { Text("Open", fontSize = 11.5.sp) }
-                                    TextButton(onClick = {
-                                        AnuNotificationListenerService.instance?.dismiss(n.packageName)
-                                        refreshTick++
-                                    }) { Text("Dismiss", fontSize = 11.5.sp, color = Color(0xFFEF4444)) }
-                                    if (n.hasReply) {
-                                        TextButton(onClick = {
-                                            replyTargetKey = if (replyTargetKey == n.key) null else n.key
-                                            replyDraft = ""
-                                        }) { Text("Reply", fontSize = 11.5.sp, color = colors.accentPrimary) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(rel.tagName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.accentPrimary)
+                                        if (isNewer) {
+                                            Surface(shape = CircleShape, color = colors.accentPrimary) {
+                                                Text("NEW", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                            }
+                                        } else if (isCurrent || idx == 0) {
+                                            Surface(shape = CircleShape, color = Color(0xFF10B981).copy(alpha = 0.16f)) {
+                                                Text(if (isCurrent) "INSTALLED" else "LATEST", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981), modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                            }
+                                        }
+                                    }
+                                    if (rel.publishedAt.isNotBlank()) {
+                                        Text(rel.publishedAt, fontSize = 10.5.sp, color = colors.textSecondary)
                                     }
                                 }
-                                if (replyTargetKey == n.key) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedTextField(
-                                            value = replyDraft,
-                                            onValueChange = { replyDraft = it },
-                                            placeholder = { Text("Type quick reply...") },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Button(
-                                            onClick = {
-                                                if (replyDraft.isNotBlank()) {
-                                                    val res = AnuNotificationListenerService.instance?.replyToNotificationByKey(n.key, replyDraft.trim()) ?: "Unavailable"
-                                                    Toast.makeText(context, res, Toast.LENGTH_SHORT).show()
-                                                    replyTargetKey = null
-                                                    replyDraft = ""
-                                                    refreshTick++
-                                                }
-                                            },
-                                            shape = CircleShape,
-                                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
-                                        ) { Text("Send", fontSize = 11.5.sp, color = Color.White) }
+                                Text(rel.changelog, fontSize = 12.sp, color = colors.textPrimary, lineHeight = 17.sp)
+                                if (rel.apkDownloadUrl.isNotBlank() && isNewer) {
+                                    TextButton(onClick = { showUpdaterDialog = true }, contentPadding = PaddingValues(0.dp)) {
+                                        Text("Install this update →", fontSize = 11.5.sp, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-
-                Text("Recent Touch Guard Security Logs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                if (touchLogs.isEmpty()) {
-                    Text("No security alerts triggered recently.", fontSize = 12.sp, color = colors.textSecondary)
-                } else {
-                    touchLogs.forEach { entry ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.inputBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(entry, fontSize = 12.sp, color = colors.textPrimary, modifier = Modifier.padding(10.dp))
                         }
                     }
                 }
@@ -1082,7 +1016,7 @@ internal fun AnuUpgradeTierDialog(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
                             "Live Camera Vision + OCR + Translate + QR",
-                            "Background Built-in Browser + AI Page Summary",
+                            "Background Browser + AI Page Summary",
                             "YouTube Creator Studio (Odia/Hindi/English)",
                             "Touch Guard Stealth Camera & Voice Guardian",
                             "Daily IST Morning Briefing & Evening Recap"

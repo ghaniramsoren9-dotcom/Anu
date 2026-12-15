@@ -1359,14 +1359,7 @@ fun AnuChatScreen(
             }
         }
 
-        // Sub-Agent Role Bar + Collapsible In-Chat Search
-        AnuSubAgentModeBar(
-            store = settingsStore,
-            onModeChanged = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                AnuSessionManager.onSettingsUpdated()
-            }
-        )
+        // Collapsible In-Chat Search
 
         AnimatedVisibility(visible = showSearchBar) {
             Surface(
@@ -2155,7 +2148,7 @@ fun AnuChatHistoryDialog(
     var selectedCategory by remember { mutableStateOf("All") }
     var sessions by remember { mutableStateOf<List<AnuCategorizedSession>>(emptyList()) }
     var loadingSessions by remember { mutableStateOf(true) }
-    var expandedSessionId by remember { mutableStateOf<String?>(null) }
+    var selectedSession by remember { mutableStateOf<AnuCategorizedSession?>(null) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     var copiedMsgId by remember { mutableStateOf<String?>(null) }
@@ -2167,8 +2160,8 @@ fun AnuChatHistoryDialog(
             AnuSessionManager.loadCategorizedHistorySessions()
         }
         sessions = loaded
-        if (expandedSessionId == null) {
-            expandedSessionId = loaded.firstOrNull()?.sessionId
+        if (selectedSession != null) {
+            selectedSession = loaded.firstOrNull { it.sessionId == selectedSession?.sessionId }
         }
         loadingSessions = false
     }
@@ -2200,7 +2193,9 @@ fun AnuChatHistoryDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (selectedSession != null) selectedSession = null else onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
@@ -2217,169 +2212,289 @@ fun AnuChatHistoryDialog(
                     .fillMaxWidth()
                     .fillMaxHeight(0.90f)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                ) {
-                    // Header
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.chipBackground),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = null,
-                                    tint = colors.accentPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Chat History (ଚାଟ୍ ଇତିହାସ)",
-                                    fontSize = 16.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "${sessions.size} categorized chats • $totalSavedMessages messages saved",
-                                    fontSize = 11.sp,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = colors.textSecondary)
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Search box
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.inputBackground,
-                        border = BorderStroke(1.dp, colors.cardBorder),
+                val openedSession = selectedSession
+                if (openedSession != null) {
+                    // LEVEL 2 (INSIDE VIEW): Full clean messages inside the selected chat thread
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
+                            .fillMaxSize()
+                            .padding(16.dp)
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Outlined.Search,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text("Search chats & categories...", fontSize = 13.sp, color = colors.textSecondary)
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
-                                    singleLine = true,
-                                    cursorBrush = SolidColor(colors.accentPrimary),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                            IconButton(onClick = { selectedSession = null }) {
+                                Icon(Icons.Rounded.ArrowBack, "Back to Chats", tint = colors.accentPrimary)
                             }
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
-                                    Icon(Icons.Filled.Close, "Clear", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    // Category filter pills
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(categories) { cat ->
-                            val selected = selectedCategory == cat
-                            Surface(
-                                shape = CircleShape,
-                                color = if (selected) colors.accentPrimary else colors.inputBackground,
-                                border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.cardBorder),
-                                modifier = Modifier.clickable { selectedCategory = cat }
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = cat,
+                                    text = openedSession.title,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${openedSession.category} • ${openedSession.messages.size} messages",
                                     fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else colors.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    color = colors.accentPrimary
                                 )
                             }
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close", tint = colors.textSecondary)
+                            }
                         }
-                    }
 
-                    Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f))
+                        Spacer(Modifier.height(10.dp))
 
-                    if (loadingSessions) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
-                        }
-                    } else if (filteredSessions.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (searchQuery.isBlank()) "No saved conversations in $selectedCategory yet." else "No chats match '$searchQuery'",
-                                fontSize = 13.sp,
-                                color = colors.textSecondary
-                            )
-                        }
-                    } else {
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(filteredSessions, key = { it.sessionId }) { session ->
-                                val isExpanded = expandedSessionId == session.sessionId
-                                val dateStr = runCatching { timeFormatter.format(Date(session.updatedAtMillis)) }.getOrDefault("")
-
+                            items(openedSession.messages, key = { it.id }) { msg ->
+                                val isUser = msg.role == ChatRole.USER
+                                val clean = msg.text.removePrefix("You:").removePrefix("You :").trim()
+                                val timeStr = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = colors.inputBackground,
-                                    border = BorderStroke(1.dp, if (isExpanded) colors.accentPrimary.copy(alpha = 0.45f) else colors.cardBorder),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isUser) colors.accentPrimary.copy(alpha = 0.12f) else colors.inputBackground,
+                                    border = BorderStroke(0.5.dp, colors.cardBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { expandedSessionId = if (isExpanded) null else session.sessionId },
+                                            modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = if (isUser) "You" else "$assistantName ✨",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isUser) colors.accentPrimary else colors.accentSecondary
+                                                )
+                                                Text(timeStr, fontSize = 10.sp, color = colors.textSecondary)
+                                            }
+                                            Icon(
+                                                imageVector = if (copiedMsgId == msg.id) Icons.Filled.Check else Icons.Outlined.ContentCopy,
+                                                contentDescription = "Copy",
+                                                tint = if (copiedMsgId == msg.id) Color(0xFF10B981) else colors.textSecondary,
+                                                modifier = Modifier.size(15.dp).clickable {
+                                                    clipboardManager.setText(AnnotatedString(clean))
+                                                    copiedMsgId = msg.id
+                                                }
+                                            )
+                                        }
+                                        SelectionContainer {
+                                            Text(clean, fontSize = 13.sp, color = colors.textPrimary, lineHeight = 19.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onResumeSession(openedSession.sessionId, openedSession.messages) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                                modifier = Modifier.weight(1.3f).height(42.dp)
+                            ) {
+                                Icon(Icons.Rounded.OpenInNew, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Continue in Chat", fontSize = 12.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onDeleteSession(openedSession.sessionId)
+                                    sessions = sessions.filterNot { it.sessionId == openedSession.sessionId }
+                                    selectedSession = null
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(0.7f).height(42.dp)
+                            ) {
+                                Icon(Icons.Outlined.Delete, null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete", fontSize = 12.sp, color = Color(0xFFEF4444))
+                            }
+                        }
+                    }
+                } else {
+                    // LEVEL 1 (OUTSIDE VIEW): Clean collapsed chat list organized by categories
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.chipBackground),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = null,
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Chat History (ଚାଟ୍ ଇତିହାସ)",
+                                        fontSize = 16.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "${sessions.size} conversations • $totalSavedMessages messages",
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close", tint = colors.textSecondary)
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Search box
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.inputBackground,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Search,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text("Search chats & categories...", fontSize = 13.sp, color = colors.textSecondary)
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
+                                        singleLine = true,
+                                        cursorBrush = SolidColor(colors.accentPrimary),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
+                                        Icon(Icons.Filled.Close, "Clear", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Category filter pills
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(categories) { cat ->
+                                val selected = selectedCategory == cat
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) colors.accentPrimary else colors.inputBackground,
+                                    border = BorderStroke(1.dp, if (selected) colors.accentPrimary else colors.cardBorder),
+                                    modifier = Modifier.clickable { selectedCategory = cat }
+                                ) {
+                                    Text(
+                                        text = cat,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else colors.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        if (loadingSessions) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+                            }
+                        } else if (filteredSessions.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (searchQuery.isBlank()) "No saved conversations in $selectedCategory yet." else "No chats match '$searchQuery'",
+                                    fontSize = 13.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                items(filteredSessions, key = { it.sessionId }) { session ->
+                                    val dateStr = runCatching { timeFormatter.format(Date(session.updatedAtMillis)) }.getOrDefault("")
+                                    val lastSnippet = session.messages.lastOrNull()?.text?.replace("\n", " ")?.trim().orEmpty()
+
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = colors.inputBackground,
+                                        border = BorderStroke(1.dp, colors.cardBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedSession = session }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     Surface(
                                                         shape = CircleShape,
@@ -2401,131 +2516,85 @@ fun AnuChatHistoryDialog(
                                                 }
                                                 Text(
                                                     text = session.title,
-                                                    fontSize = 13.5.sp,
+                                                    fontSize = 14.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.textPrimary,
-                                                    maxLines = 2,
+                                                    maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                            }
-                                            Icon(
-                                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                                contentDescription = "Expand",
-                                                tint = colors.textSecondary
-                                            )
-                                        }
-
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(
-                                                onClick = { onResumeSession(session.sessionId, session.messages) },
-                                                shape = CircleShape,
-                                                modifier = Modifier.weight(1f).height(34.dp),
-                                                contentPadding = PaddingValues(horizontal = 8.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Open in Chat", fontSize = 11.sp)
+                                                if (lastSnippet.isNotBlank()) {
+                                                    Text(
+                                                        text = lastSnippet,
+                                                        fontSize = 11.5.sp,
+                                                        color = colors.textSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                             IconButton(
                                                 onClick = {
                                                     onDeleteSession(session.sessionId)
                                                     sessions = sessions.filterNot { it.sessionId == session.sessionId }
                                                 },
-                                                modifier = Modifier.size(34.dp)
+                                                modifier = Modifier.size(30.dp)
                                             ) {
-                                                Icon(Icons.Outlined.Delete, "Delete session", tint = Color(0xFFEF4444), modifier = Modifier.size(17.dp))
+                                                Icon(Icons.Outlined.Delete, "Delete chat", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
                                             }
-                                        }
-
-                                        if (isExpanded) {
-                                            HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f))
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                session.messages.takeLast(12).forEach { msg ->
-                                                    val isUser = msg.role == ChatRole.USER
-                                                    val clean = msg.text.removePrefix("You:").removePrefix("You :").trim()
-                                                    Surface(
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        color = if (isUser) colors.accentPrimary.copy(alpha = 0.12f) else colors.cardBackground,
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    ) {
-                                                        Column(modifier = Modifier.padding(8.dp)) {
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                Text(
-                                                                    text = if (isUser) "You" else "$assistantName ✨",
-                                                                    fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.Bold,
-                                                                    color = if (isUser) colors.accentPrimary else colors.accentSecondary
-                                                                )
-                                                                Icon(
-                                                                    imageVector = if (copiedMsgId == msg.id) Icons.Filled.Check else Icons.Outlined.ContentCopy,
-                                                                    contentDescription = "Copy",
-                                                                    tint = if (copiedMsgId == msg.id) Color(0xFF10B981) else colors.textSecondary,
-                                                                    modifier = Modifier.size(14.dp).clickable {
-                                                                        clipboardManager.setText(AnnotatedString(clean))
-                                                                        copiedMsgId = msg.id
-                                                                    }
-                                                                )
-                                                            }
-                                                            SelectionContainer {
-                                                                Text(clean, fontSize = 12.sp, color = colors.textPrimary, lineHeight = 17.sp)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = "Open chat",
+                                                tint = colors.textSecondary
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(10.dp))
 
-                    // Bottom actions: Export Archive & Clear All
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val allMsgs = sessions.flatMap { it.messages }.ifEmpty { messages }
-                                if (allMsgs.isNotEmpty()) {
-                                    val full = allMsgs.joinToString("\n\n") { msg ->
-                                        val who = if (msg.role == ChatRole.USER) "You" else assistantName
-                                        val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
-                                        "[$who - $time]\n${msg.text}"
-                                    }
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "$assistantName Chat History Archive")
-                                        putExtra(Intent.EXTRA_TEXT, full)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, "Share Chat History"))
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.cardBorder)
+                        // Bottom actions: Export Archive & Clear Archive
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.accentPrimary)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Export All", fontSize = 12.5.sp, color = colors.accentPrimary)
-                        }
+                            OutlinedButton(
+                                onClick = {
+                                    val allMsgs = sessions.flatMap { it.messages }.ifEmpty { messages }
+                                    if (allMsgs.isNotEmpty()) {
+                                        val full = allMsgs.joinToString("\n\n") { msg ->
+                                            val who = if (msg.role == ChatRole.USER) "You" else assistantName
+                                            val time = runCatching { timeFormatter.format(Date(msg.timestampMillis)) }.getOrDefault("")
+                                            "[$who - $time]\n${msg.text}"
+                                        }
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "$assistantName Chat History Archive")
+                                            putExtra(Intent.EXTRA_TEXT, full)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share Chat History"))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.accentPrimary)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export All", fontSize = 12.5.sp, color = colors.accentPrimary)
+                            }
 
-                        Button(
-                            onClick = { showConfirmClear = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFEE2E2))
-                        ) {
-                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFDC2626))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Clear Archive", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                            Button(
+                                onClick = { showConfirmClear = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFEE2E2))
+                            ) {
+                                Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFDC2626))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Clear Archive", fontSize = 12.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }

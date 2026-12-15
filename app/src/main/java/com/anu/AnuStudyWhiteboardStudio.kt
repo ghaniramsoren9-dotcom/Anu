@@ -1,5 +1,7 @@
 package com.anu
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
@@ -37,14 +39,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,9 +60,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.anu.ui.theme.LocalAnuColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -69,17 +77,35 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
+/** Allows Chat & Voice tools (like teachOnWhiteboard) to trigger drawing a specific topic directly on Study Studio. */
+object AnuWhiteboardBridge {
+    private val _pendingTopic = MutableStateFlow<String?>(null)
+    val pendingTopic: StateFlow<String?> = _pendingTopic
+
+    fun requestTopic(topic: String) {
+        val clean = topic.trim()
+        if (clean.isNotBlank()) _pendingTopic.value = clean
+    }
+
+    fun consumeTopic(): String? {
+        val v = _pendingTopic.value
+        _pendingTopic.value = null
+        return v
+    }
+}
+
 private enum class StudyDrawTool { PEN, HIGHLIGHTER, ARROW, CIRCLE, RECT, ERASER, GESTURE }
 
 private data class StudyBoardShape(
-    val kind: String, // RECT, CIRCLE, LINE, ARROW, TEXT, HIGHLIGHT
+    val kind: String, // CURVE, POLYLINE, POLYGON, RECT, FILLED_RECT, CIRCLE, FILLED_CIRCLE, OVAL, LINE, ARROW, TEXT, FORMULA_CARD, HIGHLIGHT, GRID_AXES
     val x1: Float,
     val y1: Float,
     val x2: Float,
     val y2: Float,
-    val label: String,
-    val color: Color,
-    val strokeWidth: Float = 5f
+    val points: List<Pair<Float, Float>> = emptyList(),
+    val label: String = "",
+    val color: Color = Color(0xFF6C38FF),
+    val strokeWidth: Float = 5.5f
 )
 
 private data class StudyTeacherGesture(
@@ -104,10 +130,10 @@ private data class StudentStroke(
 )
 
 /**
- * Rebuilt Anu Interactive AI Teacher Study & Whiteboard Studio:
- * - Anu draws multi-step labeled diagrams, geometry, flowcharts & formulas directly on the board
- * - Animates a live glowing laser pointer / gesture while speaking explanations step by step
- * - Supports student freehand doubts (circle anything & ask), homework photo analysis, quick quiz & note saving
+ * Advanced Anu AI Visual Teacher Study & Whiteboard Studio:
+ * - Multi-step progressive stroke-tracing curves, polygons, fills, flowcharts, math graphs & illustrations (e.g., cars, anatomy, circuits)
+ * - Animated Stylus Drawing Tip + Laser Pointer Gestures synchronized with pure Gemini Neural Voice narration
+ * - Board Zoom (1x / 1.5x / 2x), Voice Doubt Dictation, Homework Image Scan, Quiz Me & Save Notes
  */
 @Composable
 fun AnuInteractiveStudyWhiteboardDialog(
@@ -122,15 +148,19 @@ fun AnuInteractiveStudyWhiteboardDialog(
 
     var topicPrompt by remember { mutableStateOf(store.studyDraftPrompt) }
     var teachLanguage by remember { mutableStateOf(store.studyTeachLanguage) }
-    var boardStyle by remember { mutableIntStateOf(store.studyBoardStyle) } // 0=White, 1=Ruled, 2=Grid, 3=Chalkboard
+    var boardStyle by remember { mutableIntStateOf(store.studyBoardStyle) } // 0=Whiteboard, 1=Ruled, 2=Grid, 3=Chalkboard
+    var boardZoom by remember { mutableFloatStateOf(1f) }
     var autoSpeak by remember { mutableStateOf(true) }
+    var isDictating by remember { mutableStateOf(false) }
 
-    var lessonTitle by remember { mutableStateOf("$assistantName AI Teacher Studio") }
+    var lessonTitle by remember { mutableStateOf("$assistantName Visual Teacher Studio") }
     var lessonSteps by remember { mutableStateOf<List<StudyLessonStep>>(emptyList()) }
     var currentStepIndex by remember { mutableIntStateOf(0) }
     var isGenerating by remember { mutableStateOf(false) }
     var isAutoPlaying by remember { mutableStateOf(false) }
-    var statusBanner by remember { mutableStateOf("Ask any topic, math problem, diagram, or draw below — $assistantName will draw, gesture, and explain step-by-step.") }
+    var statusBanner by remember {
+        mutableStateOf("Ask $assistantName to draw anything (Car, Heart, Solar System, Pythagoras, Circuit, Coding...) — she will sketch step-by-step with curved strokes, point with a laser, and explain in Gemini voice.")
+    }
     var quizText by remember { mutableStateOf("") }
 
     // Student annotation layer
@@ -160,41 +190,10 @@ fun AnuInteractiveStudyWhiteboardDialog(
         AnuSpeechHelper.speak(context, narration, forceSpeak = true)
     }
 
-    LaunchedEffect(lessonSteps, currentStepIndex) {
-        val step = lessonSteps.getOrNull(currentStepIndex) ?: return@LaunchedEffect
-        drawProgress.snapTo(0f)
-        gestureProgress.snapTo(0f)
-        launch {
-            drawProgress.animateTo(1f, animationSpec = tween(900, easing = FastOutSlowInEasing))
-        }
-        launch {
-            gestureProgress.animateTo(1f, animationSpec = tween(1600, easing = FastOutSlowInEasing))
-        }
-        speakCurrentStep(step)
-    }
-
-    LaunchedEffect(isAutoPlaying, currentStepIndex, lessonSteps) {
-        if (!isAutoPlaying || lessonSteps.isEmpty()) return@LaunchedEffect
-        val step = lessonSteps.getOrNull(currentStepIndex) ?: return@LaunchedEffect
-        val estimatedMs = (step.spokenExplanation.length * 65L).coerceIn(3800L, 11000L)
-        delay(estimatedMs)
-        if (isAutoPlaying) {
-            if (currentStepIndex < lessonSteps.lastIndex) {
-                currentStepIndex++
-            } else {
-                isAutoPlaying = false
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { AnuSpeechHelper.stop() }
-    }
-
     fun generateVisualLesson(topic: String) {
         val cleanTopic = topic.trim()
         if (cleanTopic.isBlank()) {
-            Toast.makeText(context, "Enter a study topic or question first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Enter a topic or drawing request first", Toast.LENGTH_SHORT).show()
             return
         }
         val key = store.customGeminiKey.trim()
@@ -206,7 +205,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
         isGenerating = true
         isAutoPlaying = false
         quizText = ""
-        statusBanner = "$assistantName is designing diagrams & teaching steps..."
+        statusBanner = "$assistantName is sketching detailed visual layers & lesson steps..."
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 AnuStudyLessonEngine.generateLesson(key, cleanTopic, teachLanguage, assistantName)
@@ -226,19 +225,63 @@ fun AnuInteractiveStudyWhiteboardDialog(
         }
     }
 
+    // Consume external Chat/Voice whiteboard draw requests automatically
+    val pendingExternalTopic by AnuWhiteboardBridge.pendingTopic.collectAsState()
+    LaunchedEffect(pendingExternalTopic) {
+        val ext = pendingExternalTopic ?: return@LaunchedEffect
+        AnuWhiteboardBridge.consumeTopic()
+        topicPrompt = ext
+        generateVisualLesson(ext)
+    }
+
+    LaunchedEffect(lessonSteps, currentStepIndex) {
+        val step = lessonSteps.getOrNull(currentStepIndex) ?: return@LaunchedEffect
+        drawProgress.snapTo(0f)
+        gestureProgress.snapTo(0f)
+        launch {
+            drawProgress.animateTo(1f, animationSpec = tween(1250, easing = FastOutSlowInEasing))
+        }
+        launch {
+            delay(400L)
+            gestureProgress.animateTo(1f, animationSpec = tween(1650, easing = FastOutSlowInEasing))
+        }
+        speakCurrentStep(step)
+    }
+
+    LaunchedEffect(isAutoPlaying, currentStepIndex, lessonSteps) {
+        if (!isAutoPlaying || lessonSteps.isEmpty()) return@LaunchedEffect
+        val step = lessonSteps.getOrNull(currentStepIndex) ?: return@LaunchedEffect
+        val estimatedMs = (step.spokenExplanation.length * 68L).coerceIn(4500L, 12500L)
+        delay(estimatedMs)
+        if (isAutoPlaying) {
+            if (currentStepIndex < lessonSteps.lastIndex) {
+                currentStepIndex++
+            } else {
+                isAutoPlaying = false
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { AnuSpeechHelper.stop() }
+    }
+
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Toast.makeText(context, "Microphone permission required", Toast.LENGTH_SHORT).show()
+    }
+
     fun renderFullBoardBitmap(): Bitmap {
-        val w = max(boardWidth, 400)
-        val h = max(boardHeight, 400)
+        val w = max(boardWidth, 500)
+        val h = max(boardHeight, 500)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         canvas.drawColor(if (boardStyle == 3) android.graphics.Color.rgb(18, 34, 29) else android.graphics.Color.WHITE)
 
-        // Render visible lesson shapes up to currentStepIndex
         lessonSteps.take(currentStepIndex + 1).forEach { step ->
             step.shapes.forEach { sh ->
                 val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                     color = sh.color.toArgb()
-                    style = AndroidPaint.Style.STROKE
+                    style = if (sh.kind.startsWith("FILLED", true)) AndroidPaint.Style.FILL else AndroidPaint.Style.STROKE
                     strokeWidth = sh.strokeWidth
                     strokeCap = AndroidPaint.Cap.ROUND
                     strokeJoin = AndroidPaint.Join.ROUND
@@ -248,8 +291,18 @@ fun AnuInteractiveStudyWhiteboardDialog(
                 val ex = sh.x2 * w
                 val ey = sh.y2 * h
                 when (sh.kind.uppercase()) {
-                    "RECT" -> canvas.drawRect(minOf(sx, ex), minOf(sy, ey), maxOf(sx, ex), maxOf(sy, ey), p)
-                    "CIRCLE" -> canvas.drawCircle((sx + ex) / 2f, (sy + ey) / 2f, hypot(ex - sx, ey - sy) / 2f, p)
+                    "CURVE", "POLYLINE", "POLYGON", "TRIANGLE" -> if (sh.points.size >= 2) {
+                        val path = AndroidPath().apply {
+                            val pts = sh.points.map { it.first * w to it.second * h }
+                            moveTo(pts.first().first, pts.first().second)
+                            for (k in 1 until pts.size) lineTo(pts[k].first, pts[k].second)
+                            if (sh.kind.equals("POLYGON", true) || sh.kind.equals("TRIANGLE", true)) close()
+                        }
+                        canvas.drawPath(path, p)
+                    }
+                    "RECT", "FILLED_RECT" -> canvas.drawRect(minOf(sx, ex), minOf(sy, ey), maxOf(sx, ex), maxOf(sy, ey), p)
+                    "CIRCLE", "FILLED_CIRCLE" -> canvas.drawCircle((sx + ex) / 2f, (sy + ey) / 2f, hypot(ex - sx, ey - sy) / 2f, p)
+                    "OVAL" -> canvas.drawOval(minOf(sx, ex), minOf(sy, ey), maxOf(sx, ex), maxOf(sy, ey), p)
                     "HIGHLIGHT" -> {
                         p.style = AndroidPaint.Style.FILL
                         p.alpha = 55
@@ -259,18 +312,17 @@ fun AnuInteractiveStudyWhiteboardDialog(
                 }
                 if (sh.label.isNotBlank()) {
                     val tp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                        color = if (boardStyle == 3) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 36)
-                        textSize = (w * 0.032f).coerceIn(22f, 38f)
+                        color = if (boardStyle == 3) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 38)
+                        textSize = (w * 0.030f).coerceIn(22f, 36f)
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
-                    val lx = if (sh.kind.equals("TEXT", true)) sx else (sx + ex) / 2f - sh.label.length * 6f
-                    val ly = if (sh.kind.equals("TEXT", true)) sy else (sy + ey) / 2f + 10f
-                    canvas.drawText(sh.label, lx.coerceIn(12f, w - 40f), ly.coerceIn(30f, h - 16f), tp)
+                    val targetX = sh.points.firstOrNull()?.first?.times(w) ?: if (sh.kind.contains("TEXT", true) || sh.kind.contains("FORMULA", true)) sx else (sx + ex) / 2f - sh.label.length * 6f
+                    val targetY = sh.points.firstOrNull()?.second?.times(h) ?: if (sh.kind.contains("TEXT", true) || sh.kind.contains("FORMULA", true)) sy else (sy + ey) / 2f
+                    canvas.drawText(sh.label, targetX.coerceIn(14f, w - 40f), targetY.coerceIn(30f, h - 14f), tp)
                 }
             }
         }
 
-        // Render student ink/marks
         studentStrokes.forEach { st ->
             if (st.points.size > 1) {
                 val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -307,7 +359,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
         }
         isGenerating = true
         AnuSpeechHelper.stop()
-        statusBanner = "$assistantName is examining your board markings..."
+        statusBanner = "$assistantName is analyzing your board markings..."
         val bmp = renderFullBoardBitmap()
         val bytes = ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out); out.toByteArray() }
         val q = customQuestion.ifBlank { topicPrompt.trim() }.ifBlank {
@@ -371,8 +423,8 @@ fun AnuInteractiveStudyWhiteboardDialog(
     }
 
     val boardBgColor = when (boardStyle) {
-        3 -> Color(0xFF12221D) // Dark Chalkboard
-        else -> Color(0xFFFDFDFF) // Crisp Whiteboard
+        3 -> Color(0xFF10211B) // Rich Dark Chalkboard
+        else -> Color(0xFFFDFDFF)
     }
     val boardLabelInk = if (boardStyle == 3) Color.White else Color(0xFF141824)
 
@@ -388,7 +440,22 @@ fun AnuInteractiveStudyWhiteboardDialog(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(lessonTitle, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, maxLines = 1)
-                        Text("AI Interactive Teacher • Draws, Gestures & Explains", fontSize = 11.sp, color = colors.accentPrimary)
+                        Text("AI Visual Teacher • Animated Drawing & Gemini Voice", fontSize = 11.sp, color = colors.accentPrimary)
+                    }
+                    // Zoom Cycle Button
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.clickable {
+                            boardZoom = when (boardZoom) {
+                                1f -> 1.45f
+                                1.45f -> 1.9f
+                                else -> 1f
+                            }
+                        }
+                    ) {
+                        Text("${boardZoom}x", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.accentPrimary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                     }
                     IconButton(onClick = {
                         autoSpeak = !autoSpeak
@@ -396,7 +463,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }) {
                         Icon(
                             if (autoSpeak) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                            "Toggle voice",
+                            "Toggle Gemini voice",
                             tint = if (autoSpeak) colors.accentPrimary else colors.textSecondary
                         )
                     }
@@ -412,14 +479,13 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Quick Subject Presets + Teaching Language + Canvas Style
+                // Language + Canvas Style Row
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val langs = listOf("Odia", "English", "Hindi", "Hinglish")
-                    langs.forEach { l ->
+                    listOf("Odia", "English", "Hindi", "Hinglish").forEach { l ->
                         FilterChip(
                             selected = teachLanguage == l,
                             onClick = { teachLanguage = l; store.studyTeachLanguage = l },
@@ -436,18 +502,18 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Quick Topic Starter Chips when no lesson is active yet
+                // Quick Visual Drawing & Concept Starters
                 if (lessonSteps.isEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            "Pythagoras Theorem" to "Draw and explain Pythagoras theorem a²+b²=c² with a right triangle example",
-                            "Photosynthesis" to "Draw and explain Photosynthesis process in plant leaves step by step",
-                            "Newton's 2nd Law" to "Explain F = m × a with force arrow diagram and real example",
-                            "Binary Search" to "Draw array diagram and explain Binary Search algorithm step by step",
-                            "ସମାସ (Odia Grammar)" to "Explain Odia Grammar Samasa (ସମାସ) types with clear flowchart & examples"
+                            "Draw a Car" to "Draw a detailed side-view car step by step with wheels, windshield, headlights, engine section and label its parts",
+                            "Pythagoras Theorem" to "Draw and explain Pythagoras theorem a²+b²=c² with right triangle, square areas & worked numerical example",
+                            "Human Heart" to "Draw schematic diagram of the Human Heart chambers, valves and blood flow arrows step by step",
+                            "Sine Wave & Graph" to "Plot coordinate axes and trace a smooth sine wave graph showing amplitude and wavelength",
+                            "ସମାସ (Odia Grammar)" to "Draw flowchart and explain Odia Grammar Samasa (ସମାସ) types with clear examples"
                         ).forEach { (chipTitle, fullPrompt) ->
                             AssistChip(
                                 onClick = { generateVisualLesson(fullPrompt) },
@@ -458,7 +524,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Optional Student Drawing Toolbar
+                // Student Drawing Toolbar
                 AnimatedVisibility(visible = showToolsBar) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -488,19 +554,17 @@ fun AnuInteractiveStudyWhiteboardDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             listOf(Color(0xFFEF4444), Color(0xFF6C38FF), Color(0xFF2563EB), Color(0xFF10B981), Color(0xFFF59E0B), boardLabelInk).forEach { c ->
-                                Box(
-                                    Modifier.size(22.dp).clip(CircleShape).background(c).clickable { selectedColor = c }
-                                )
+                                Box(Modifier.size(22.dp).clip(CircleShape).background(c).clickable { selectedColor = c })
                             }
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = { if (studentStrokes.isNotEmpty()) redoStrokes.add(studentStrokes.removeAt(studentStrokes.lastIndex)) }) { Text("Undo", fontSize = 11.sp) }
                             TextButton(onClick = { if (redoStrokes.isNotEmpty()) studentStrokes.add(redoStrokes.removeAt(redoStrokes.lastIndex)) }) { Text("Redo", fontSize = 11.sp) }
-                            TextButton(onClick = { studentStrokes.clear(); redoStrokes.clear() }) { Text("Clear Marks", fontSize = 11.sp) }
+                            TextButton(onClick = { studentStrokes.clear(); redoStrokes.clear() }) { Text("Clear", fontSize = 11.sp) }
                         }
                     }
                 }
 
-                // Interactive Teacher + Student Canvas
+                // Interactive Teacher + Student Canvas with Zoom & Smooth Stroke Tracing
                 Surface(
                     modifier = Modifier
                         .weight(1f)
@@ -518,6 +582,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer(scaleX = boardZoom, scaleY = boardZoom)
                                 .then(
                                     if (selectedTool == StudyDrawTool.GESTURE) {
                                         AnuAdvancedGestureRecognizer.modifier(selectedTool) { event ->
@@ -532,17 +597,8 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                 )
                                 .pointerInput(selectedTool, selectedColor) {
                                     detectDragGestures(
-                                        onDragStart = {
-                                            if (selectedTool != StudyDrawTool.GESTURE) {
-                                                activeStudentPoints = listOf(it)
-                                            }
-                                        },
-                                        onDrag = { change, _ ->
-                                            if (selectedTool != StudyDrawTool.GESTURE) {
-                                                change.consume()
-                                                activeStudentPoints = activeStudentPoints + change.position
-                                            }
-                                        },
+                                        onDragStart = { if (selectedTool != StudyDrawTool.GESTURE) activeStudentPoints = listOf(it) },
+                                        onDrag = { change, _ -> if (selectedTool != StudyDrawTool.GESTURE) { change.consume(); activeStudentPoints = activeStudentPoints + change.position } },
                                         onDragEnd = {
                                             if (selectedTool != StudyDrawTool.GESTURE && activeStudentPoints.size > 1) {
                                                 val pts = activeStudentPoints
@@ -552,14 +608,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                                     }
                                                     if (target != null) studentStrokes.remove(target)
                                                 } else {
-                                                    studentStrokes.add(
-                                                        StudentStroke(
-                                                            points = pts,
-                                                            color = selectedColor,
-                                                            width = if (selectedTool == StudyDrawTool.HIGHLIGHTER) 20f else 6f,
-                                                            tool = selectedTool
-                                                        )
-                                                    )
+                                                    studentStrokes.add(StudentStroke(pts, selectedColor, if (selectedTool == StudyDrawTool.HIGHLIGHTER) 20f else 6f, selectedTool))
                                                     redoStrokes.clear()
                                                 }
                                             }
@@ -572,17 +621,17 @@ fun AnuInteractiveStudyWhiteboardDialog(
                             val w = size.width
                             val h = size.height
 
-                            // 1. Background ruling/grid
+                            // 1. Paper / Chalkboard background patterns
                             when (boardStyle) {
                                 1 -> {
-                                    var y = 48f
+                                    var y = 44f
                                     while (y < h) {
                                         drawLine(Color(0xFF93C5FD).copy(alpha = 0.28f), Offset(0f, y), Offset(w, y), strokeWidth = 1.5f)
-                                        y += 48f
+                                        y += 44f
                                     }
                                 }
                                 2 -> {
-                                    val stepPx = 44f
+                                    val stepPx = 40f
                                     var x = stepPx
                                     while (x < w) {
                                         drawLine(Color(0xFFCBD5E1).copy(alpha = 0.35f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
@@ -596,85 +645,214 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                 }
                             }
 
-                            // 2. Previous steps (full opacity) + Current step (animated stroke growth)
-                            lessonSteps.take(currentStepIndex + 1).forEachIndexed { idx, step ->
-                                val progress = if (idx < currentStepIndex) 1f else drawProgress.value
-                                step.shapes.forEach { sh ->
+                            fun buildSmoothPath(pts: List<Offset>, closeIt: Boolean): Path {
+                                val p = Path()
+                                if (pts.isEmpty()) return p
+                                p.moveTo(pts.first().x, pts.first().y)
+                                if (pts.size == 2) {
+                                    p.lineTo(pts[1].x, pts[1].y)
+                                } else {
+                                    for (i in 1 until pts.size - 1) {
+                                        val mid = Offset((pts[i].x + pts[i + 1].x) / 2f, (pts[i].y + pts[i + 1].y) / 2f)
+                                        p.quadraticTo(pts[i].x, pts[i].y, mid.x, mid.y)
+                                    }
+                                    p.lineTo(pts.last().x, pts.last().y)
+                                }
+                                if (closeIt) p.close()
+                                return p
+                            }
+
+                            var activeStylusTip: Offset? = null
+
+                            // 2. Render Lesson Steps up to currentStepIndex with smooth PathMeasure tracing
+                            lessonSteps.take(currentStepIndex + 1).forEachIndexed { stepIdx, step ->
+                                val stepProg = if (stepIdx < currentStepIndex) 1f else drawProgress.value
+                                val totalShapes = step.shapes.size.coerceAtLeast(1)
+
+                                step.shapes.forEachIndexed { shIdx, sh ->
+                                    // Sequential stagger within the active step so shapes draw one after another
+                                    val localStart = (shIdx.toFloat() / totalShapes) * 0.72f
+                                    val localSpan = (1f / totalShapes) * 1.45f
+                                    val pProg = if (stepIdx < currentStepIndex) 1f else ((stepProg - localStart) / localSpan).coerceIn(0f, 1f)
+                                    if (pProg <= 0.01f) return@forEachIndexed
+
                                     val sx = sh.x1 * w
                                     val sy = sh.y1 * h
-                                    val ex = sx + (sh.x2 * w - sx) * progress
-                                    val ey = sy + (sh.y2 * h - sy) * progress
+                                    val ex = sh.x2 * w
+                                    val ey = sh.y2 * h
                                     val shapeColor = if (boardStyle == 3 && sh.color == Color(0xFF111827)) Color(0xFFFDE047) else sh.color
-                                    val st = Stroke(sh.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    val stroke = Stroke(sh.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
                                     when (sh.kind.uppercase()) {
-                                        "RECT" -> {
-                                            drawRect(
-                                                color = shapeColor,
-                                                topLeft = Offset(minOf(sx, ex), minOf(sy, ey)),
-                                                size = Size(kotlin.math.abs(ex - sx), kotlin.math.abs(ey - sy)),
-                                                style = st
-                                            )
-                                        }
-                                        "CIRCLE" -> {
-                                            drawCircle(
-                                                color = shapeColor,
-                                                radius = (hypot(ex - sx, ey - sy) / 2f).coerceAtLeast(4f),
-                                                center = Offset((sx + ex) / 2f, (sy + ey) / 2f),
-                                                style = st
-                                            )
-                                        }
-                                        "HIGHLIGHT" -> {
-                                            drawRect(
-                                                color = shapeColor.copy(alpha = 0.22f),
-                                                topLeft = Offset(minOf(sx, ex), minOf(sy, ey)),
-                                                size = Size(kotlin.math.abs(ex - sx), kotlin.math.abs(ey - sy))
-                                            )
-                                        }
-                                        "ARROW" -> {
-                                            drawLine(shapeColor, Offset(sx, sy), Offset(ex, ey), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
-                                            if (progress > 0.7f) {
-                                                val angle = atan2((ey - sy).toDouble(), (ex - sx).toDouble())
-                                                val head = 20f
-                                                drawLine(shapeColor, Offset(ex, ey), Offset((ex - head * cos(angle - 0.5)).toFloat(), (ey - head * sin(angle - 0.5)).toFloat()), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
-                                                drawLine(shapeColor, Offset(ex, ey), Offset((ex - head * cos(angle + 0.5)).toFloat(), (ey - head * sin(angle + 0.5)).toFloat()), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                        "CURVE", "POLYLINE", "POLYGON", "TRIANGLE" -> {
+                                            val rawPts = sh.points.map { Offset(it.first * w, it.second * h) }
+                                            if (rawPts.size >= 2) {
+                                                val isClosed = sh.kind.equals("POLYGON", true) || sh.kind.equals("TRIANGLE", true)
+                                                val fullPath = buildSmoothPath(rawPts, closeIt = isClosed)
+                                                if (pProg >= 0.99f) {
+                                                    if (isClosed) {
+                                                        drawPath(fullPath, color = shapeColor.copy(alpha = 0.14f))
+                                                    }
+                                                    drawPath(fullPath, color = shapeColor, style = stroke)
+                                                } else {
+                                                    val pm = PathMeasure()
+                                                    pm.setPath(fullPath, false)
+                                                    val seg = Path()
+                                                    val stopD = pm.length * pProg
+                                                    pm.getSegment(0f, stopD, seg, true)
+                                                    drawPath(seg, color = shapeColor, style = stroke)
+                                                    activeStylusTip = pm.getPosition(stopD)
+                                                }
                                             }
                                         }
+                                        "FILLED_RECT", "HIGHLIGHT" -> {
+                                            val curEx = sx + (ex - sx) * pProg
+                                            val curEy = sy + (ey - sy) * pProg
+                                            drawRoundRect(
+                                                color = shapeColor.copy(alpha = if (sh.kind.equals("HIGHLIGHT", true)) 0.22f else 0.28f),
+                                                topLeft = Offset(minOf(sx, curEx), minOf(sy, curEy)),
+                                                size = Size(kotlin.math.abs(curEx - sx), kotlin.math.abs(curEy - sy)),
+                                                cornerRadius = CornerRadius(14f, 14f)
+                                            )
+                                            if (!sh.kind.equals("HIGHLIGHT", true)) {
+                                                drawRoundRect(
+                                                    color = shapeColor,
+                                                    topLeft = Offset(minOf(sx, curEx), minOf(sy, curEy)),
+                                                    size = Size(kotlin.math.abs(curEx - sx), kotlin.math.abs(curEy - sy)),
+                                                    cornerRadius = CornerRadius(14f, 14f),
+                                                    style = stroke
+                                                )
+                                            }
+                                            if (pProg < 0.99f) activeStylusTip = Offset(curEx, curEy)
+                                        }
+                                        "RECT", "FORMULA_CARD" -> {
+                                            val curEx = sx + (ex - sx) * pProg
+                                            val curEy = sy + (ey - sy) * pProg
+                                            if (sh.kind.equals("FORMULA_CARD", true)) {
+                                                drawRoundRect(
+                                                    color = shapeColor.copy(alpha = 0.15f),
+                                                    topLeft = Offset(minOf(sx, curEx), minOf(sy, curEy)),
+                                                    size = Size(kotlin.math.abs(curEx - sx), kotlin.math.abs(curEy - sy)),
+                                                    cornerRadius = CornerRadius(18f, 18f)
+                                                )
+                                            }
+                                            drawRoundRect(
+                                                color = shapeColor,
+                                                topLeft = Offset(minOf(sx, curEx), minOf(sy, curEy)),
+                                                size = Size(kotlin.math.abs(curEx - sx), kotlin.math.abs(curEy - sy)),
+                                                cornerRadius = CornerRadius(14f, 14f),
+                                                style = stroke
+                                            )
+                                            if (pProg < 0.99f) activeStylusTip = Offset(curEx, curEy)
+                                        }
+                                        "CIRCLE", "FILLED_CIRCLE" -> {
+                                            val center = Offset((sx + ex) / 2f, (sy + ey) / 2f)
+                                            val radius = (hypot(ex - sx, ey - sy) / 2f).coerceAtLeast(6f)
+                                            if (sh.kind.equals("FILLED_CIRCLE", true)) {
+                                                drawCircle(shapeColor.copy(alpha = 0.25f * pProg), radius = radius, center = center)
+                                            }
+                                            drawArc(
+                                                color = shapeColor,
+                                                startAngle = -90f,
+                                                sweepAngle = 360f * pProg,
+                                                useCenter = false,
+                                                topLeft = Offset(center.x - radius, center.y - radius),
+                                                size = Size(radius * 2f, radius * 2f),
+                                                style = stroke
+                                            )
+                                            if (pProg < 0.99f) {
+                                                val rad = Math.toRadians((-90f + 360f * pProg).toDouble())
+                                                activeStylusTip = Offset(center.x + (radius * cos(rad)).toFloat(), center.y + (radius * sin(rad)).toFloat())
+                                            }
+                                        }
+                                        "OVAL" -> {
+                                            drawArc(
+                                                color = shapeColor,
+                                                startAngle = -90f,
+                                                sweepAngle = 360f * pProg,
+                                                useCenter = false,
+                                                topLeft = Offset(minOf(sx, ex), minOf(sy, ey)),
+                                                size = Size(kotlin.math.abs(ex - sx).coerceAtLeast(8f), kotlin.math.abs(ey - sy).coerceAtLeast(8f)),
+                                                style = stroke
+                                            )
+                                        }
+                                        "GRID_AXES" -> {
+                                            val axisCol = if (boardStyle == 3) Color.White.copy(alpha = 0.7f) else Color(0xFF334155)
+                                            val cx = (sx + ex) / 2f
+                                            val cy = (sy + ey) / 2f
+                                            drawLine(axisCol, Offset(sx, cy), Offset(sx + (ex - sx) * pProg, cy), strokeWidth = 3.5f)
+                                            drawLine(axisCol, Offset(cx, ey), Offset(cx, ey + (sy - ey) * pProg), strokeWidth = 3.5f)
+                                        }
+                                        "ARROW" -> {
+                                            val curEx = sx + (ex - sx) * pProg
+                                            val curEy = sy + (ey - sy) * pProg
+                                            drawLine(shapeColor, Offset(sx, sy), Offset(curEx, curEy), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                            if (pProg > 0.7f) {
+                                                val angle = atan2((curEy - sy).toDouble(), (curEx - sx).toDouble())
+                                                val head = 20f
+                                                drawLine(shapeColor, Offset(curEx, curEy), Offset((curEx - head * cos(angle - 0.5)).toFloat(), (curEy - head * sin(angle - 0.5)).toFloat()), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                                drawLine(shapeColor, Offset(curEx, curEy), Offset((curEx - head * cos(angle + 0.5)).toFloat(), (curEy - head * sin(angle + 0.5)).toFloat()), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                            }
+                                            if (pProg < 0.99f) activeStylusTip = Offset(curEx, curEy)
+                                        }
                                         "LINE" -> {
-                                            drawLine(shapeColor, Offset(sx, sy), Offset(ex, ey), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                            val curEx = sx + (ex - sx) * pProg
+                                            val curEy = sy + (ey - sy) * pProg
+                                            drawLine(shapeColor, Offset(sx, sy), Offset(curEx, curEy), strokeWidth = sh.strokeWidth, cap = StrokeCap.Round)
+                                            if (pProg < 0.99f) activeStylusTip = Offset(curEx, curEy)
                                         }
                                     }
-                                    if (sh.label.isNotBlank() && progress > 0.35f) {
+
+                                    // Clean non-overlapping canvas labels
+                                    if (sh.label.isNotBlank() && pProg > 0.45f) {
                                         val tp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                                             color = if (boardStyle == 3) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 38)
-                                            alpha = (progress.coerceIn(0f, 1f) * 255).toInt()
-                                            textSize = (w * 0.031f).coerceIn(22f, 36f)
+                                            alpha = (pProg.coerceIn(0f, 1f) * 255).toInt()
+                                            textSize = (w * 0.029f).coerceIn(20f, 34f)
                                             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                                         }
-                                        val tx = if (sh.kind.equals("TEXT", true)) sx else ((sx + sh.x2 * w) / 2f - tp.measureText(sh.label) / 2f)
-                                        val ty = if (sh.kind.equals("TEXT", true)) sy else ((sy + sh.y2 * h) / 2f + tp.textSize * 0.35f)
+                                        val anchorPt = sh.points.firstOrNull()
+                                        val tx = if (anchorPt != null) {
+                                            anchorPt.first * w
+                                        } else if (sh.kind.equals("TEXT", true)) {
+                                            sx
+                                        } else {
+                                            ((sx + ex) / 2f - tp.measureText(sh.label) / 2f)
+                                        }
+                                        val ty = if (anchorPt != null) {
+                                            anchorPt.second * h - 10f
+                                        } else if (sh.kind.equals("TEXT", true)) {
+                                            sy
+                                        } else {
+                                            ((sy + ey) / 2f + tp.textSize * 0.35f)
+                                        }
                                         drawContext.canvas.nativeCanvas.drawText(
                                             sh.label,
-                                            tx.coerceIn(14f, (w - 40f).coerceAtLeast(20f)),
-                                            ty.coerceIn(32f, (h - 14f).coerceAtLeast(36f)),
+                                            tx.coerceIn(14f, (w - 40f).coerceAtLeast(24f)),
+                                            ty.coerceIn(28f, (h - 14f).coerceAtLeast(32f)),
                                             tp
                                         )
                                     }
                                 }
                             }
 
+                            // Animated Stylus Pen Nib while Anu is drawing
+                            activeStylusTip?.let { tip ->
+                                drawCircle(colors.accentPrimary.copy(alpha = 0.28f), radius = 20f, center = tip)
+                                drawCircle(colors.accentPrimary, radius = 8f, center = tip)
+                                drawCircle(Color.White, radius = 3.5f, center = tip)
+                            }
+
                             // 3. Animated Teacher Laser Pointer / Hand Gesture on Active Step
                             val g = activeStep?.gesture
-                            if (g != null && g.points.isNotEmpty()) {
+                            if (g != null && g.points.isNotEmpty() && drawProgress.value > 0.35f) {
                                 val pts = g.points.map { Offset(it.first * w, it.second * h) }
                                 if (pts.size >= 2) {
-                                    val trailPath = Path().apply {
-                                        moveTo(pts.first().x, pts.first().y)
-                                        pts.drop(1).forEach { lineTo(it.x, it.y) }
-                                    }
+                                    val trailPath = buildSmoothPath(pts, closeIt = g.type.equals("CIRCLE_AREA", true))
                                     drawPath(
                                         path = trailPath,
                                         color = Color(0xFFFF6B00).copy(alpha = 0.55f),
-                                        style = Stroke(width = 6f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+                                        style = Stroke(width = 5f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f)))
                                     )
                                 }
                                 val scaled = gestureProgress.value * (pts.size - 1).coerceAtLeast(1)
@@ -685,12 +863,12 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                     pts[idx].x + (pts[nextIdx].x - pts[idx].x) * frac,
                                     pts[idx].y + (pts[nextIdx].y - pts[idx].y) * frac
                                 )
-                                drawCircle(Color(0xFFFF6B00).copy(alpha = 0.24f), radius = 26f * laserPulse, center = pointer)
-                                drawCircle(Color(0xFFFF6B00), radius = 10f, center = pointer)
+                                drawCircle(Color(0xFFFF6B00).copy(alpha = 0.24f), radius = 24f * laserPulse, center = pointer)
+                                drawCircle(Color(0xFFFF6B00), radius = 9.5f, center = pointer)
                                 drawCircle(Color.White, radius = 4f, center = pointer)
                             }
 
-                            // 4. Student annotations overlay
+                            // 4. Student annotations
                             fun drawStudent(pts: List<Offset>, col: Color, width: Float, tool: StudyDrawTool) {
                                 if (pts.size < 2) return
                                 val a = if (tool == StudyDrawTool.HIGHLIGHTER) 0.30f else 1f
@@ -707,10 +885,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                         drawLine(col, e, Offset((e.x - hd * cos(ang - 0.5)).toFloat(), (e.y - hd * sin(ang - 0.5)).toFloat()), strokeWidth = width, cap = StrokeCap.Round)
                                         drawLine(col, e, Offset((e.x - hd * cos(ang + 0.5)).toFloat(), (e.y - hd * sin(ang + 0.5)).toFloat()), strokeWidth = width, cap = StrokeCap.Round)
                                     }
-                                    else -> {
-                                        val p = Path().apply { moveTo(s.x, s.y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-                                        drawPath(p, col.copy(alpha = a), style = st)
-                                    }
+                                    else -> drawPath(buildSmoothPath(pts, false), col.copy(alpha = a), style = st)
                                 }
                             }
                             studentStrokes.forEach { st -> drawStudent(st.points, st.color, st.width, st.tool) }
@@ -737,7 +912,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Step-by-Step Playback Timeline & Controls
+                // Step-by-Step Timeline & Playback
                 if (lessonSteps.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -771,7 +946,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Explanation & Quiz Card
+                // Step Notes + Practice Quiz Card
                 val displayedNotes = buildString {
                     val active = lessonSteps.getOrNull(currentStepIndex)
                     if (active != null) {
@@ -787,7 +962,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.cardBackground,
                     border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 128.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 122.dp)
                 ) {
                     SelectionContainer {
                         Text(
@@ -800,15 +975,56 @@ fun AnuInteractiveStudyWhiteboardDialog(
                     }
                 }
 
-                // Bottom Prompt & Smart Study Actions
+                // Bottom Prompt Bar with Photo Upload + Voice Doubt Mic + Teach Button
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { homeworkImagePicker.launch(arrayOf("image/*")) }, enabled = !isGenerating) {
                         Icon(Icons.Rounded.AddPhotoAlternate, "Scan photo", tint = colors.accentPrimary)
                     }
+                    IconButton(
+                        onClick = {
+                            if (isDictating) {
+                                AnuSpeechToDraftHelper.stop()
+                                isDictating = false
+                            } else {
+                                val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                if (!hasMic) {
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    isDictating = true
+                                    val tag = when (teachLanguage) {
+                                        "Odia" -> "or-IN"
+                                        "Hindi" -> "hi-IN"
+                                        else -> "en-IN"
+                                    }
+                                    AnuSpeechToDraftHelper.startDictation(
+                                        context = context,
+                                        languageTag = tag,
+                                        onResult = { spoken ->
+                                            isDictating = false
+                                            topicPrompt = spoken
+                                            store.studyDraftPrompt = spoken
+                                            generateVisualLesson(spoken)
+                                        },
+                                        onError = { err ->
+                                            isDictating = false
+                                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            }
+                        },
+                        enabled = !isGenerating
+                    ) {
+                        Icon(
+                            if (isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            "Speak topic",
+                            tint = if (isDictating) Color(0xFFEF4444) else colors.accentPrimary
+                        )
+                    }
                     OutlinedTextField(
                         value = topicPrompt,
                         onValueChange = { topicPrompt = it; store.studyDraftPrompt = it },
-                        placeholder = { Text("Ask $assistantName to draw & teach...", fontSize = 12.sp) },
+                        placeholder = { Text("Draw car, cell, math, coding...", fontSize = 12.sp) },
                         singleLine = true,
                         shape = CircleShape,
                         modifier = Modifier.weight(1f)
@@ -825,12 +1041,11 @@ fun AnuInteractiveStudyWhiteboardDialog(
                         if (isGenerating) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                         } else {
-                            Text("Teach", fontSize = 12.sp, color = Color.White)
+                            Text("Draw", fontSize = 12.sp, color = Color.White)
                         }
                     }
                 }
 
-                // Quick Extra Tools: Circle Doubt Check, Quiz Me, Save Study Note
                 if (studentStrokes.isNotEmpty() || lessonSteps.isNotEmpty()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (studentStrokes.isNotEmpty()) {
@@ -839,7 +1054,7 @@ fun AnuInteractiveStudyWhiteboardDialog(
                                 enabled = !isGenerating,
                                 shape = CircleShape,
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Explain My Mark", fontSize = 11.sp) }
+                            ) { Text("Explain Mark", fontSize = 11.sp) }
                         }
                         if (lessonSteps.isNotEmpty()) {
                             OutlinedButton(
@@ -886,12 +1101,14 @@ fun AnuInteractiveStudyWhiteboardDialog(
 
 private object AnuStudyLessonEngine {
     private val PALETTE = listOf(
-        Color(0xFF6C38FF),
-        Color(0xFF2563EB),
-        Color(0xFF10B981),
-        Color(0xFFF59E0B),
-        Color(0xFFDC2626),
-        Color(0xFF111827)
+        Color(0xFF6C38FF), // 0: Anu Violet
+        Color(0xFF2563EB), // 1: Royal Blue
+        Color(0xFF10B981), // 2: Emerald Green
+        Color(0xFFF59E0B), // 3: Amber Gold
+        Color(0xFFDC2626), // 4: Crimson Red
+        Color(0xFF111827), // 5: Ink Dark / Yellow on chalkboard
+        Color(0xFFEC4899), // 6: Rose Pink
+        Color(0xFF06B6D4)  // 7: Cyan
     )
 
     fun generateLesson(
@@ -901,12 +1118,24 @@ private object AnuStudyLessonEngine {
         assistantName: String
     ): Result<Pair<String, List<StudyLessonStep>>> = runCatching {
         val sys = """
-            You are $assistantName, a master visual AI teacher on an interactive digital whiteboard.
-            Break down the student's topic into 4 clear visual teaching steps in strict JSON ONLY.
-            Explain clearly in $language (keep formulas and math symbols clean).
-            All board coordinates x1,y1,x2,y2 MUST be normalized floats between 0.08 and 0.92.
-            Supported shape kinds: "RECT", "CIRCLE", "LINE", "ARROW", "TEXT", "HIGHLIGHT".
-            Each step must have clean labeled diagram elements so drawing steps build up cleanly, plus an animated pointer gesture!
+            You are $assistantName, a master visual illustrator & interactive AI teacher on a high-precision digital whiteboard.
+            Break down the student's topic into 4 to 6 rich, artistic, progressive visual drawing & teaching steps in strict JSON ONLY.
+            Speak clearly in $language (keep formulas, units & technical terms accurate).
+            All coordinates x, y, x1, y1, x2, y2 MUST be normalized floats between 0.08 and 0.92.
+            CRITICAL DRAWING QUALITY RULES:
+            - When asked to draw physical objects (car, heart, flower, tree, circuit, waves, anatomy, planets), NEVER reduce them to 2 ugly boxes!
+              Instead, use "CURVE" or "POLYLINE" with detailed multi-point "points": [[x,y], [x,y], ...] arrays (6-14 coordinates per curve!) so roofs, hoods, curves, organs, and waveforms look genuinely expressive and recognizable!
+            - Supported kinds:
+              - "CURVE": smooth Bezier polyline defined by "points": [[x,y], ...] (great for silhouettes, hills, waves, arches, car body, leaves)
+              - "POLYLINE": sharp multi-segment line defined by "points": [[x,y], ...]
+              - "POLYGON" / "TRIANGLE": closed filled + stroked polygon via "points": [[x,y], ...]
+              - "CIRCLE" / "FILLED_CIRCLE": circle via bounding box (x1,y1)-(x2,y2) (great for wheels, rims, nucleus, sun, nodes)
+              - "OVAL": ellipse via bounding box (x1,y1)-(x2,y2)
+              - "RECT" / "FILLED_RECT" / "FORMULA_CARD": box/card via (x1,y1)-(x2,y2)
+              - "LINE" / "ARROW": vector/ray via (x1,y1)->(x2,y2)
+              - "GRID_AXES": X/Y axes inside (x1,y1)-(x2,y2)
+              - "HIGHLIGHT" / "TEXT": highlighted zone or label at (x1,y1)
+            - Place labels cleanly with generous spacing so text NEVER collides!
             Schema:
             {
               "title": "Lesson Title",
@@ -914,14 +1143,21 @@ private object AnuStudyLessonEngine {
                 {
                   "stepNumber": 1,
                   "title": "Short Step Title",
-                  "spokenExplanation": "Warm teacher explanation for this step (2-4 clear sentences).",
+                  "spokenExplanation": "Warm expressive teacher explanation in $language (2-4 sentences).",
                   "shapes": [
-                    {"kind":"RECT|CIRCLE|LINE|ARROW|TEXT|HIGHLIGHT","x1":0.2,"y1":0.2,"x2":0.5,"y2":0.4,"label":"Short label","colorIndex":0}
+                    {
+                      "kind": "CURVE",
+                      "x1": 0.2, "y1": 0.4, "x2": 0.8, "y2": 0.6,
+                      "points": [[0.2,0.55],[0.3,0.4],[0.5,0.36],[0.7,0.42],[0.82,0.55]],
+                      "label": "Short Label",
+                      "colorIndex": 1,
+                      "strokeWidth": 6
+                    }
                   ],
                   "gesture": {
-                    "type": "CIRCLE_AREA|POINT_AT|TRACE_PATH|UNDERLINE",
-                    "points": [[0.2,0.2],[0.5,0.4]],
-                    "caption": "Short 2-4 word gesture hint"
+                    "type": "TRACE_PATH|CIRCLE_AREA|POINT_AT|UNDERLINE",
+                    "points": [[0.25,0.45],[0.5,0.4],[0.75,0.48]],
+                    "caption": "2-4 word gesture hint"
                   }
                 }
               ]
@@ -931,9 +1167,9 @@ private object AnuStudyLessonEngine {
         val raw = AnuTextChatClient.generateRawPrompt(
             apiKey = apiKey,
             systemInstruction = sys,
-            userPrompt = "Topic to draw, gesture and teach visually: $topic",
-            maxOutputTokens = 4096,
-            temperature = 0.4,
+            userPrompt = "Draw & visually teach step-by-step: $topic",
+            maxOutputTokens = 6144,
+            temperature = 0.45,
             responseMimeType = "application/json"
         ).getOrThrow()
 
@@ -959,15 +1195,30 @@ private object AnuStudyLessonEngine {
                     for (j in 0 until shapesArr.length()) {
                         val sObj = shapesArr.optJSONObject(j) ?: continue
                         val colIdx = sObj.optInt("colorIndex", j).coerceIn(0, PALETTE.lastIndex)
+                        val ptsList = mutableListOf<Pair<Float, Float>>()
+                        val ptsArr = sObj.optJSONArray("points")
+                        if (ptsArr != null) {
+                            for (pIdx in 0 until ptsArr.length()) {
+                                val pair = ptsArr.optJSONArray(pIdx) ?: continue
+                                if (pair.length() >= 2) {
+                                    ptsList.add(
+                                        pair.optDouble(0, 0.5).toFloat().coerceIn(0.04f, 0.96f) to
+                                            pair.optDouble(1, 0.5).toFloat().coerceIn(0.04f, 0.96f)
+                                    )
+                                }
+                            }
+                        }
                         add(
                             StudyBoardShape(
                                 kind = sObj.optString("kind", "RECT"),
-                                x1 = sObj.optDouble("x1", 0.2).toFloat().coerceIn(0.05f, 0.95f),
-                                y1 = sObj.optDouble("y1", 0.2).toFloat().coerceIn(0.05f, 0.95f),
-                                x2 = sObj.optDouble("x2", 0.6).toFloat().coerceIn(0.05f, 0.95f),
-                                y2 = sObj.optDouble("y2", 0.45).toFloat().coerceIn(0.05f, 0.95f),
+                                x1 = sObj.optDouble("x1", 0.2).toFloat().coerceIn(0.04f, 0.96f),
+                                y1 = sObj.optDouble("y1", 0.2).toFloat().coerceIn(0.04f, 0.96f),
+                                x2 = sObj.optDouble("x2", 0.6).toFloat().coerceIn(0.04f, 0.96f),
+                                y2 = sObj.optDouble("y2", 0.45).toFloat().coerceIn(0.04f, 0.96f),
+                                points = ptsList,
                                 label = sObj.optString("label").take(42),
-                                color = PALETTE[colIdx]
+                                color = PALETTE[colIdx],
+                                strokeWidth = sObj.optDouble("strokeWidth", 5.5).toFloat().coerceIn(2.5f, 12f)
                             )
                         )
                     }

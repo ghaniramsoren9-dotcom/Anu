@@ -31,11 +31,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Low-latency Gemini TTS voice preview & speech player.
- * - Persistent disk cache + in-memory cache (subsequent & prefetched plays are instant 0ms)
- * - Parallel background prefetching when Voice Picker opens
- * - Supports live playback speed & pitch adjustments via AudioTrack PlaybackParams
- * - Instant cancellation when user switches voices rapidly
+ * Pure Gemini Native Audio TTS engine with zero Android TTS fallback.
+ * - Persistent disk + RAM cache so prefetched voices play instantly
+ * - Concurrent pre-synthesis for smooth multi-chunk speech
+ * - PlaybackParams speed & pitch adjustment on AudioTrack
  */
 object GeminiVoicePreview {
     private const val TAG = "GeminiVoicePreview"
@@ -46,10 +45,10 @@ object GeminiVoicePreview {
     private const val DEFAULT_PHRASE = "Hi, I'm Anu."
 
     private val client = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .writeTimeout(6, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -106,13 +105,42 @@ object GeminiVoicePreview {
     private fun putCachedPcm(key: String, pcm: ByteArray) {
         if (pcm.isEmpty()) return
         cache[key] = pcm
-        if (cache.size > 48) {
+        if (cache.size > 60) {
             val first = cache.keys.firstOrNull()
             if (first != null) cache.remove(first)
         }
-        runCatching {
-            cacheFile(key)?.writeBytes(pcm)
+        runCatching { cacheFile(key)?.writeBytes(pcm) }
+    }
+
+    /** Synthesizes and caches a phrase ahead of time without playing it yet (used for zero-gap next sentence). */
+    suspend fun ensureSynthesized(
+        context: Context?,
+        apiKey: String,
+        voiceName: String,
+        phrase: String
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext Result.failure(IllegalStateException("Missing API key."))
+        context?.let { init(it) }
+        val key = "$voiceName|$phrase"
+        getCachedPcm(key)?.let { return@withContext Result.success(it) }
+
+        var lastError: String? = null
+        for (attempt in 0..1) {
+            for (model in MODELS) {
+                val res = fetchPcm(apiKey, model, voiceName, phrase, registerActiveCall = false)
+                if (res.isSuccess) {
+                    val pcm = res.getOrNull()!!
+                    if (pcm.isNotEmpty()) {
+                        putCachedPcm(key, pcm)
+                        return@withContext Result.success(pcm)
+                    }
+                } else {
+                    lastError = res.exceptionOrNull()?.message ?: "Unknown error"
+                }
+            }
+            if (attempt == 0) delay(250L)
         }
+        Result.failure(IllegalStateException(lastError ?: "Gemini TTS failed."))
     }
 
     /** Background-warms a batch of voice samples so tapping Play is instantaneous. */
@@ -126,7 +154,7 @@ object GeminiVoicePreview {
         init(context)
         prefetchJob?.cancel()
         prefetchJob = prefetchScope.launch {
-            voiceNames.distinct().take(10).forEach { voice ->
+            voiceNames.distinct().take(12).forEach { voice ->
                 launch {
                     prefetchSemaphore.withPermit {
                         val key = "$voice|$phrase"
@@ -146,9 +174,6 @@ object GeminiVoicePreview {
         }
     }
 
-    /**
-     * @return null on success, or an error message string.
-     */
     suspend fun playPreview(
         apiKey: String,
         voiceName: String,
@@ -185,7 +210,7 @@ object GeminiVoicePreview {
         lastError ?: "Voice preview failed. Check API key and internet."
     }
 
-    /** Synthesizes [phrase] and suspends until its PCM audio finishes playing. */
+    /** Synthesizes [phrase] with Gemini TTS and suspends until PCM playback drains. */
     suspend fun speakAndAwait(
         apiKey: String,
         voiceName: String,
@@ -202,28 +227,32 @@ object GeminiVoicePreview {
         var pcm = getCachedPcm(cacheKey)
         if (pcm == null || pcm.isEmpty()) {
             var lastError: String? = null
-            for (model in MODELS) {
-                val result = fetchPcm(apiKey, model, voiceName, phrase, registerActiveCall = true)
-                if (result.isSuccess) {
-                    pcm = result.getOrNull()
-                    if (pcm != null && pcm.isNotEmpty()) {
-                        putCachedPcm(cacheKey, pcm)
-                        break
+            for (attempt in 0..1) {
+                for (model in MODELS) {
+                    val result = fetchPcm(apiKey, model, voiceName, phrase, registerActiveCall = true)
+                    if (result.isSuccess) {
+                        pcm = result.getOrNull()
+                        if (pcm != null && pcm.isNotEmpty()) {
+                            putCachedPcm(cacheKey, pcm!!)
+                            break
+                        }
+                    } else {
+                        lastError = result.exceptionOrNull()?.message ?: "Unknown error"
+                        Log.w(TAG, "Model $model failed: $lastError")
                     }
-                } else {
-                    lastError = result.exceptionOrNull()?.message ?: "Unknown error"
-                    Log.w(TAG, "Model $model failed: $lastError")
                 }
+                if (pcm != null && pcm!!.isNotEmpty()) break
+                if (attempt == 0) delay(250L)
             }
-            if (pcm == null || pcm.isEmpty()) {
-                return@withContext lastError ?: "TTS synthesis failed."
+            if (pcm == null || pcm!!.isEmpty()) {
+                return@withContext lastError ?: "Gemini TTS synthesis failed."
             }
         }
 
         val safeSpeed = speed.coerceIn(0.6f, 2.0f)
-        val durationMs = ((pcm.size * 1000L) / 48_000L / safeSpeed).toLong()
-        playPcm(pcm, safeSpeed, pitch)
-        delay((durationMs + 120L).coerceAtLeast(220L))
+        val durationMs = ((pcm!!.size * 1000L) / 48_000L / safeSpeed).toLong()
+        playPcm(pcm!!, safeSpeed, pitch)
+        delay((durationMs + 100L).coerceAtLeast(220L))
         null
     }
 

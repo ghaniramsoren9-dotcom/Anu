@@ -115,6 +115,7 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
             "clipboard" -> extraRoute = AnuDrawerRoute.CLIPBOARD
             "whatsapp_report" -> extraRoute = AnuDrawerRoute.WA_REPORTS
             "app_update" -> extraRoute = AnuDrawerRoute.APP_UPDATE
+            "study" -> extraRoute = AnuDrawerRoute.STUDY
         }
     }
 
@@ -469,7 +470,7 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary)
                     ) {
-                        Text("Check GitHub Update", fontSize = 12.sp, color = Color.White)
+                        Text("Check App Update", fontSize = 12.sp, color = Color.White)
                     }
                 }
             }
@@ -556,7 +557,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { drawerEntry("Tasks & Reminders", Icons.Rounded.CheckCircleOutline, selectedTab == AnuNavTab.TASKS, colors) { onRoute(AnuDrawerRoute.TASKS) } }
                 item { drawerEntry("Memories", Icons.Default.Psychology, false, colors) { onRoute(AnuDrawerRoute.MEMORIES) } }
                 item { Text("PRODUCTIVITY", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("Built-in Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
+                item { drawerEntry("Browser", Icons.Default.Public, false, colors) { onRoute(AnuDrawerRoute.BROWSER) } }
                 item { drawerEntry("Live Translator", Icons.Rounded.Translate, false, colors) { onRoute(AnuDrawerRoute.TRANSLATOR) } }
                 item { drawerEntry("Markets", Icons.Default.ShowChart, false, colors) { onRoute(AnuDrawerRoute.MARKETS) } }
                 item { drawerEntry("Documents", Icons.Default.Description, false, colors) { onRoute(AnuDrawerRoute.DOCUMENTS) } }
@@ -566,7 +567,7 @@ private fun AnuSideDrawer(selectedTab: AnuNavTab, assistantName: String, orbLabe
                 item { drawerEntry("$assistantName Rules", Icons.Default.VerifiedUser, false, colors) { onRoute(AnuDrawerRoute.RULES) } }
                 item { drawerEntry("PC ↔ Phone", Icons.Default.SwapHoriz, false, colors) { onRoute(AnuDrawerRoute.CONTROL) } }
                 item { Text("OTHER", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-                item { drawerEntry("App Updates (GitHub)", Icons.Rounded.SystemUpdate, false, colors) { onRoute(AnuDrawerRoute.APP_UPDATE) } }
+                item { drawerEntry("App Update", Icons.Rounded.SystemUpdate, false, colors) { onRoute(AnuDrawerRoute.APP_UPDATE) } }
                 item { drawerEntry("Privacy Policy", Icons.Default.Lock, false, colors) { onRoute(AnuDrawerRoute.PRIVACY) } }
                 item { drawerEntry("About", Icons.Default.Info, false, colors) { onRoute(AnuDrawerRoute.ABOUT) } }
                 item { drawerEntry("Engine & Pro Tools", Icons.Default.Star, false, colors) { onRoute(AnuDrawerRoute.UPGRADE) } }

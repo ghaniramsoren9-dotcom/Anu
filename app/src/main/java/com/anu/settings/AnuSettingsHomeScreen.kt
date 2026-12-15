@@ -75,7 +75,7 @@ fun AnuSettingsHomeScreen(
             SettingsSearchEntry("Voice", "Select voice speaker & preview", "Assistant", "voice speaker tone audio pitch", Icons.Outlined.SpatialAudioOff, SettingsScreenDestination.VOICE_PICKER),
             SettingsSearchEntry("Skills", "Playbooks & built-in AI skills", "Assistant", "skills automation tools plugins", Icons.Outlined.AutoAwesome, SettingsScreenDestination.SKILLS),
             SettingsSearchEntry("Sub-agents", "Coding models & background helpers", "Assistant", "sub agents coding models", Icons.Outlined.GridView, SettingsScreenDestination.SUB_AGENTS),
-            SettingsSearchEntry("Built-in Browser", "Open & read web pages right inside $assistantName", "Assistant", "browser web search google url", Icons.Outlined.Language, onCustomClick = { AnuBrowserBridge.open() }),
+            SettingsSearchEntry("Browser", "Open & read web pages right inside $assistantName", "Assistant", "browser web search google url", Icons.Outlined.Language, onCustomClick = { AnuBrowserBridge.open() }),
             SettingsSearchEntry("Theme", "Presets, colours, fonts, surface & corners", "Look & Feel", "theme dark light surface flat glass soft clay font typeface corners", Icons.Outlined.Palette, SettingsScreenDestination.THEME_CUSTOMIZATION),
             SettingsSearchEntry("Appearance", "Orb style, colour & floating size", "Look & Feel", "orb nova jarvis size colour glowing", Icons.Outlined.Adjust, SettingsScreenDestination.APPEARANCE_ORB),
             SettingsSearchEntry("Behaviour", "Floating orb, edge glow, echo guard & boot", "Look & Feel", "floating orb edge glow echo guard screen vision boot", Icons.Outlined.SettingsSuggest, SettingsScreenDestination.BEHAVIOUR),
@@ -92,7 +92,7 @@ fun AnuSettingsHomeScreen(
             SettingsSearchEntry("Connectors", "GitHub, Notion, Telegram integrations", "System", "connectors github notion telegram api", Icons.Outlined.DeviceHub, SettingsScreenDestination.CONNECTORS),
             SettingsSearchEntry("Event Triggers", "Battery, charger, Wi-Fi & app install voice alerts", "System", "event triggers battery low full wifi bluetooth charger silent", Icons.Outlined.NotificationsActive, SettingsScreenDestination.EVENT_TRIGGERS),
             SettingsSearchEntry("Optional Integrations", "Maps, Places & weather providers", "System", "optional maps places weather geofence", Icons.Outlined.Explore, SettingsScreenDestination.OPTIONAL_PLACES),
-            SettingsSearchEntry("GitHub App Updates", "Check latest GitHub release, changelog & install update", "System", "update github apk version release changelog", Icons.Outlined.SystemUpdate, onCustomClick = { showAppUpdateDialog = true }),
+            SettingsSearchEntry("App Update", "Check latest release, changelog & install update", "System", "update apk version release changelog app update", Icons.Outlined.SystemUpdate, onCustomClick = { showAppUpdateDialog = true }),
             SettingsSearchEntry("Advanced", "All look & feel, security & system controls", "System", "advanced settings", Icons.Outlined.Tune, SettingsScreenDestination.ADVANCED)
         )
     }
@@ -577,8 +577,8 @@ fun AnuSettingsHomeScreen(
                     val updateReady = remoteBuild > BuildConfig.CI_BUILD_NUMBER
                     SettingsItemCard(
                         icon = Icons.Outlined.SystemUpdate,
-                        title = "GitHub Updates",
-                        subtitle = "Direct releases from GitHub • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
+                        title = "App Update",
+                        subtitle = "Check new releases, features & install • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
                         badgeText = if (updateReady) "New Build" else "Check",
                         badgeColor = if (updateReady) colors.accentPrimary else Color(0xFF10B981),
                         onClick = { showAppUpdateDialog = true }

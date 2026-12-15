@@ -74,6 +74,9 @@ object AnuUpdateManager {
     private val _latestRelease = MutableStateFlow<AnuReleaseInfo?>(null)
     val latestRelease: StateFlow<AnuReleaseInfo?> = _latestRelease
 
+    private val _releasesHistory = MutableStateFlow<List<AnuReleaseInfo>>(emptyList())
+    val releasesHistory: StateFlow<List<AnuReleaseInfo>> = _releasesHistory
+
     fun resolvedRepo(store: AnuSettingsStore): String {
         val raw = store.githubDefaultRepo.trim()
         return if (raw.contains("/") && !raw.contains(" ")) raw else BuildConfig.GITHUB_REPO
@@ -105,18 +108,18 @@ object AnuUpdateManager {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("GitHub HTTP ${resp.code}")
                 val arr = JSONArray(raw)
-                var chosen: AnuReleaseInfo? = null
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    if (item.optBoolean("draft", false)) continue
-                    val info = parseReleaseJson(item)
-                    if (info.apkDownloadUrl.isNotBlank()) {
-                        chosen = info
-                        break
+                val parsedList = buildList {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        if (item.optBoolean("draft", false)) continue
+                        add(parseReleaseJson(item))
                     }
-                    if (chosen == null) chosen = info
                 }
-                chosen ?: error("No GitHub release found for $repo")
+                _releasesHistory.value = parsedList
+                val chosen = parsedList.firstOrNull { it.apkDownloadUrl.isNotBlank() }
+                    ?: parsedList.firstOrNull()
+                    ?: error("No app release found for $repo")
+                chosen
             }
 
             store.lastUpdateCheckMs = now
@@ -175,10 +178,10 @@ object AnuUpdateManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Anu GitHub App Updates",
+                "Anu App Updates",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifies when new Anu releases and features are ready on GitHub"
+                description = "Push notifications for new Anu app releases, features & changelog"
             }
             mgr.createNotificationChannel(channel)
         }
@@ -319,7 +322,7 @@ fun AnuAppUpdateDialog(
         if (cachedRelease == null) {
             checking = true
             AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
-                .onFailure { statusMsg = "Could not check GitHub: ${it.message}" }
+                .onFailure { statusMsg = "Could not check updates: ${it.message}" }
             checking = false
         }
     }
@@ -348,8 +351,8 @@ fun AnuAppUpdateDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.SystemUpdate, null, tint = colors.accentPrimary)
                         Column {
-                            Text("GitHub App Updater", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text("Direct Releases from ${AnuUpdateManager.resolvedRepo(store)}", fontSize = 11.sp, color = colors.textSecondary)
+                            Text("App Update", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Check latest release, features & install APK", fontSize = 11.sp, color = colors.textSecondary)
                         }
                     }
                     IconButton(onClick = onClose, enabled = !downloading) {
@@ -387,7 +390,7 @@ fun AnuAppUpdateDialog(
                                 Text("Released: ${effectiveRelease.publishedAt}", fontSize = 11.sp, color = colors.textSecondary)
                             }
                         } else {
-                            Text("Tap Check Now to inspect latest GitHub releases.", fontSize = 12.5.sp, color = colors.textSecondary)
+                            Text("Tap Check Now to look for new Anu app updates.", fontSize = 12.5.sp, color = colors.textSecondary)
                         }
                     }
                 }

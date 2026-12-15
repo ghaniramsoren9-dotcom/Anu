@@ -1,30 +1,24 @@
 package com.anu
 
 import android.content.Context
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Locale
-import java.util.UUID
 
 /**
- * Speaks Anu's chat replies aloud cleanly without opening continuous microphone capture.
- * Uses Gemini TTS (matching Anu's selected voice) and falls back to Android TextToSpeech on failure.
+ * Speaks Anu's Chat, Translator, and Study Whiteboard explanations aloud strictly via
+ * Gemini's native neural TTS voice (selected by user in Voice Settings), with pipelined
+ * sentence pre-fetching so multi-sentence speech plays smoothly with zero Android TTS fallback.
  */
 object AnuSpeechHelper {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var speechJob: Job? = null
-
-    @Volatile private var tts: TextToSpeech? = null
-    @Volatile private var ttsReady = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking
@@ -37,46 +31,48 @@ object AnuSpeechHelper {
         val clean = cleanSpeechText(rawText)
         if (clean.isBlank()) return
 
+        val apiKey = store.customGeminiKey.trim()
+        if (apiKey.isBlank()) return
+
         stop()
 
-        val apiKey = store.customGeminiKey.trim()
         val voice = store.selectedVoiceSpeaker.takeIf { it.isNotBlank() } ?: "Kore"
         val rate = store.ttsSpeechRate
         val pitch = store.ttsSpeechPitch
-        val chunks = chunkSpeechText(clean, maxChunkLen = 320).take(20)
-        val hasOlChiki = clean.any { it in '\u1C50'..'\u1C7F' }
+        val chunks = chunkSpeechText(clean, maxChunkLen = 300).take(24)
 
         speechJob = scope.launch {
-            var delegatedToSystemTts = false
             _isSpeaking.value = true
             try {
-                if (apiKey.isNotBlank() && !hasOlChiki) {
-                    var failed = false
-                    for (chunk in chunks) {
-                        if (!isActive) return@launch
-                        val err = GeminiVoicePreview.speakAndAwait(
-                            apiKey = apiKey,
-                            voiceName = voice,
-                            phrase = chunk,
-                            context = appCtx,
-                            speed = rate,
-                            pitch = pitch
-                        )
-                        if (err != null) {
-                            failed = true
-                            break
-                        }
-                    }
-                    if (!failed) return@launch
-                }
+                // Pre-synthesize the next chunk in parallel while current chunk plays
+                var nextPrefetch = if (chunks.size > 1) {
+                    async { GeminiVoicePreview.ensureSynthesized(appCtx, apiKey, voice, chunks[1]) }
+                } else null
 
-                if (isActive) {
-                    delegatedToSystemTts = speakWithAndroidTts(appCtx, chunks.joinToString(" "))
+                for (i in chunks.indices) {
+                    if (!isActive) return@launch
+                    val chunk = chunks[i]
+                    if (i + 1 < chunks.size && nextPrefetch == null) {
+                        nextPrefetch = async { GeminiVoicePreview.ensureSynthesized(appCtx, apiKey, voice, chunks[i + 1]) }
+                    }
+                    val err = GeminiVoicePreview.speakAndAwait(
+                        apiKey = apiKey,
+                        voiceName = voice,
+                        phrase = chunk,
+                        context = appCtx,
+                        speed = rate,
+                        pitch = pitch
+                    )
+                    if (err != null) break
+                    if (i + 2 < chunks.size) {
+                        val lookahead = chunks[i + 2]
+                        nextPrefetch = async { GeminiVoicePreview.ensureSynthesized(appCtx, apiKey, voice, lookahead) }
+                    } else {
+                        nextPrefetch = null
+                    }
                 }
             } finally {
-                if (!delegatedToSystemTts) {
-                    _isSpeaking.value = false
-                }
+                _isSpeaking.value = false
             }
         }
     }
@@ -85,56 +81,7 @@ object AnuSpeechHelper {
         speechJob?.cancel()
         speechJob = null
         GeminiVoicePreview.stop()
-        runCatching { tts?.stop() }
         _isSpeaking.value = false
-    }
-
-    private fun speakWithAndroidTts(context: Context, text: String): Boolean {
-        val clean = text.take(1200).trim()
-        if (clean.isBlank()) return false
-        ensureTtsInitialized(context)
-        val engine = tts ?: return false
-        if (!ttsReady) return false
-
-        val targetLocale = when {
-            clean.any { it in '\u0B00'..'\u0B7F' } -> Locale("or", "IN")
-            clean.any { it in '\u0900'..'\u097F' } -> Locale("hi", "IN")
-            else -> Locale("en", "IN")
-        }
-        runCatching {
-            val store = AnuSettingsStore.getInstance(context)
-            engine.setSpeechRate(store.ttsSpeechRate.coerceIn(0.6f, 2.0f))
-            engine.setPitch(store.ttsSpeechPitch.coerceIn(0.6f, 1.6f))
-            val langRes = engine.isLanguageAvailable(targetLocale)
-            if (langRes >= TextToSpeech.LANG_AVAILABLE) {
-                engine.language = targetLocale
-            } else {
-                engine.language = Locale.ENGLISH
-            }
-        }
-        val params = Bundle()
-        val res = engine.speak(clean, TextToSpeech.QUEUE_FLUSH, params, "anu_${UUID.randomUUID()}")
-        return res == TextToSpeech.SUCCESS
-    }
-
-    private fun ensureTtsInitialized(context: Context) {
-        if (tts != null) return
-        synchronized(this) {
-            if (tts != null) return
-            val latch = java.util.concurrent.CountDownLatch(1)
-            tts = TextToSpeech(context) { status ->
-                ttsReady = (status == TextToSpeech.SUCCESS)
-                latch.countDown()
-            }.apply {
-                setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) { _isSpeaking.value = false }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { _isSpeaking.value = false }
-                })
-            }
-            runCatching { latch.await(2, java.util.concurrent.TimeUnit.SECONDS) }
-        }
     }
 
     private fun cleanSpeechText(raw: String): String {
