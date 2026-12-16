@@ -459,12 +459,18 @@ internal fun AnuNotificationsHubDialog(
                         if (checkingUpdate) {
                             Text("Checking for latest app updates...", fontSize = 12.sp, color = colors.textSecondary)
                         } else if (effectiveNotes.isNotBlank()) {
-                            Text(
-                                text = effectiveNotes,
-                                fontSize = 12.sp,
-                                color = colors.textPrimary,
-                                lineHeight = 17.sp
-                            )
+                            val topH = AnuUpdateManager.parseReleaseHighlights(effectiveNotes)
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                if (topH.improved.isNotEmpty()) {
+                                    Text("Improved: " + topH.improved.take(3).joinToString(" • "), fontSize = 11.5.sp, color = Color(0xFF10B981), lineHeight = 16.sp)
+                                }
+                                if (topH.fixed.isNotEmpty()) {
+                                    Text("Fixed: " + topH.fixed.take(3).joinToString(" • "), fontSize = 11.5.sp, color = colors.accentPrimary, lineHeight = 16.sp)
+                                }
+                                if (topH.removed.isNotEmpty()) {
+                                    Text("Removed: " + topH.removed.take(3).joinToString(" • "), fontSize = 11.5.sp, color = Color(0xFFEF4444), lineHeight = 16.sp)
+                                }
+                            }
                         } else {
                             Text("Tap Check Update below to load release changelog.", fontSize = 12.sp, color = colors.textSecondary)
                         }
@@ -532,7 +538,16 @@ internal fun AnuNotificationsHubDialog(
                                         Text(rel.publishedAt, fontSize = 10.5.sp, color = colors.textSecondary)
                                     }
                                 }
-                                Text(rel.changelog, fontSize = 12.sp, color = colors.textPrimary, lineHeight = 17.sp)
+                                val h = AnuUpdateManager.parseReleaseHighlights(rel.changelog)
+                                if (h.improved.isNotEmpty()) {
+                                    Text("Improved: " + h.improved.take(3).joinToString(" • "), fontSize = 11.5.sp, color = Color(0xFF10B981), lineHeight = 16.sp)
+                                }
+                                if (h.fixed.isNotEmpty()) {
+                                    Text("Fixed: " + h.fixed.take(3).joinToString(" • "), fontSize = 11.5.sp, color = colors.accentPrimary, lineHeight = 16.sp)
+                                }
+                                if (h.removed.isNotEmpty()) {
+                                    Text("Removed: " + h.removed.take(3).joinToString(" • "), fontSize = 11.5.sp, color = Color(0xFFEF4444), lineHeight = 16.sp)
+                                }
                                 if (rel.apkDownloadUrl.isNotBlank() && isNewer) {
                                     TextButton(onClick = { showUpdaterDialog = true }, contentPadding = PaddingValues(0.dp)) {
                                         Text("Install this update →", fontSize = 11.5.sp, color = colors.accentPrimary, fontWeight = FontWeight.SemiBold)

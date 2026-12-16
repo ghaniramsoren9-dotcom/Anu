@@ -145,9 +145,38 @@ jobs:
           TAG="anu-build-${{ github.run_number }}"
           TITLE="Anu debug APK build ${{ github.run_number }}"
           TARGET="$(git rev-parse HEAD)"
-          SHORT_SHA="$(git rev-parse --short HEAD)"
-          CHANGES="$(git log -n 8 --pretty=format:'- %s' | head -c 1500)"
-          BODY="$(printf "## What's New in Anu Build %s\n%s\n\nCommit: %s" "${{ github.run_number }}" "$CHANGES" "$SHORT_SHA")"
+          BODY="$(python3 - <<'PY'
+          import os, re, subprocess
+          build_num = os.environ.get("GITHUB_RUN_NUMBER", "")
+          raw = subprocess.check_output(["git", "log", "-n", "8", "--pretty=format:%s"], text=True).splitlines()
+          improved, fixed, removed = [], [], []
+          for line in raw:
+              clean = re.sub(r"\b[A-Za-z0-9_]+\.(kt|kts|xml|yml|py)\b", "", line).strip(" -:")
+              if not clean or "YAML block indentation" in clean or "quadraticBezierTo" in clean:
+                  continue
+              parts = [p.strip() for p in re.split(r",\s+(?=[a-zA-Z])|;\s+", clean) if len(p.strip()) > 4]
+              for p in (parts or [clean]):
+                  low = p.lower()
+                  item = p[0].upper() + p[1:] if len(p) > 1 else p
+                  if any(k in low for k in ["remove", "drop", "hide", "without", "clean"]):
+                      if item not in removed: removed.append(item)
+                  elif any(k in low for k in ["fix", "disconnect", "gate", "mute", "reopen", "prevent", "duplicate"]):
+                      if item not in fixed: fixed.append(item)
+                  else:
+                      if item not in improved: improved.append(item)
+          out = [f"## Anu Build {build_num} Highlights"]
+          if improved:
+              out.append("\n### Improved")
+              out.extend(f"- {x}" for x in improved[:6])
+          if fixed:
+              out.append("\n### Fixed")
+              out.extend(f"- {x}" for x in fixed[:6])
+          if removed:
+              out.append("\n### Removed")
+              out.extend(f"- {x}" for x in removed[:6])
+          print("\n".join(out)[:1800])
+          PY
+          )"
           gh release create "$TAG" "$APK" \
             --repo "${{ github.repository }}" \
             --target "$TARGET" \

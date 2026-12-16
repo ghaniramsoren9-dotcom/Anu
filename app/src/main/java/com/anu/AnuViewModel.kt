@@ -20,9 +20,12 @@ import kotlinx.coroutines.flow.first
 class AnuViewModel(application: Application) : AndroidViewModel(application) {
     init {
         AnuSessionManager.initialize(application)
-        // A newly-created Activity/ViewModel must never resurrect the previous
-        // microphone session. Listening is started only by an explicit user ON action.
-        AnuSessionManager.disconnect()
+        // Keep an ongoing Gemini Live conversation connected across background switches and Activity reopens.
+        if (AnuSessionManager.isSessionWanted() || AnuSessionManager.isConnected()) {
+            AnuSessionManager.restoreIfNeeded()
+        } else {
+            AnuSessionManager.disconnect()
+        }
     }
     val state: StateFlow<AnuUiState> = AnuSessionManager.state
     val liveMicMuted: StateFlow<Boolean> = AnuSessionManager.liveMicMuted

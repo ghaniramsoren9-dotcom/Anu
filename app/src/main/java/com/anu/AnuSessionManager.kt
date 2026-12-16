@@ -947,7 +947,8 @@ object AnuSessionManager {
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =
         phoneControls.executeConfirmedCall(displayName, phoneNumber)
 
-    private fun isConnected() = client != null && _state.value.connectionState != ConnectionState.DISCONNECTED
+    fun isConnected() = client != null && _state.value.connectionState != ConnectionState.DISCONNECTED
+    fun isSessionWanted(): Boolean = ensureInitialized().let { prefs.getBoolean("active", false) }
     private fun reconnect() { if (!prefs.getBoolean("active", false)) return; reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null; client?.disconnect(); connectInternal() }
     private fun ensureInitialized() { if (!initialized) initialize(app) }
     private fun startForegroundService() { val intent = Intent(app, AnuForegroundService::class.java).setAction(AnuForegroundService.ACTION_START); runCatching { ContextCompat.startForegroundService(app, intent) } }

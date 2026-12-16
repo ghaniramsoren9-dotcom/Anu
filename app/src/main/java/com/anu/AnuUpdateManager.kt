@@ -11,7 +11,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,9 +26,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -281,6 +287,69 @@ object AnuUpdateManager {
         }
         context.startActivity(installIntent)
     }
+
+    data class StructuredHighlights(
+        val improved: List<String>,
+        val fixed: List<String>,
+        val removed: List<String>
+    ) {
+        val totalCount: Int get() = improved.size + fixed.size + removed.size
+    }
+
+    /** Formats release notes cleanly into user-friendly Improved, Fixed & Removed bullets. */
+    fun parseReleaseHighlights(rawChangelog: String): StructuredHighlights {
+        val improved = mutableListOf<String>()
+        val fixed = mutableListOf<String>()
+        val removed = mutableListOf<String>()
+        var currentSection = ""
+
+        val lines = rawChangelog.lines()
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isBlank() || trimmed.startsWith("## ") || trimmed.startsWith("Commit:", true)) continue
+            if (trimmed.startsWith("### ")) {
+                val hdr = trimmed.removePrefix("### ").lowercase()
+                currentSection = when {
+                    hdr.contains("fix") -> "fixed"
+                    hdr.contains("remove") -> "removed"
+                    else -> "improved"
+                }
+                continue
+            }
+            val bullet = trimmed
+                .removePrefix("- ")
+                .removePrefix("• ")
+                .replace(Regex("\\b[A-Za-z0-9_]+\\.(kt|kts|xml|yml|py)\\b"), "")
+                .trim(' ', '-', ':')
+            if (bullet.length < 4 || bullet.contains("YAML block", true) || bullet.contains("quadraticBezier", true)) continue
+
+            val parts = if (currentSection.isBlank()) {
+                bullet.split(Regex(",\\s+(?=[A-Za-z])|;\\s+")).map { it.trim() }.filter { it.length > 4 }
+            } else listOf(bullet)
+
+            for (part in parts.ifEmpty { listOf(bullet) }) {
+                val formatted = part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                val low = part.lowercase()
+                when (currentSection) {
+                    "fixed" -> if (formatted !in fixed) fixed.add(formatted)
+                    "removed" -> if (formatted !in removed) removed.add(formatted)
+                    "improved" -> if (formatted !in improved) improved.add(formatted)
+                    else -> when {
+                        low.contains("remove") || low.contains("without") || low.contains("hide") || low.contains("drop") ->
+                            if (formatted !in removed) removed.add(formatted)
+                        low.contains("fix") || low.contains("disconnect") || low.contains("mute") || low.contains("duplicate") || low.contains("prevent") ->
+                            if (formatted !in fixed) fixed.add(formatted)
+                        else -> if (formatted !in improved) improved.add(formatted)
+                    }
+                }
+            }
+        }
+        return StructuredHighlights(
+            improved = improved.take(6),
+            fixed = fixed.take(6),
+            removed = removed.take(6)
+        )
+    }
 }
 
 @Composable
@@ -303,8 +372,8 @@ fun AnuAppUpdateDialog(
         AnuReleaseInfo(
             tagName = savedTag,
             buildNumber = savedBuild,
-            title = "Anu Release $savedTag",
-            changelog = savedNotes.ifBlank { "Latest improvements and fixes from GitHub." },
+            title = "Anu $savedTag",
+            changelog = savedNotes.ifBlank { "Latest improvements, bug fixes, and cleanups." },
             apkDownloadUrl = savedUrl,
             apkSizeBytes = 0L,
             publishedAt = "",
@@ -312,11 +381,16 @@ fun AnuAppUpdateDialog(
         )
     } else null
 
+    val highlights = remember(effectiveRelease?.changelog) {
+        AnuUpdateManager.parseReleaseHighlights(effectiveRelease?.changelog.orEmpty())
+    }
+
     var checking by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf("") }
+    var showHighlights by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (cachedRelease == null) {
@@ -327,134 +401,200 @@ fun AnuAppUpdateDialog(
         }
     }
 
-    Dialog(onDismissRequest = { if (!downloading) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val isUpdateAvailable = effectiveRelease?.hasUpdate == true
+    val glassCardColor = if (colors.isDark) colors.cardBackground.copy(alpha = 0.96f) else Color(0xFFFBFBFF)
+    val statusGreen = Color(0xFF10B981)
+    val accentHue = if (isUpdateAvailable) colors.accentPrimary else statusGreen
+
+    Dialog(onDismissRequest = { if (!downloading) onClose() }) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = colors.cardBackground,
-            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.24f)),
+            color = glassCardColor,
+            border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.18f)),
+            shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .padding(horizontal = 4.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Box(modifier = Modifier.fillMaxWidth()) {
+                IconButton(
+                    onClick = onClose,
+                    enabled = !downloading,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.SystemUpdate, null, tint = colors.accentPrimary)
-                        Column {
-                            Text("App Update", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text("Check latest release, features & install APK", fontSize = 11.sp, color = colors.textSecondary)
-                        }
-                    }
-                    IconButton(onClick = onClose, enabled = !downloading) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
-                    }
+                    Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                 }
 
-                // Current vs Latest Status
-                val isUpdateAvailable = effectiveRelease?.hasUpdate == true
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (isUpdateAvailable) colors.accentPrimary.copy(alpha = 0.12f) else colors.inputBackground,
-                    border = BorderStroke(1.dp, if (isUpdateAvailable) colors.accentPrimary else colors.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 22.dp)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Option A: Glowing Minimal Pulse Orb Icon
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        accentHue.copy(alpha = 0.28f),
+                                        colors.accentPrimary.copy(alpha = 0.12f)
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(colors.accentPrimary, accentHue)
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isUpdateAvailable) Icons.Rounded.SystemUpdate else Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+
+                    // Minimal Version Headline
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})",
-                            fontSize = 12.5.sp,
-                            color = colors.textSecondary
+                            text = if (isUpdateAvailable) "Anu ${effectiveRelease?.tagName.orEmpty()}" else "Anu v${BuildConfig.VERSION_NAME}",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
                         )
-                        if (checking) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text("Checking GitHub releases...", fontSize = 13.sp, color = colors.textPrimary)
-                            }
-                        } else if (effectiveRelease != null) {
-                            Text(
-                                text = if (isUpdateAvailable) "🚀 New Update Ready: ${effectiveRelease.tagName}" else "✅ You are up to date (${effectiveRelease.tagName})",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isUpdateAvailable) colors.accentPrimary else Color(0xFF10B981)
-                            )
-                            if (effectiveRelease.publishedAt.isNotBlank()) {
-                                Text("Released: ${effectiveRelease.publishedAt}", fontSize = 11.sp, color = colors.textSecondary)
-                            }
-                        } else {
-                            Text("Tap Check Now to look for new Anu app updates.", fontSize = 12.5.sp, color = colors.textSecondary)
-                        }
-                    }
-                }
 
-                // Changelog / What's New
-                if (effectiveRelease != null && effectiveRelease.changelog.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.inputBackground,
-                        border = BorderStroke(1.dp, colors.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("What's New / Features & Changes", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.accentPrimary)
+                        // Status Pill Badge
+                        Surface(
+                            shape = CircleShape,
+                            color = accentHue.copy(alpha = 0.13f),
+                            border = BorderStroke(0.8.dp, accentHue.copy(alpha = 0.30f))
+                        ) {
+                            val badgeLabel = when {
+                                checking -> "Checking updates..."
+                                isUpdateAvailable -> "New update ready • Installed ${BuildConfig.CI_BUILD_NUMBER}"
+                                else -> "Up to date (Build ${BuildConfig.CI_BUILD_NUMBER})"
+                            }
                             Text(
-                                text = effectiveRelease.changelog,
-                                fontSize = 12.5.sp,
-                                color = colors.textPrimary,
-                                lineHeight = 19.sp
+                                text = badgeLabel,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentHue,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
                         }
                     }
-                }
 
-                if (downloading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("Downloading APK... $progressText", fontSize = 12.sp, color = colors.accentPrimary, fontWeight = FontWeight.Medium)
-                    }
-                }
+                    // Expandable Minimal Highlights Pill ("N New Highlights ›")
+                    if (highlights.totalCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.inputBackground,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showHighlights = !showHighlights }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${highlights.totalCount} Update Highlights",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary
+                                    )
+                                    Icon(
+                                        imageVector = if (showHighlights) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                                        contentDescription = "Toggle highlights",
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
 
-                if (statusMsg.isNotBlank()) {
-                    Text(statusMsg, fontSize = 12.sp, color = colors.textSecondary)
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            checking = true
-                            statusMsg = ""
-                            scope.launch {
-                                AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
-                                    .onSuccess { rel ->
-                                        statusMsg = if (rel.hasUpdate) "Found new build ${rel.tagName}!" else "Already on latest build."
+                                AnimatedVisibility(visible = showHighlights) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f))
+                                        if (highlights.improved.isNotEmpty()) {
+                                            UpdateHighlightGroup(
+                                                title = "Improved",
+                                                color = Color(0xFF10B981),
+                                                items = highlights.improved,
+                                                textColor = colors.textPrimary
+                                            )
+                                        }
+                                        if (highlights.fixed.isNotEmpty()) {
+                                            UpdateHighlightGroup(
+                                                title = "Fixed",
+                                                color = colors.accentPrimary,
+                                                items = highlights.fixed,
+                                                textColor = colors.textPrimary
+                                            )
+                                        }
+                                        if (highlights.removed.isNotEmpty()) {
+                                            UpdateHighlightGroup(
+                                                title = "Removed",
+                                                color = Color(0xFFEF4444),
+                                                items = highlights.removed,
+                                                textColor = colors.textPrimary
+                                            )
+                                        }
                                     }
-                                    .onFailure { statusMsg = "Check failed: ${it.message}" }
-                                checking = false
+                                }
                             }
-                        },
-                        enabled = !checking && !downloading,
-                        shape = CircleShape,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Check Now", fontSize = 12.sp)
+                        }
                     }
 
-                    if (effectiveRelease != null && effectiveRelease.apkDownloadUrl.isNotBlank()) {
-                        Button(
-                            onClick = {
+                    if (downloading) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().clip(CircleShape)
+                            )
+                            Text("Downloading... $progressText", fontSize = 11.5.sp, color = colors.accentPrimary, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
+                    if (statusMsg.isNotBlank()) {
+                        Text(
+                            text = statusMsg,
+                            fontSize = 11.5.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    // Primary Sleek Pill Button (Single Clean CTA matching Option A)
+                    Button(
+                        onClick = {
+                            if (isUpdateAvailable && effectiveRelease != null && effectiveRelease.apkDownloadUrl.isNotBlank()) {
                                 downloading = true
                                 statusMsg = ""
                                 scope.launch {
@@ -468,18 +608,73 @@ fun AnuAppUpdateDialog(
                                     }
                                     downloading = false
                                 }
+                            } else {
+                                checking = true
+                                statusMsg = ""
+                                scope.launch {
+                                    AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
+                                        .onSuccess { rel ->
+                                            statusMsg = if (rel.hasUpdate) "Found new build ${rel.tagName}!" else "Everything is up to date."
+                                        }
+                                        .onFailure { statusMsg = "Check failed: ${it.message}" }
+                                    checking = false
+                                }
+                            }
+                        },
+                        enabled = !checking && !downloading,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        if (checking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Checking...", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        } else if (isUpdateAvailable) {
+                            Text("Update Now", fontSize = 13.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("Check Update", fontSize = 13.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (isUpdateAvailable && !downloading && !checking) {
+                        TextButton(
+                            onClick = {
+                                checking = true
+                                scope.launch {
+                                    AnuUpdateManager.checkForUpdates(context, force = true, notifySystem = false)
+                                    checking = false
+                                }
                             },
-                            enabled = !downloading,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                            modifier = Modifier.weight(1.3f)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isUpdateAvailable) "Update Now" else "Reinstall APK", fontSize = 12.sp, color = Color.White)
+                            Text("Refresh status", fontSize = 11.5.sp, color = colors.textSecondary)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateHighlightGroup(
+    title: String,
+    color: Color,
+    items: List<String>,
+    textColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = title,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = color
+        )
+        items.forEach { entry ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                Text("•", fontSize = 12.sp, color = color, fontWeight = FontWeight.Bold)
+                Text(entry, fontSize = 11.5.sp, color = textColor, lineHeight = 16.sp)
             }
         }
     }
