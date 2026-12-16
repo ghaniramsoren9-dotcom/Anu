@@ -324,7 +324,7 @@ object AnuUpdateManager {
             if (bullet.length < 4 || bullet.contains("YAML block", true) || bullet.contains("quadraticBezier", true)) continue
 
             val parts = if (currentSection.isBlank()) {
-                bullet.split(Regex(",\\s+(?=[A-Za-z])|;\\s+")).map { it.trim() }.filter { it.length > 4 }
+                bullet.split(Regex(";\\s+")).map { it.trim() }.filter { it.length > 4 }
             } else listOf(bullet)
 
             for (part in parts.ifEmpty { listOf(bullet) }) {
@@ -363,6 +363,7 @@ fun AnuAppUpdateDialog(
     val cachedRelease by AnuUpdateManager.latestRelease.collectAsState()
     val version by store.stateVersion.collectAsState()
 
+    val assistantName = store.rememberAssistantName()
     val savedBuild = remember(version) { store.latestRemoteBuild }
     val savedTag = remember(version) { store.latestRemoteTag }
     val savedNotes = remember(version) { store.latestChangelog }
@@ -433,45 +434,66 @@ fun AnuAppUpdateDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Option A: Glowing Minimal Pulse Orb Icon
+                    // Option 1: 3D Violet-Mint Rocket + Sparkle Orb
                     Box(
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(68.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
                                     listOf(
-                                        accentHue.copy(alpha = 0.28f),
-                                        colors.accentPrimary.copy(alpha = 0.12f)
+                                        Color(0xFF8B5CF6).copy(alpha = 0.28f),
+                                        Color(0xFF2DD4BF).copy(alpha = 0.14f),
+                                        Color.Transparent
                                     )
                                 )
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(colors.accentPrimary, accentHue)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.55f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(54.dp)
                         ) {
-                            Icon(
-                                imageVector = if (isUpdateAvailable) Icons.Rounded.SystemUpdate else Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFFA855F7),
+                                                Color(0xFF7C3AED),
+                                                Color(0xFF34D399)
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.90f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(start = 10.dp, top = 10.dp)
+                                        .size(11.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.RocketLaunch,
+                                    contentDescription = "App Update",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(25.dp)
+                                )
+                            }
                         }
                     }
 
                     // Minimal Version Headline
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (isUpdateAvailable) "Anu ${effectiveRelease?.tagName.orEmpty()}" else "Anu v${BuildConfig.VERSION_NAME}",
+                            text = if (isUpdateAvailable) "$assistantName ${effectiveRelease?.tagName.orEmpty()}" else "$assistantName v${BuildConfig.VERSION_NAME}",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -488,14 +510,25 @@ fun AnuAppUpdateDialog(
                                 isUpdateAvailable -> "New update ready • Installed ${BuildConfig.CI_BUILD_NUMBER}"
                                 else -> "Up to date (Build ${BuildConfig.CI_BUILD_NUMBER})"
                             }
-                            Text(
-                                text = badgeLabel,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentHue,
-                                textAlign = TextAlign.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accentHue)
+                                )
+                                Text(
+                                    text = badgeLabel,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentHue,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
 

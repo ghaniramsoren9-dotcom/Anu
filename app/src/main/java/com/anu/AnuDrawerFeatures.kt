@@ -441,23 +441,54 @@ fun AnuMainScreen(viewModel: AnuViewModel, onOpenControlCenter: () -> Unit) {
             )
             AnuDrawerRoute.ABOUT -> AnuInfoDialog("About $assistantName", { extraRoute = null }) {
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                Text("$assistantName — Your Personal AI Assistant", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                val aiReady = settingsStore.customGeminiKey.isNotBlank()
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.accentPrimary.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("$assistantName — Personal AI Assistant", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Version v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.CI_BUILD_NUMBER}", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                            Text("Package: ${context.packageName}", color = colors.textSecondary, fontSize = 11.5.sp)
+                            Text("Updates: ${AnuUpdateManager.resolvedRepo(settingsStore)}", color = colors.textSecondary, fontSize = 11.5.sp)
+                            Text(
+                                "AI Engine: ${if (aiReady) "Gemini Live & Chat Connected" else "Add Gemini API Key in Settings"}",
+                                color = if (aiReady) Color(0xFF10B981) else colors.textSecondary,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.inputBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("What $assistantName Includes", color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("• Live Voice & Smart Chat with Gemini voice replies and half-duplex Echo Guard mic gating.", color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text("• Interactive Study / Whiteboard Teacher with step-by-step diagrams, laser pointer & voice doubts.", color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text("• Live Camera Vision, silent Background Browser, Live Translator & Offline Task Reminders.", color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text("• Phone & Accessibility controls, verified Call/SMS confirmation, Touch Guard & Voice Guardian.", color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text("• On-device Room Vault for categorized chats, memories, documents & release-linked App Updates.", color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
-                Text("Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER})", color = colors.accentPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Package ID: ${context.packageName} • Repo: ${AnuUpdateManager.resolvedRepo(settingsStore)}", color = colors.textSecondary, fontSize = 12.sp)
-                Text(
-                    "AI Engine: ${if (settingsStore.customGeminiKey.isNotBlank()) "Gemini Connected" else "API Key Required in Settings"}",
-                    color = colors.textSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val summary = "$assistantName v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER}) • ${context.packageName}"
+                            val summary = "$assistantName v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.CI_BUILD_NUMBER}) • ${context.packageName} • Repo: ${AnuUpdateManager.resolvedRepo(settingsStore)}"
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(summary))
                             Toast.makeText(context, "App info copied!", Toast.LENGTH_SHORT).show()
                         },

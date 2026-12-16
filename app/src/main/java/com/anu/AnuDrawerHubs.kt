@@ -901,7 +901,7 @@ internal fun AnuPrivacyVaultDialog(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.padding(18.dp).heightIn(max = 580.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -909,17 +909,46 @@ internal fun AnuPrivacyVaultDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Privacy & Data Vault", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, null, tint = colors.accentPrimary, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Privacy Policy & Data Vault", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("$assistantName privacy commitment & local controls", fontSize = 11.sp, color = colors.textSecondary)
+                        }
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Close, "Close", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
 
-                Text(
-                    text = "All chats, memories, uploaded documents, drafts, and Touch Guard intruder captures stay privately on your phone. Queries go directly to Gemini using your personal API key.",
-                    fontSize = 12.sp,
-                    color = colors.textSecondary,
-                    lineHeight = 17.sp
+                AnuPrivacyPolicyCard(
+                    title = "1. On-Device Personal Storage",
+                    body = "Categorized chat history, saved memories, whiteboard notes, uploaded documents, drafts, and Touch Guard intruder photos are stored privately inside your phone's local storage. $assistantName includes zero third-party ad SDKs or analytics trackers.",
+                    colors = colors
+                )
+                AnuPrivacyPolicyCard(
+                    title = "2. Direct BYOK Gemini Connection",
+                    body = "Your voice prompts, chat questions, live vision frames, translations, and study requests travel directly from your device to Google Gemini using your personal API key stored locally on this phone.",
+                    colors = colors
+                )
+                AnuPrivacyPolicyCard(
+                    title = "3. Microphone, Echo Guard & Camera",
+                    body = "Hardware microphone input stays gated off whenever $assistantName is speaking (Half-Duplex Echo Guard) and listens only while active listening is turned on. Live Camera Vision frames are sent only while Vision mode is active.",
+                    colors = colors
+                )
+                AnuPrivacyPolicyCard(
+                    title = "4. Contacts, Calls, SMS & Accessibility",
+                    body = "Accessibility screen actions, Contacts lookup, Calls, SMS, and Emails run strictly for commands you request. Calls, SMS, and Emails always ask your confirmation before dialing or sending.",
+                    colors = colors
+                )
+                AnuPrivacyPolicyCard(
+                    title = "5. Direct App Updates & Backups",
+                    body = "Checking updates connects directly to official GitHub Releases (${AnuUpdateManager.resolvedRepo(store)}) for APK packages and release notes. Encrypted/local backups export only when you initiate Backup & Restore.",
+                    colors = colors
                 )
 
                 Surface(
@@ -929,8 +958,9 @@ internal fun AnuPrivacyVaultDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Stored on This Device", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.accentPrimary)
                         Text("• Saved Memories: $memoriesCount", fontSize = 12.5.sp, color = colors.textPrimary)
-                        Text("• Chat Messages: $chatsCount", fontSize = 12.5.sp, color = colors.textPrimary)
+                        Text("• Current Thread Messages: $chatsCount", fontSize = 12.5.sp, color = colors.textPrimary)
                         Text("• Uploaded Documents: $docsCount", fontSize = 12.5.sp, color = colors.textPrimary)
                         Text("• Intruder Photos: $photosCount", fontSize = 12.5.sp, color = colors.textPrimary)
                     }
@@ -981,6 +1011,25 @@ internal fun AnuPrivacyVaultDialog(
                     Text("Android App Permissions", fontSize = 12.sp, color = Color.White)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnuPrivacyPolicyCard(
+    title: String,
+    body: String,
+    colors: com.anu.ui.theme.AnuCustomColors
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.inputBackground,
+        border = BorderStroke(1.dp, colors.cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(body, fontSize = 11.5.sp, color = colors.textSecondary, lineHeight = 16.sp)
         }
     }
 }

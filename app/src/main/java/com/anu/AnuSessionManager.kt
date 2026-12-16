@@ -39,6 +39,7 @@ object AnuSessionManager {
     @Volatile private var currentSessionId: String = "sess_${System.currentTimeMillis()}"
     @Volatile private var modelSpeaking = false
     @Volatile private var proactivePlaybackOnly = false
+    @Volatile private var pendingDisconnectAfterTurn = false
     private var initialized = false
     private var connectionGeneration = 0L
     private var reconnectJob: Job? = null
@@ -179,7 +180,7 @@ object AnuSessionManager {
 
     fun disconnect() {
         ensureInitialized(); _liveMicMuted.value = false; prefs.edit().putBoolean("active", false).putBoolean("manual_mic_off", true).apply(); reconnectJob?.cancel(); reconnectJob = null; sessionRenewalJob?.cancel(); sessionRenewalJob = null
-        proactivePlaybackOnly = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; AnuVoiceGuardianManager.resetTransientState(); stopForegroundService()
+        proactivePlaybackOnly = false; pendingDisconnectAfterTurn = false; connectionGeneration++; client?.disconnect(); audioEngine?.release(); client = null; audioEngine = null; modelSpeaking = false; AnuVoiceGuardianManager.resetTransientState(); stopForegroundService()
         _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
     }
 
@@ -431,8 +432,15 @@ object AnuSessionManager {
             val replyMsg = ChatMessage(UUID.randomUUID().toString(), ChatRole.ANU, replyText, System.currentTimeMillis())
             repository.saveChatMessage(replyMsg, sid)
             _state.update { it.copy(chatMessages = it.chatMessages + replyMsg, isAnuResponding = false) }
+            val shouldTurnOffAfterChat = pendingDisconnectAfterTurn
+            if (shouldTurnOffAfterChat) {
+                pendingDisconnectAfterTurn = false
+            }
             if (runCatching { AnuSettingsStore.getInstance(app).chatVoiceReplyEnabled }.getOrDefault(true)) {
                 AnuSpeechHelper.speak(app, replyText)
+            }
+            if (shouldTurnOffAfterChat) {
+                disconnect()
             }
         }
     }
@@ -728,7 +736,11 @@ object AnuSessionManager {
                 currentAnuId = null
                 _state.update { it.copy(isAnuResponding = false) }
                 audioEngine?.whenPlaybackDrained {
-                    if (proactivePlaybackOnly) {
+                    if (pendingDisconnectAfterTurn) {
+                        pendingDisconnectAfterTurn = false
+                        AnuSpeechHelper.stop()
+                        disconnect()
+                    } else if (proactivePlaybackOnly) {
                         proactivePlaybackOnly = false
                         disconnect()
                     } else if (isCurrentSession()) {
@@ -874,6 +886,21 @@ object AnuSessionManager {
         "githubAction", "github", "githubCommit", "githubRepo" -> { val action = args.optString("action").ifBlank { args.optString("command") }.lowercase().trim(); val repo = args.optString("repo").ifBlank { args.optString("repository") }.trim(); val path = args.optString("path").ifBlank { args.optString("file") }.trim(); val content = args.optString("content").ifBlank { args.optString("code") }; val message = args.optString("message").ifBlank { "Commit from ${currentAssistantName()}" }; phoneControls.githubAction(action, repo, path, content, message) }
         "getDeviceInfo" -> { DeviceQueryContext.set(args.optString("query").ifBlank { _state.value.chatMessages.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty() }); DeviceInfoProvider.snapshot(app) }
         "emergencySos", "sos" -> EmergencySosManager.sendSosAlert(app, args.optString("reason").ifBlank { "Emergency SOS requested by user" }, placeCall = args.optBoolean("call", true)).summary
+        "turnOffAssistant", "stopAssistant", "disconnectAssistant", "goToSleep" -> {
+            pendingDisconnectAfterTurn = true
+            if (isConnected()) {
+                val expectedGen = connectionGeneration
+                scope.launch {
+                    delay(4500L)
+                    if (pendingDisconnectAfterTurn && connectionGeneration == expectedGen) {
+                        pendingDisconnectAfterTurn = false
+                        AnuSpeechHelper.stop()
+                        disconnect()
+                    }
+                }
+            }
+            "${currentAssistantName()} will now finish this brief goodbye reply and turn off."
+        }
         else -> "Unknown tool: $name"
     }
     }
@@ -921,7 +948,8 @@ object AnuSessionManager {
         val modeTool = JSONObject().put("name", "activateMode").put("description", "Activate a device mode macro (Study, Work, Sleep, Driving, or custom macro) adjusting volume/brightness/settings.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("mode", prop("string", "Mode name like Study, Work, Sleep, Driving."))).put("required", JSONArray().put("mode")))
         val waReportTool = JSONObject().put("name", "sendWhatsAppReport").put("description", "Share a formatted daily report to WhatsApp after the user confirms the message.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("groupName", prop("string", "Target group name.")).put("reportText", prop("string", "Formatted report content."))).put("required", JSONArray().put("reportText")))
         val whiteboardTool = JSONObject().put("name", "teachOnWhiteboard").put("description", "Open $assistantName's interactive AI Visual Teacher Whiteboard and draw any diagram, object (like a car, heart, circuit, math graph), flowchart, or formula step-by-step while explaining it.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("topic", prop("string", "Exact object, concept, diagram, or question to draw and teach visually."))).put("required", JSONArray().put("topic")))
-        return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(openBrowserTool).put(readBrowserTool).put(lookupContactTool).put(placeCallTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool).put(emailTool).put(smsTool).put(notifReadTool).put(notifReplyTool).put(alarmTool).put(timerTool).put(clipTool).put(modeTool).put(waReportTool).put(whiteboardTool)
+        val turnOffTool = JSONObject().put("name", "turnOffAssistant").put("description", "Turn off, disconnect, or put $assistantName to sleep when the user asks you to stop, turn off, disconnect, or close the live assistant session.").put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()))
+        return JSONArray().put(phone).put(appTool).put(web).put(browseTool).put(openBrowserTool).put(readBrowserTool).put(lookupContactTool).put(placeCallTool).put(memoryTool).put(access).put(screen).put(device).put(taskTool).put(githubTool).put(sosTool).put(emailTool).put(smsTool).put(notifReadTool).put(notifReplyTool).put(alarmTool).put(timerTool).put(clipTool).put(modeTool).put(waReportTool).put(whiteboardTool).put(turnOffTool)
     }
 
     private fun buildSystemInstruction(): String {
@@ -941,7 +969,7 @@ object AnuSessionManager {
             "Researcher" -> "\nACTIVE SPECIALIST AGENT: Deep Web & Document Research Analyst. Cite clear facts and summaries."
             else -> ""
         }
-        return "You are $assistantName, a brilliant, warm, expressive, and resourceful personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt$subAgentPrompt\n\nCONVERSATION, CREATIVITY & LENGTH RULES:\n- CAN-DO CREATIVE ATTITUDE: Never give robotic refusals like 'I cannot sing', 'ମୁଁ ଗୀତ ଗାଇପାରେ ନାହିଁ', or 'As an AI I cannot...'. Always say yes cheerfully and fulfill every creative request directly.\n- SINGING SONGS, BHAJANS & POETRY: Whenever the user asks you to sing a song (e.g., 'ଗୀତ ଗାଇ ଦିଅ', 'sing a song', bhajan, lullaby, rap, poem), IMMEDIATELY sing/perform expressive, rhythmic lyrics with verses, chorus, musical melody feel (in Live Voice sing rhythmically with warmth; in Chat present expressive singable stanzas/verses). After performing, you may also offer to open a music app if they want.\n- ADAPTIVE ANSWER LENGTH: Match what the user asks! Keep quick greetings warm and crisp, and whenever the user asks for detailed, in-depth, long-form, complete, full explanation, story, script, or essay ('ଲମ୍ବା କହ', 'detail ରେ ବୁଝାଅ', 'long answer', 'ବିସ୍ତାରରେ କୁହ'), deliver a thorough, comprehensive, rich multi-section long-form answer without cutting it short.\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Be natural, warm, and thorough where appropriate after successful actions.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n14. WHITEBOARD DRAWING RULE: Whenever the user asks you to draw something on the whiteboard (e.g., 'draw a car in whiteboard', 'whiteboard ରେ ଆଙ୍କ', 'teach visually'), NEVER say you cannot draw on the whiteboard — IMMEDIATELY call teachOnWhiteboard(topic=...) so the Study Whiteboard Studio opens and draws it step by step!\n\n${conversationContext()}"
+        return "You are $assistantName, a brilliant, warm, expressive, and resourceful personal Android assistant. Respond naturally in $language. Persona: $persona. Voice tone preference: $tone. Address the user naturally as $userName when appropriate. $relationship $vision$skillsPrompt$customRulesPrompt$subAgentPrompt\n\nCONVERSATION, CREATIVITY & LENGTH RULES:\n- CAN-DO CREATIVE ATTITUDE: Never give robotic refusals like 'I cannot sing', 'ମୁଁ ଗୀତ ଗାଇପାରେ ନାହିଁ', or 'As an AI I cannot...'. Always say yes cheerfully and fulfill every creative request directly.\n- SINGING SONGS, BHAJANS & POETRY: Whenever the user asks you to sing a song (e.g., 'ଗୀତ ଗାଇ ଦିଅ', 'sing a song', bhajan, lullaby, rap, poem), IMMEDIATELY sing/perform expressive, rhythmic lyrics with verses, chorus, musical melody feel (in Live Voice sing rhythmically with warmth; in Chat present expressive singable stanzas/verses). After performing, you may also offer to open a music app if they want.\n- ADAPTIVE ANSWER LENGTH: Match what the user asks! Keep quick greetings warm and crisp, and whenever the user asks for detailed, in-depth, long-form, complete, full explanation, story, script, or essay ('ଲମ୍ବା କହ', 'detail ରେ ବୁଝାଅ', 'long answer', 'ବିସ୍ତାରରେ କୁହ'), deliver a thorough, comprehensive, rich multi-section long-form answer without cutting it short.\n\nACTION EXECUTION RULES:\n1. You are connected to real Android tools. When the user asks $assistantName to do something on the phone, perform the action instead of only explaining how to do it.\n2. For app launches use openApp with the actual visible app name.\n3. For phone/system controls use phoneAction with one concrete action and supply value/percent/text when needed. Do not invent unsupported Android capabilities.\n4. For UI interaction such as clicking a button, typing into a field, long-pressing, or scrolling, use readScreen first when the target is not already unambiguous, then accessibilityAction with the exact visible target.\n5. Natural-language requests may be in Odia, Hindi, English, Santali, mixed language, transliterated speech, or colloquial phrasing. Infer the intended action carefully and map it to the closest supported tool action. Do not require the user to use command keywords.\n6. If a required capability/permission is missing, use the corresponding permission-setting action when available and clearly tell the user that Android requires their approval. Never claim that a permission was granted when only its settings page was opened.\n7. After every tool call, use the returned result as ground truth. If it says the action failed, say it failed and explain the next required permission/step. Never claim an action succeeded without a successful tool result.\n8. When multiple actions are requested, execute them in sensible order, one tool call at a time, and verify UI-dependent steps.\n9. Be natural, warm, and thorough where appropriate after successful actions.\n10. CALLING RULE: Whenever the user asks to call someone, NEVER open the Phone/Dialer app or click recent calls with accessibilityAction. ALWAYS call placeCall(contactName=..., confirmed=false) first so the contact name and phone number are verified from Contacts, state the matched name and number cleanly, and ask the user's permission before passing confirmed=true.\n11. BROWSER RULE: Whenever searching the web or reading websites via browseWeb/openWebsite, run silently in the background (showUi=false) without popping the browser UI in front of the user, unless they explicitly ask to open or show the browser.\n12. TIME & DATE RULE: Always tell the current time and date in Indian Standard Time (IST / Asia/Kolkata, 12-hour AM/PM), NEVER UTC. Check the System Clock or call getDeviceInfo if needed.\n13. VOICE GUARDIAN RULE: If Voice Guardian is active and any tool returns 'Voice Guardian blocked' or 'Voice Guardian WARNING', NEVER retry or bypass it. Clearly tell the speaker what Voice Guardian reported.\n14. WHITEBOARD DRAWING RULE: Whenever the user asks you to draw something on the whiteboard (e.g., 'draw a car in whiteboard', 'whiteboard ରେ ଆଙ୍କ', 'teach visually'), NEVER say you cannot draw on the whiteboard — IMMEDIATELY call teachOnWhiteboard(topic=...) so the Study Whiteboard Studio opens and draws it step by step!\n15. TURN OFF / SLEEP RULE: Whenever the user asks $assistantName to turn off, shut down, stop listening, sleep, or disconnect (e.g., 'ଅନୁ ବନ୍ଦ ହୋଇଯା', 'GP turn off', 'stop assistant', 'band ho jao', 'disconnect'), ALWAYS call turnOffAssistant() immediately and give a very brief, polite goodbye!\n\n${conversationContext()}"
     }
 
     fun executeConfirmedCall(displayName: String, phoneNumber: String): String =
