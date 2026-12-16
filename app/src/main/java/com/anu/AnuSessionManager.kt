@@ -584,15 +584,38 @@ object AnuSessionManager {
         var recordingPausedForEcho = false
         audioEngine = AudioEngine(
             { chunk ->
-                val activeRecording = !modelSpeaking && !_liveMicMuted.value && !proactivePlaybackOnly && !AnuSpeechHelper.isSpeaking.value && connectionGeneration == generation && prefs.getBoolean("active", false)
+                val echoGuard = runCatching { AnuSettingsStore.getInstance(app).echoGuardEnabled }.getOrDefault(true)
+                val isListeningOnly = _state.value.connectionState == ConnectionState.LISTENING
+                val activeRecording = isListeningOnly &&
+                    !modelSpeaking &&
+                    !_liveMicMuted.value &&
+                    !proactivePlaybackOnly &&
+                    !AnuSpeechHelper.isSpeaking.value &&
+                    connectionGeneration == generation &&
+                    prefs.getBoolean("active", false)
                 if (activeRecording) {
                     AnuVoiceGuardianManager.noteLiveAudioChunk(app, chunk)
+                    client?.sendAudioChunk(chunk)
+                } else if (echoGuard && (modelSpeaking || !isListeningOnly)) {
+                    audioEngine?.stopRecording()
                 }
-                val echoGuard = runCatching { AnuSettingsStore.getInstance(app).echoGuardEnabled }.getOrDefault(true)
-                if ((!modelSpeaking || !echoGuard) && !_liveMicMuted.value && connectionGeneration == generation && prefs.getBoolean("active", false)) client?.sendAudioChunk(chunk)
             },
-            { level -> if (connectionGeneration == generation) _state.update { it.copy(inputLevel = level) } },
-            { level -> if (connectionGeneration == generation) _state.update { s -> s.copy(outputLevel = level, connectionState = if (level > 0.03f) ConnectionState.SPEAKING else s.connectionState) } }
+            { level ->
+                if (connectionGeneration == generation) {
+                    val safeLevel = if (!modelSpeaking && _state.value.connectionState == ConnectionState.LISTENING && !_liveMicMuted.value) level else 0f
+                    _state.update { it.copy(inputLevel = safeLevel) }
+                }
+            },
+            { level ->
+                if (connectionGeneration == generation) {
+                    _state.update { s ->
+                        s.copy(
+                            outputLevel = level,
+                            connectionState = if (level > 0.03f || modelSpeaking) ConnectionState.SPEAKING else s.connectionState
+                        )
+                    }
+                }
+            }
         ).apply {
             val speakerMuted = settings?.let { !it.chatVoiceReplyEnabled } ?: false
             setOutputMuted(speakerMuted)
@@ -633,7 +656,7 @@ object AnuSessionManager {
                         recordingPausedForEcho = true
                         audioEngine?.stopRecording()
                     }
-                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, outputLevel = 0f) }
+                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, inputLevel = 0f, outputLevel = 0f) }
                 }
                 audioEngine?.playChunkBase64(base64Pcm)
             }
@@ -645,6 +668,13 @@ object AnuSessionManager {
             }
             override fun onModelText(text: String) {
                 if (!isCurrentSession()) return
+                val echoGuard = runCatching { AnuSettingsStore.getInstance(app).echoGuardEnabled }.getOrDefault(true)
+                if (echoGuard && !modelSpeaking && !proactivePlaybackOnly) {
+                    modelSpeaking = true
+                    recordingPausedForEcho = true
+                    audioEngine?.stopRecording()
+                    _state.update { it.copy(connectionState = ConnectionState.SPEAKING, inputLevel = 0f) }
+                }
                 val rawChunk = text.replace("\u0000", "")
                 val clean = when {
                     rawChunk.startsWith("You:") -> rawChunk.removePrefix("You:")
@@ -679,10 +709,40 @@ object AnuSessionManager {
                     scope.launch { repository.saveChatMessage(msg, sid) }
                 }
             }
-            override fun onInterrupted() { if (!isCurrentSession()) return; modelSpeaking = false; currentAnuId = null; audioEngine?.flushPlayback(); if (recordingPausedForEcho && prefs.getBoolean("active", false) && !proactivePlaybackOnly && !_liveMicMuted.value) { recordingPausedForEcho = false; audioEngine?.startRecording() } else { recordingPausedForEcho = false }; _state.update { it.copy(connectionState = if (!prefs.getBoolean("active", false)) ConnectionState.DISCONNECTED else if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) } }
+            override fun onInterrupted() {
+                if (!isCurrentSession()) return
+                modelSpeaking = false
+                currentAnuId = null
+                audioEngine?.flushPlayback()
+                if (recordingPausedForEcho && prefs.getBoolean("active", false) && !proactivePlaybackOnly && !_liveMicMuted.value && !AnuSpeechHelper.isSpeaking.value) {
+                    recordingPausedForEcho = false
+                    audioEngine?.startRecording()
+                } else {
+                    recordingPausedForEcho = false
+                }
+                _state.update { it.copy(connectionState = if (!prefs.getBoolean("active", false)) ConnectionState.DISCONNECTED else if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f, isAnuResponding = false) }
+            }
             override fun onTurnComplete() {
-                if (!isCurrentSession()) return; currentUserId = null; currentAnuId = null; _state.update { it.copy(isAnuResponding = false) }
-                audioEngine?.whenPlaybackDrained { if (proactivePlaybackOnly) { proactivePlaybackOnly = false; disconnect() } else if (isCurrentSession()) { modelSpeaking = false; if (recordingPausedForEcho && !_liveMicMuted.value) { recordingPausedForEcho = false; audioEngine?.startRecording() } else { recordingPausedForEcho = false }; _state.update { it.copy(connectionState = if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) } } }
+                if (!isCurrentSession()) return
+                currentUserId = null
+                currentAnuId = null
+                _state.update { it.copy(isAnuResponding = false) }
+                audioEngine?.whenPlaybackDrained {
+                    if (proactivePlaybackOnly) {
+                        proactivePlaybackOnly = false
+                        disconnect()
+                    } else if (isCurrentSession()) {
+                        modelSpeaking = false
+                        val shouldResumeMic = prefs.getBoolean("active", false) && !_liveMicMuted.value && !AnuSpeechHelper.isSpeaking.value
+                        if ((recordingPausedForEcho || shouldResumeMic) && !_liveMicMuted.value && !AnuSpeechHelper.isSpeaking.value) {
+                            recordingPausedForEcho = false
+                            audioEngine?.startRecording()
+                        } else {
+                            recordingPausedForEcho = false
+                        }
+                        _state.update { it.copy(connectionState = if (_liveMicMuted.value) ConnectionState.IDLE else ConnectionState.LISTENING, inputLevel = 0f, outputLevel = 0f) }
+                    }
+                }
             }
             override fun onToolCall(name: String, args: JSONObject, id: String) {
                 if (!isCurrentSession()) return

@@ -135,6 +135,8 @@ class AudioEngine(
                 if (((target - played) and 0xFFFFFFFFL) == 0L) break
                 delay(10)
             }
+            // Brief acoustic echo tail cooldown before reopening the microphone
+            delay(320L)
             if (isActive) mainHandler.post(callback)
         }
     }

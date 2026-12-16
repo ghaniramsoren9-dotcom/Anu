@@ -406,8 +406,23 @@ class AnuSettingsStore private constructor(context: Context) {
         set(value) { prefs.edit().putBoolean("edge_glow_enabled", value).apply(); notifyChanged() }
 
     var echoGuardEnabled: Boolean
-        get() = prefs.getBoolean("echo_guard_enabled", false)
-        set(value) { prefs.edit().putBoolean("echo_guard_enabled", value).apply(); notifyChanged() }
+        get() {
+            if (!prefs.getBoolean("echo_guard_default_v2", false)) {
+                prefs.edit()
+                    .putBoolean("echo_guard_enabled", true)
+                    .putBoolean("echo_guard_default_v2", true)
+                    .apply()
+                return true
+            }
+            return prefs.getBoolean("echo_guard_enabled", true)
+        }
+        set(value) {
+            prefs.edit()
+                .putBoolean("echo_guard_default_v2", true)
+                .putBoolean("echo_guard_enabled", value)
+                .apply()
+            notifyChanged()
+        }
 
     var screenRecordingMode: Boolean
         get() = prefs.getBoolean("screen_recording_mode", false)

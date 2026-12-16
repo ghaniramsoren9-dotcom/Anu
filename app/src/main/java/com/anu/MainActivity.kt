@@ -438,7 +438,7 @@ fun AnuHomeScreen(
                 Text(
                     text = when (state.connectionState) {
                         ConnectionState.LISTENING -> "Listening to you..."
-                        ConnectionState.SPEAKING -> "$assistantName is speaking..."
+                        ConnectionState.SPEAKING -> "$assistantName is speaking (Mic muted)..."
                         ConnectionState.CONNECTING -> "Connecting..."
                         ConnectionState.IDLE -> "Ready to help"
                         ConnectionState.DISCONNECTED -> "Ready to help"
