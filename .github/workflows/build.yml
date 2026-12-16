@@ -148,14 +148,17 @@ jobs:
           git fetch --tags --force --quiet || true
           BODY="$(python3 - <<'PY'
           import os, re, subprocess
-          build_num = os.environ.get("GITHUB_RUN_NUMBER", "")
-          cur_tag = f"anu-build-{build_num}"
-          tags = [
-              t.strip()
-              for t in subprocess.check_output(["git", "tag", "-l", "anu-build-*", "--sort=-v:refname"], text=True).splitlines()
-              if t.strip() and t.strip() != cur_tag
-          ]
-          prev_tag = tags[0] if tags else ""
+          build_num = int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0)
+          raw_tags = subprocess.check_output(["git", "tag", "-l", "anu-build-*"], text=True).splitlines()
+          numeric_tags = []
+          for t in raw_tags:
+              m = re.fullmatch(r"anu-build-(\d+)", t.strip())
+              if m:
+                  num = int(m.group(1))
+                  if num != build_num:
+                      numeric_tags.append((num, t.strip()))
+          numeric_tags.sort(key=lambda x: x[0], reverse=True)
+          prev_tag = numeric_tags[0][1] if numeric_tags else ""
           if prev_tag:
               raw = subprocess.check_output(["git", "log", f"{prev_tag}..HEAD", "--pretty=format:%s%n%b"], text=True).splitlines()
               if not any(line.strip() for line in raw):
@@ -176,9 +179,9 @@ jobs:
               for p in (parts or [clean]):
                   low = p.lower()
                   item = p[0].upper() + p[1:] if len(p) > 1 else p
-                  if any(k in low for k in ["remove", "drop", "hide", "without", "strip", "disable by default"]):
+                  if re.match(r"^(remove|drop|hide|strip|disable|clean up)\b", low) or any(k in low for k in ["remove ", "strip ", "drop "]):
                       if item not in removed: removed.append(item)
-                  elif any(k in low for k in ["fix", "disconnect", "gate", "mute", "reopen", "prevent", "duplicate", "only this version", "only per-version"]):
+                  elif re.match(r"^(fix|resolve|prevent|repair)\b", low) or any(k in low for k in ["fix ", "bug", "crash", "only per-version"]):
                       if item not in fixed: fixed.append(item)
                   else:
                       if item not in improved: improved.append(item)
